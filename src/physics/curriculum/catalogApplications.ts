@@ -93,6 +93,27 @@ export const EXPERIMENTS_APPLICATIONS: ExperimentSpec[] = [
         experimentId: 'app-crumple-zone',
         domain: 'ef',
       },
+      {
+        id: 'f-app-crumple-work',
+        name: 'Verformungsarbeit & mittlere Bremskraft',
+        latex: '\\frac{1}{2} m \\cdot v_0^2 = \\bar{F} \\cdot s',
+        variables: [
+          { symbol: 'm', label: 'Fahrzeugmasse', unit: 'kg' },
+          { symbol: 'v_0', label: 'Aufpralltempo', unit: 'm/s' },
+          { symbol: '\\bar{F}', label: 'Mittlere Kraft', unit: 'N' },
+          { symbol: 's', label: 'Knautschweg', unit: 'm' },
+        ],
+        rearrangements: {
+          '\\bar{F}': '\\bar{F} = \\frac{m \\cdot v_0^2}{2 \\cdot s}',
+          s: 's = \\frac{m \\cdot v_0^2}{2 \\cdot \\bar{F}}',
+          v_0: 'v_0 = \\sqrt{\\frac{2 \\cdot \\bar{F} \\cdot s}{m}}',
+        },
+        manualSteps: {
+          '\\bar{F}': [{ op: '÷ s', latex: '\\bar{F} = \\frac{m \\cdot v_0^2}{2 \\cdot s}' }],
+        },
+        experimentId: 'app-crumple-zone',
+        domain: 'ef',
+      },
     ],
     constantsUsed: ['g'],
     teachLesson: {
@@ -392,6 +413,23 @@ export const EXPERIMENTS_APPLICATIONS: ExperimentSpec[] = [
           { symbol: 'm', label: 'Zugmasse', unit: 'kg' },
           { symbol: 'v_0', label: 'Anfangstempo', unit: 'm/s' },
         ],
+        experimentId: 'app-ice-brake',
+        domain: 'if1',
+      },
+      {
+        id: 'f-ice-stop-work',
+        name: 'Mittlere Bremskraft & Bremsweg',
+        latex: '\\bar{F}_{\\text{Brems}} \\cdot s = \\frac{1}{2} m \\cdot v_0^2',
+        variables: [
+          { symbol: '\\bar{F}_{\\text{Brems}}', label: 'Mittlere Bremskraft', unit: 'N' },
+          { symbol: 's', label: 'Bremsweg', unit: 'm' },
+          { symbol: 'm', label: 'Zugmasse', unit: 'kg' },
+          { symbol: 'v_0', label: 'Anfangstempo', unit: 'm/s' },
+        ],
+        rearrangements: {
+          s: 's = \\frac{m \\cdot v_0^2}{2 \\cdot \\bar{F}_{\\text{Brems}}}',
+          '\\bar{F}_{\\text{Brems}}': '\\bar{F}_{\\text{Brems}} = \\frac{m \\cdot v_0^2}{2 \\cdot s}',
+        },
         experimentId: 'app-ice-brake',
         domain: 'if1',
       },
@@ -819,7 +857,46 @@ export const EXPERIMENTS_APPLICATIONS: ExperimentSpec[] = [
       pitfalls: ['Im Gegensatz zur Fotozelle gibt es bei der LED keine Austrittsarbeit $W_{\\text{A}}$ — die Gerade $U_{\\text{S}}(f)$ geht fast durch den Ursprung!'],
       examTip: 'Nutze die Messreihe & Linearisierung im rechten Panel, um aus drei LED-Farben experimentell $h$ zu fitten!',
     },
-    formulas: [],
+    formulas: [
+      {
+        id: 'f-app-led-only-planck',
+        name: 'LED-Schwellenspannung & Planck-h',
+        latex: 'e \\cdot U_{\\text{S}} = \\frac{h \\cdot c}{\\lambda}',
+        variables: [
+          { symbol: 'U_{\\text{S}}', label: 'Schwellenspannung', unit: 'V' },
+          { symbol: '\\lambda', label: 'Emissionswellenlänge', unit: 'm' },
+          { symbol: 'h', label: 'Planck-Konstante', unit: 'J·s' },
+          { symbol: 'c', label: 'Lichtgeschwindigkeit', unit: 'm/s' },
+        ],
+        rearrangements: {
+          'U_{\\text{S}}': 'U_{\\text{S}} = \\frac{h \\cdot c}{e \\cdot \\lambda}',
+          '\\lambda': '\\lambda = \\frac{h \\cdot c}{e \\cdot U_{\\text{S}}}',
+          h: 'h = \\frac{e \\cdot U_{\\text{S}} \\cdot \\lambda}{c}',
+        },
+        manualSteps: {
+          h: [{ op: '· λ ÷ c', latex: 'h = \\frac{e \\cdot U_{\\text{S}} \\cdot \\lambda}{c}' }],
+          'U_{\\text{S}}': [{ op: '÷ e', latex: 'U_{\\text{S}} = \\frac{h \\cdot c}{e \\cdot \\lambda}' }],
+        },
+        experimentId: 'app-led-diode',
+        domain: 'if3',
+      },
+      {
+        id: 'f-app-led-bandgap',
+        name: 'Halbleiter-Bandlücke & Photonenfrequenz',
+        latex: 'E_{\\text{g}} = h \\cdot f',
+        variables: [
+          { symbol: 'E_{\\text{g}}', label: 'Bandlückenenergie', unit: 'J' },
+          { symbol: 'h', label: 'Planck-Konstante', unit: 'J·s' },
+          { symbol: 'f', label: 'Lichtfrequenz', unit: 'Hz' },
+        ],
+        rearrangements: {
+          f: 'f = \\frac{E_{\\text{g}}}{h}',
+          h: 'h = \\frac{E_{\\text{g}}}{f}',
+        },
+        experimentId: 'app-led-diode',
+        domain: 'if3',
+      },
+    ],
     constantsUsed: ['h', 'c', 'e'],
     teachLesson: {
       phenomenonPrompt: 'Vergleiche die Einsatzspannung einer roten und einer blauen LED an der I(U)-Kennlinie.',
@@ -972,7 +1049,42 @@ export const EXPERIMENTS_APPLICATIONS: ExperimentSpec[] = [
       pitfalls: ['MRT nutzt UKW-Radiowellen (64–300 MHz), deren Photonenenergie ~10⁻⁷ eV beträgt — millionenfach zu klein zum Ionisieren!'],
       examTip: 'Durch kleine zusätzliche Magnetfeldgradienten entsteht für jede Körperschicht eine leicht andere Larmorfrequenz → gezielte Schichtbildgebung.',
     },
-    formulas: [],
+    formulas: [
+      {
+        id: 'f-app-mrt-only-larmor',
+        name: 'Larmorfrequenz der ¹H-Protonen im MRT',
+        latex: 'f_{\\text{L}} = \\gamma_{\\text{bar}} \\cdot B_0',
+        variables: [
+          { symbol: 'f_{\\text{L}}', label: 'Larmorfrequenz', unit: 'MHz' },
+          { symbol: '\\gamma_{\\text{bar}}', label: 'Gyromagn. Verhältnis (42,58)', unit: 'MHz/T' },
+          { symbol: 'B_0', label: 'Magnetische Flussdichte', unit: 'T' },
+        ],
+        rearrangements: {
+          'f_{\\text{L}}': 'f_{\\text{L}} = \\gamma_{\\text{bar}} \\cdot B_0',
+          B_0: 'B_0 = \\frac{f_{\\text{L}}}{\\gamma_{\\text{bar}}}',
+        },
+        manualSteps: {
+          B_0: [{ op: '÷ γ_bar', latex: 'B_0 = \\frac{f_{\\text{L}}}{\\gamma_{\\text{bar}}}' }],
+        },
+        experimentId: 'app-mrt-scanner',
+        domain: 'if4',
+      },
+      {
+        id: 'f-app-mrt-zeeman',
+        name: 'Zeeman-Energieaufspaltung (HF-Quant)',
+        latex: '\\Delta E = h \\cdot f_{\\text{L}}',
+        variables: [
+          { symbol: '\\Delta E', label: 'Spin-Aufspaltung', unit: 'J' },
+          { symbol: 'h', label: 'Planck-Konstante', unit: 'J·s' },
+          { symbol: 'f_{\\text{L}}', label: 'Larmorfrequenz', unit: 'Hz' },
+        ],
+        rearrangements: {
+          'f_{\\text{L}}': 'f_{\\text{L}} = \\frac{\\Delta E}{h}',
+        },
+        experimentId: 'app-mrt-scanner',
+        domain: 'if4',
+      },
+    ],
     constantsUsed: ['h'],
     teachLesson: {
       phenomenonPrompt: 'Wechsle auf das 3,0-T-Hochfeld-Preset und stimme die HF-Frequenz auf die exakte Larmor-Resonanz ab.',

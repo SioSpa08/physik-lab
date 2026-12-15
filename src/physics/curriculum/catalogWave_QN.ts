@@ -427,6 +427,18 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
         experimentId: 'wave-optics',
         domain: 'if2',
       },
+      {
+        id: 'wave-einzelspalt',
+        name: 'Einzelspalt (Beugungsminima)',
+        latex: '\\sin(\\alpha_k) = \\frac{k \\cdot \\lambda}{b}',
+        variables: [
+          { symbol: '\\lambda', label: 'Wellenlänge', unit: 'm' },
+          { symbol: 'b', label: 'Spaltbreite', unit: 'm' },
+          { symbol: 'k', label: 'Minimum-Ordnung', unit: '' },
+        ],
+        experimentId: 'wave-optics',
+        domain: 'if2',
+      },
     ],
     constantsUsed: ['c'],
     teachLesson: {
@@ -659,6 +671,22 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
           { symbol: '\\lambda_{\\min}', label: 'Grenzwellenlänge', unit: 'm' },
           { symbol: 'U_B', label: 'Beschleunigungsspannung', unit: 'V' },
         ],
+        experimentId: 'q-xray',
+        domain: 'if3',
+      },
+      {
+        id: 'q-xray-fmax',
+        name: 'Maximale Röntgenfrequenz (Duane-Hunt)',
+        latex: 'h \\cdot f_{\\max} = e \\cdot U_B',
+        variables: [
+          { symbol: 'f_{\\max}', label: 'Grenzfrequenz', unit: 'Hz' },
+          { symbol: 'U_B', label: 'Beschleunigungsspannung', unit: 'V' },
+          { symbol: 'h', label: 'Planck-Konstante', unit: 'J·s' },
+        ],
+        rearrangements: {
+          'f_{\\max}': 'f_{\\max} = \\frac{e \\cdot U_B}{h}',
+          U_B: 'U_B = \\frac{h \\cdot f_{\\max}}{e}',
+        },
         experimentId: 'q-xray',
         domain: 'if3',
       },
@@ -963,6 +991,21 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
           { symbol: 'E_n', label: 'Niveau-Energie', unit: 'eV' },
           { symbol: 'n', label: 'Hauptquantenzahl', unit: '' },
         ],
+        experimentId: 'nuc-bohr',
+        domain: 'if4',
+      },
+      {
+        id: 'nuc-bohr-trans',
+        name: 'Photonen-Übergangsenergie (Bohr)',
+        latex: '\\Delta E = E_m - E_n = h \\cdot f = \\frac{h \\cdot c}{\\lambda}',
+        variables: [
+          { symbol: '\\Delta E', label: 'Übergangsenergie', unit: 'J' },
+          { symbol: 'f', label: 'Photonenfrequenz', unit: 'Hz' },
+          { symbol: '\\lambda', label: 'Spektrallinie', unit: 'm' },
+        ],
+        rearrangements: {
+          '\\lambda': '\\lambda = \\frac{h \\cdot c}{\\Delta E}',
+        },
         experimentId: 'nuc-bohr',
         domain: 'if4',
       },

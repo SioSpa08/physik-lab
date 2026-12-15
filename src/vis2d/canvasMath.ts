@@ -38,7 +38,7 @@ function parseMathRuns(raw: string): MathRun[] {
           continue;
         }
       } else {
-        const m = s.slice(i + 1).match(/^(kin,max|el|mag|kin|pot|ind|ges|Spann|Luft|Wien|max|min|eff|res|Ph|Spule|1\/2|∥|⊥|[A-Za-z0-9,]{1,4})/);
+        const m = s.slice(i + 1).match(/^(kin,max|1\/2|∥|⊥|[A-Za-z0-9ÄÖÜäöüß,]{1,12})/);
         if (m) {
           runs.push({ text: m[1], kind: 'sub' });
           i += 1 + m[1].length;

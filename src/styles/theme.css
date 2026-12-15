@@ -3564,6 +3564,11 @@ math-field {
   left: 18px;
 }
 
+.stage2d-canvas.interactive-2d {
+  cursor: crosshair;
+  touch-action: none;
+}
+
 .status-badge-dot {
   width: 7px;
   height: 7px;

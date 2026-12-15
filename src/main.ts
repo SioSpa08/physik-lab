@@ -28,6 +28,7 @@ import {
   renderStageStatusHud,
   renderTelemetryStrip,
   renderVectorInspectorPopover,
+  syncLabControlValues,
   updateLiveCausalHighlight,
 } from './ui/labModeUI';
 import { renderMindmapView } from './ui/mindmapUI';
@@ -619,18 +620,24 @@ function bootstrap(): void {
 
       latestSnapshot = getActiveRuntimeAndSnap();
       const has2D = Boolean(latestSnapshot.view2D);
-      const effectiveView: StageViewMode = has2D ? s.stageView : '3d';
+      const only2D = Boolean(has2D && latestSnapshot.only2D);
+      const effectiveView: StageViewMode = only2D ? '2d' : has2D ? s.stageView : '3d';
+      if (only2D && s.stageView !== '2d') {
+        store.update({ stageView: '2d' });
+        return;
+      }
       if (!has2D && s.stageView === '2d') {
         store.update({ stageView: '3d' });
         return;
       }
 
-      viewSwitchCapsule.classList.toggle('hidden', !has2D);
+      viewSwitchCapsule.classList.toggle('hidden', !has2D || only2D);
       viewSwitchCapsule.querySelectorAll<HTMLButtonElement>('[data-stage-view]').forEach((btn) => {
         btn.classList.toggle('active', btn.dataset.stageView === effectiveView);
       });
 
       stage2dCanvas.classList.toggle('hidden', effectiveView !== '2d');
+      stage2dCanvas.classList.toggle('interactive-2d', effectiveView === '2d' && Boolean(activeRuntime.onPointer2D));
       stage2dCanvas.parentElement?.classList.toggle('is-2d-active', effectiveView === '2d');
       zoomCapsule.classList.toggle('hidden', effectiveView !== '3d');
       btnLayersToggle.classList.toggle('hidden', effectiveView !== '3d');
@@ -639,8 +646,15 @@ function bootstrap(): void {
         renderLayerDrawer(layerDrawerEl);
       }
 
-      renderCameraPresets(latestSnapshot);
-      renderCoordLegend(coordLegendEl, latestSnapshot);
+      if (effectiveView === '2d') {
+        cameraPresetsBar.classList.add('hidden');
+        coordLegendEl.classList.add('hidden');
+        calloutLayer.classList.add('hidden');
+        vectorLabelLayer.classList.add('hidden');
+      } else {
+        renderCameraPresets(latestSnapshot);
+        renderCoordLegend(coordLegendEl, latestSnapshot);
+      }
       renderVectorInspectorPopover(vectorPopoverEl, latestSnapshot);
       renderStageModeBar(stageModeBarEl, () => {
         resetActiveSim();
@@ -674,6 +688,7 @@ function bootstrap(): void {
 
       setStatusRich(latestSnapshot.statusText);
       renderTelemetryStrip(telemetryEl, latestSnapshot);
+      syncLabControlValues(controlsDockEl);
       const inFocusControls = !s.inspectorOpen && (s.mode === 'lab' || s.mode === 'teach');
       activeConfigEl.classList.toggle('hidden', inFocusControls);
       if (!inFocusControls) {
@@ -861,6 +876,47 @@ function bootstrap(): void {
     }
   });
 
+  // Interactive 2D stage direct manipulation (drag airfoil angle, move Hall probe, click switch/fuse, slide optical lens object)
+  let stage2dDragging = false;
+  const forwardPointer2D = (type: 'down' | 'move' | 'up', e: PointerEvent) => {
+    const s = store.get();
+    if (s.mode === 'sandbox' || s.stageView !== '2d' || !activeRuntime.onPointer2D) return;
+    const rect = stage2dCanvas.getBoundingClientRect();
+    if (rect.width < 10 || rect.height < 10) return;
+    const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const normY = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    const patch = activeRuntime.onPointer2D(
+      { type, normX, normY, dragging: stage2dDragging },
+      store.getCurrentParams()
+    );
+    if (patch && Object.keys(patch).length > 0) {
+      store.applyParams(patch);
+    } else if (type !== 'move' || stage2dDragging) {
+      latestSnapshot = getActiveRuntimeAndSnap();
+      if (latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
+      renderTelemetryStrip(telemetryEl, latestSnapshot);
+      renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
+    }
+  };
+  stage2dCanvas.addEventListener('pointerdown', (e) => {
+    if (!activeRuntime.onPointer2D) return;
+    stage2dDragging = true;
+    stage2dCanvas.setPointerCapture?.(e.pointerId);
+    forwardPointer2D('down', e);
+  });
+  stage2dCanvas.addEventListener('pointermove', (e) => {
+    if (!activeRuntime.onPointer2D) return;
+    forwardPointer2D('move', e);
+  });
+  stage2dCanvas.addEventListener('pointerup', (e) => {
+    if (!stage2dDragging) return;
+    stage2dDragging = false;
+    forwardPointer2D('up', e);
+  });
+  stage2dCanvas.addEventListener('pointercancel', () => {
+    stage2dDragging = false;
+  });
+
   // Mount Cmd+K Command Palette (NEVER invoke its unmount return value inside store.subscribe!)
   mountCommandPalette(cmdBackdropEl);
 
@@ -875,6 +931,11 @@ function bootstrap(): void {
       vecLabelSig = '';
       lastStatusRaw = '';
       latestSnapshot = getActiveRuntimeAndSnap();
+      const want2D = Boolean(latestSnapshot.view2D && (latestSnapshot.only2D || latestSnapshot.defaultView === '2d'));
+      if (want2D && s.stageView !== '2d') {
+        store.update({ stageView: '2d' });
+        return;
+      }
       const preset = latestSnapshot.cameraPresets?.[0];
       if (preset) {
         stage.fitView(preset.position, preset.target);
@@ -916,6 +977,7 @@ function bootstrap(): void {
         syncAllUI();
       });
       renderTelemetryStrip(telemetryEl, latestSnapshot);
+      syncLabControlValues(controlsDockEl);
       const inFocusControls = !s.inspectorOpen && (s.mode === 'lab' || s.mode === 'teach');
       activeConfigEl.classList.toggle('hidden', inFocusControls);
       if (!inFocusControls) {
@@ -943,6 +1005,7 @@ function bootstrap(): void {
       setStatusRich(latestSnapshot.statusText);
       renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
       renderTelemetryStrip(telemetryEl, latestSnapshot);
+      syncLabControlValues(controlsDockEl);
       const inFocusControls = !s.inspectorOpen && (s.mode === 'lab' || s.mode === 'teach');
       activeConfigEl.classList.toggle('hidden', inFocusControls);
       if (!inFocusControls) {
@@ -1019,7 +1082,7 @@ function bootstrap(): void {
     }
 
     latestSnapshot = getActiveRuntimeAndSnap();
-    const use2D = s.stageView === '2d' && Boolean(latestSnapshot.view2D);
+    const use2D = Boolean(latestSnapshot.view2D) && (Boolean(latestSnapshot.only2D) || s.stageView === '2d');
 
     if (use2D && latestSnapshot.view2D) {
       stage2d.render(latestSnapshot.view2D);

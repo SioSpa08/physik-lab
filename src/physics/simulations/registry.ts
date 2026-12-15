@@ -72,20 +72,26 @@ import {
   createSolarLedRuntime,
 } from './applicationsEngine';
 import {
-  createAircraftRtoRuntime,
-  createAirfoilRuntime,
-  createBlackHoleRuntime,
+  createBlackbodyRuntime,
   createCarBrakeRuntime,
   createCircuitExplorer2DRuntime,
   createCurrentFlowRuntime,
   createGreenhouseRuntime,
   createHeatPumpRuntime,
-  createHrdRuntime,
   createIdealGasRuntime,
   createMagnetLabRuntime,
+  createOpticsLensRuntime,
+  createPvProcessRuntime,
+} from './foundationsAndFieldsEngine';
+import {
+  createAircraftRtoRuntime,
+  createAirfoilRuntime,
+  createBlackHoleRuntime,
+  createHohmannRuntime,
+  createHrdRuntime,
   createRedshiftRuntime,
   createRocketLaunchRuntime,
-} from './foundationsAndFieldsEngine';
+} from './aeroAstroEngine';
 
 export const SIMULATION_FACTORIES: Record<string, () => ExperimentRuntime> = {
   // 0. EF Fundament
@@ -164,24 +170,28 @@ export const SIMULATION_FACTORIES: Record<string, () => ExperimentRuntime> = {
   'app-mri-pet': () => createMriPetRuntime('pet'),
   'app-mrt-scanner': () => createMriPetRuntime('mrt'),
 
-  // Grundprinzipien (E-Lehre & Magnetismus, 2D-first)
+  // Grundprinzipien (E-Lehre, Magnetismus & Strahlenoptik — 2D-only)
   'found-magnet': createMagnetLabRuntime,
   'found-current': createCurrentFlowRuntime,
   'found-circuit-2d': createCircuitExplorer2DRuntime,
+  'found-optics-lens': createOpticsLensRuntime,
 
   // 07 Thermodynamik & Klimaphysik
   'th-ideal-gas': createIdealGasRuntime,
+  'th-pv-process': createPvProcessRuntime,
   'th-car-brake': createCarBrakeRuntime,
   'th-heat-pump': createHeatPumpRuntime,
+  'th-blackbody': createBlackbodyRuntime,
   'th-greenhouse': createGreenhouseRuntime,
 
   // 08 Astrophysik & Raumfahrt
   'ast-rocket': createRocketLaunchRuntime,
+  'ast-hohmann': createHohmannRuntime,
   'ast-hrd': createHrdRuntime,
   'ast-redshift': createRedshiftRuntime,
   'ast-blackhole': createBlackHoleRuntime,
 
-  // 09 Aerodynamik & Flugphysik (Beruf / Praxis)
+  // 09 Aerodynamik & Flugphysik (Beruf / Praxis — 2D-only)
   'aero-airfoil': createAirfoilRuntime,
   'aero-rto-brake': createAircraftRtoRuntime,
 };

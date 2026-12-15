@@ -58,6 +58,25 @@ function drawCard(
   ctx.restore();
 }
 
+/** Approximate physical blackbody RGB hex color from Kelvin temperature (1000..25000 K). */
+function kelvinToRgbHex(tempK: number): string {
+  const t = Math.max(10, Math.min(400, tempK / 100));
+  let r: number;
+  let g: number;
+  let b: number;
+  if (t <= 66) {
+    r = 255;
+    g = Math.max(0, Math.min(255, 99.47 * Math.log(t) - 161.12));
+    b = t <= 19 ? 0 : Math.max(0, Math.min(255, 138.52 * Math.log(t - 10) - 305.04));
+  } else {
+    r = Math.max(0, Math.min(255, 329.7 * Math.pow(t - 60, -0.1332)));
+    g = Math.max(0, Math.min(255, 288.12 * Math.pow(t - 60, -0.0755)));
+    b = 255;
+  }
+  const hex = (v: number) => Math.round(v).toString(16).padStart(2, '0');
+  return `#${hex(r)}${hex(g)}${hex(b)}`;
+}
+
 // ============================================================================
 // DYNAMIC ICE-3 EDDY-CURRENT BRAKE (SPLIT APPLICATION 2D VIEW)
 // ============================================================================
@@ -71,10 +90,9 @@ export function renderIceBrake2D(
   const mono = '500 11px "JetBrains Mono", monospace';
   const monoSm = '500 10px "JetBrains Mono", monospace';
   const padX = 36;
-  const trackY = h * 0.62;
+  const trackY = h * 0.65;
   const trackW = w - padX * 2;
 
-  // Steel rail with live heat glow according to railTempC
   const heatFrac = Math.min(1, Math.max(0, (d.railTempC - 22) / 140));
   ctx.fillStyle = t.bgElevated;
   ctx.fillRect(padX, trackY, trackW, 20);
@@ -86,7 +104,6 @@ export function renderIceBrake2D(
   ctx.lineWidth = 1;
   ctx.strokeRect(padX, trackY, trackW, 20);
 
-  // Distance scale ticks along rail
   const maxDist = Math.max(1200, d.sBrakeM * 1.15);
   ctx.fillStyle = t.textMuted;
   for (let m = 0; m <= maxDist; m += 300) {
@@ -95,12 +112,10 @@ export function renderIceBrake2D(
     drawMathText(ctx, `${m} m`, x, trackY + 38, monoSm, 9.5, 'center');
   }
 
-  // ICE-3 train nose moving proportionally along braking path
-  const prog = Math.min(0.88, d.sBrakeM / maxDist);
+  const prog = Math.min(0.86, d.sBrakeM / maxDist);
   const trainX = padX + 24 + prog * (trackW - 140);
   const bogieY = trackY - 12 - d.airGapMm * 0.6;
 
-  // Sleek ICE carbody silhouette
   ctx.save();
   ctx.fillStyle = t.bgSurface;
   ctx.strokeStyle = t.borderStrong;
@@ -114,15 +129,12 @@ export function renderIceBrake2D(
   ctx.fill();
   ctx.stroke();
 
-  // Signature red stripe
   ctx.fillStyle = ACCENTS.lorentz.hex;
   ctx.fillRect(trainX - 86, bogieY - 24, 186, 4);
 
-  // Linear eddy-current magnet bar hovering above rail
   ctx.fillStyle = ACCENTS.magnetic.hex;
   ctx.fillRect(trainX - 42, bogieY - 4, 88, 10);
 
-  // Pulsing eddy-current loops inside the rail underneath the magnet when moving
   if (d.vNowKmh > 2) {
     ctx.strokeStyle = ACCENTS.electric.hex;
     ctx.lineWidth = 1.4;
@@ -138,7 +150,6 @@ export function renderIceBrake2D(
   }
   ctx.restore();
 
-  // Live force vectors on the train
   const vVecLen = Math.min(85, (d.vNowKmh / 300) * 85);
   if (vVecLen > 4) {
     drawArrow(ctx, trainX + 116, bogieY - 28, trainX + 116 + vVecLen, bogieY - 28, ACCENTS.motion.hex, 2.2);
@@ -161,12 +172,11 @@ export function renderIceBrake2D(
     );
   }
 
-  // Telemetry header strip inside 2D sheet
-  const cardY = 60;
+  const cardY = 82;
   const cw = (trackW - 24) / 3;
-  drawCard(ctx, padX, cardY, cw, 64, t, ACCENTS.motion.hex);
-  drawCard(ctx, padX + cw + 12, cardY, cw, 64, t, d.handoverActive ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex);
-  drawCard(ctx, padX + (cw + 12) * 2, cardY, cw, 64, t, ACCENTS.lorentz.hex);
+  drawCard(ctx, padX, cardY, cw, 62, t, ACCENTS.motion.hex);
+  drawCard(ctx, padX + cw + 12, cardY, cw, 62, t, d.handoverActive ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex);
+  drawCard(ctx, padX + (cw + 12) * 2, cardY, cw, 62, t, ACCENTS.lorentz.hex);
 
   ctx.fillStyle = t.textMuted;
   drawMathText(ctx, 'GESCHWINDIGKEIT & WEG', padX + 10, cardY + 18, monoSm, 9.5, 'left');
@@ -204,7 +214,7 @@ export function renderIceBrake2D(
 }
 
 // ============================================================================
-// GRUNDPRINZIPIEN 2D RENDERER (MAGNET, CURRENT FLOW, DIN SCHEMATIC)
+// GRUNDPRINZIPIEN 2D RENDERER (MAGNET + HALL PROBE, CURRENT, CIRCUIT2D, OPTICS LENS)
 // ============================================================================
 export function renderFoundation2D(
   ctx: CanvasRenderingContext2D,
@@ -218,12 +228,11 @@ export function renderFoundation2D(
   const cx = w * 0.5;
   const cy = h * 0.52;
 
-  // 1) MAGNET LAB (true dipole field summation, compass matrix, iron filings, field lines)
+  // 1) MAGNET LAB WITH INTERACTIVE DRAGGABLE HALL PROBE
   if (spec.variant === 'magnet' && spec.magnet) {
     const d = spec.magnet;
     const scale = Math.min(w, h) * 0.36;
 
-    // Build magnetic pole list (+1 = North, -1 = South)
     const poles: Array<{ x: number; y: number; q: number }> = [];
     if (d.setup === 'bar') {
       poles.push({ x: cx - scale * 0.42, y: cy, q: 1 }, { x: cx + scale * 0.42, y: cy, q: -1 });
@@ -254,7 +263,6 @@ export function renderFoundation2D(
       return { bx, by, mag: Math.hypot(bx, by) };
     };
 
-    // Field lines traced with RK2 from North poles
     if (d.showFieldLines) {
       ctx.save();
       ctx.strokeStyle = ACCENTS.magnetic.hex;
@@ -281,7 +289,6 @@ export function renderFoundation2D(
             y += (b2.by / b2.mag) * ds;
             if (x < 24 || x > w - 24 || y < 52 || y > h - 46) break;
             ctx.lineTo(x, y);
-            // Stop when hitting a South pole
             if (poles.some((sp) => sp.q < 0 && Math.hypot(x - sp.x, y - sp.y) < 13)) break;
           }
           ctx.stroke();
@@ -290,14 +297,13 @@ export function renderFoundation2D(
       ctx.restore();
     }
 
-    // Iron filings texture (deterministic tangent needles)
     if (d.showFilings) {
       ctx.save();
       ctx.strokeStyle = t.textSecondary;
       ctx.lineWidth = 1.1;
-      for (let i = 0; i < 240; i++) {
+      for (let i = 0; i < 260; i++) {
         const fx = 36 + (((i * 73.17) % 1) * (w - 72));
-        const fy = 60 + (((i * 39.71 + 0.13) % 1) * (h - 115));
+        const fy = 68 + (((i * 39.71 + 0.13) % 1) * (h - 122));
         const b = sampleB(fx, fy);
         if (b.mag < 1e-4) continue;
         const ang = Math.atan2(b.by, b.bx);
@@ -310,14 +316,13 @@ export function renderFoundation2D(
       ctx.restore();
     }
 
-    // Compass needle matrix
     if (d.showCompass) {
       const cols = 9;
       const rows = 5;
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const px = 54 + (c / (cols - 1)) * (w - 108);
-          const py = 74 + (r / (rows - 1)) * (h - 140);
+          const py = 86 + (r / (rows - 1)) * (h - 150);
           if (poles.some((p) => Math.hypot(px - p.x, py - p.y) < 34)) continue;
           const b = sampleB(px, py);
           const ang = Math.atan2(b.by, b.bx);
@@ -329,7 +334,6 @@ export function renderFoundation2D(
           ctx.beginPath();
           ctx.arc(0, 0, 9, 0, Math.PI * 2);
           ctx.stroke();
-          // Red North tip, blue South tail
           ctx.fillStyle = ACCENTS.lorentz.hex;
           ctx.beginPath();
           ctx.moveTo(8, 0);
@@ -349,7 +353,6 @@ export function renderFoundation2D(
       }
     }
 
-    // Draw magnet bodies cleanly on top
     const drawMagnetBar = (xLeft: number, yCenter: number, bw: number, bh: number, leftPole: 'N' | 'S') => {
       const half = bw / 2;
       ctx.fillStyle = leftPole === 'N' ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex;
@@ -398,10 +401,28 @@ export function renderFoundation2D(
       }
     }
 
+    // Draggable Interactive Hall Probe + Live Local B-Vector!
+    const px = d.probeX * w;
+    const py = d.probeY * h;
+    const pb = sampleB(px, py);
+    const pAng = Math.atan2(pb.by, pb.bx);
+    ctx.save();
+    ctx.fillStyle = t.bgSurface;
+    ctx.strokeStyle = ACCENTS.electric.hex;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(px, py, 14, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    drawArrow(ctx, px - Math.cos(pAng) * 8, py - Math.sin(pAng) * 8, px + Math.cos(pAng) * 18, py + Math.sin(pAng) * 18, ACCENTS.electric.hex, 2.2, 6);
+    ctx.fillStyle = ACCENTS.electric.hex;
+    drawMathText(ctx, `Sonde: ${d.bProbeMt.toFixed(1).replace('.', ',')} mT`, px, py - 20, monoSm, 10, 'center');
+    ctx.restore();
+
     ctx.fillStyle = t.textSecondary;
     drawMathText(
       ctx,
-      `Kompass-Nordspitze (rot) folgt Feldlinien N → S · Sonde Mitte: B = ${d.bProbeMt.toFixed(1).replace('.', ',')} mT`,
+      'Ziehe mit der Maus über das Feld, um die Hall-Sonde zu positionieren · Kompass-Nord (rot) zeigt N → S',
       w / 2,
       h - 18,
       monoSm,
@@ -411,16 +432,15 @@ export function renderFoundation2D(
     return;
   }
 
-  // 2) CURRENT FLOW & SHORT CIRCUIT FUSE
+  // 2) CURRENT FLOW & CLICKABLE SHORT CIRCUIT / 10-A FUSE
   if (spec.variant === 'current' && spec.current) {
     const d = spec.current;
     const left = w * 0.16;
     const right = w * 0.84;
-    const top = h * 0.27;
+    const top = h * 0.28;
     const bot = h * 0.72;
     const midY = (top + bot) * 0.5;
 
-    // Color-coded potential wires: High (+U) = amber/electric, Mid = motion, Low (0V) = magnetic
     const highCol = d.fuseBlown ? t.borderStrong : d.shortCircuit ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
     const midCol = d.fuseBlown ? t.borderStrong : ACCENTS.motion.hex;
     const lowCol = d.fuseBlown ? t.borderStrong : ACCENTS.magnetic.hex;
@@ -428,7 +448,6 @@ export function renderFoundation2D(
     ctx.lineCap = 'round';
     ctx.lineWidth = d.shortCircuit && !d.fuseBlown ? 4.2 : 2.6;
 
-    // Left battery branch & top wire up to fuse
     ctx.strokeStyle = highCol;
     ctx.beginPath();
     ctx.moveTo(left, midY - 14);
@@ -436,14 +455,12 @@ export function renderFoundation2D(
     ctx.lineTo(left + (right - left) * 0.25, top);
     ctx.stroke();
 
-    // Top wire after fuse to R1
     ctx.beginPath();
     ctx.moveTo(left + (right - left) * 0.37, top);
     ctx.lineTo(right, top);
     ctx.lineTo(right, midY - 26);
     ctx.stroke();
 
-    // Bottom return wire (0 V)
     ctx.strokeStyle = lowCol;
     ctx.beginPath();
     ctx.moveTo(right, midY + 26);
@@ -452,7 +469,6 @@ export function renderFoundation2D(
     ctx.lineTo(left, midY + 14);
     ctx.stroke();
 
-    // Series R2 on bottom OR Parallel R2 inner branch
     if (d.topology === 'parallel') {
       const midX = (left + right) * 0.56;
       ctx.strokeStyle = highCol;
@@ -465,17 +481,15 @@ export function renderFoundation2D(
       ctx.moveTo(midX, midY + 26);
       ctx.lineTo(midX, bot);
       ctx.stroke();
-      // R1 on inner branch
       ctx.fillStyle = t.bgSurface;
       ctx.strokeStyle = t.borderStrong;
       ctx.lineWidth = 1.6;
       ctx.fillRect(midX - 16, midY - 26, 32, 52);
       ctx.strokeRect(midX - 16, midY - 26, 32, 52);
       ctx.fillStyle = t.textPrimary;
-      drawMathText(ctx, `R₁`, midX, midY - 2, monoSm, 10, 'center');
+      drawMathText(ctx, 'R₁', midX, midY - 2, monoSm, 10, 'center');
       drawMathText(ctx, `${d.r1Ohm} Ω`, midX, midY + 12, monoSm, 9, 'center');
     } else if (d.topology === 'series') {
-      // Mid-potential segment on bottom-right
       ctx.strokeStyle = midCol;
       ctx.lineWidth = 2.6;
       ctx.beginPath();
@@ -483,7 +497,6 @@ export function renderFoundation2D(
       ctx.lineTo(right, bot);
       ctx.lineTo(cx + 30, bot);
       ctx.stroke();
-      // R2 on bottom wire
       ctx.fillStyle = t.bgSurface;
       ctx.strokeStyle = t.borderStrong;
       ctx.lineWidth = 1.6;
@@ -493,7 +506,6 @@ export function renderFoundation2D(
       drawMathText(ctx, `R₂ = ${d.r2Ohm} Ω`, cx, bot + 4, monoSm, 9.5, 'center');
     }
 
-    // Right resistor (R1 for single/series, R2 for parallel)
     ctx.fillStyle = t.bgSurface;
     ctx.strokeStyle = t.borderStrong;
     ctx.lineWidth = 1.6;
@@ -503,9 +515,9 @@ export function renderFoundation2D(
     drawMathText(ctx, d.topology === 'parallel' ? 'R₂' : 'R₁', right, midY - 2, monoSm, 10, 'center');
     drawMathText(ctx, `${d.topology === 'parallel' ? d.r2Ohm : d.r1Ohm} Ω`, right, midY + 12, monoSm, 9, 'center');
 
-    // Short-circuit bypass wire across the battery!
+    // Interactive Short-circuit bridge zone (clickable!)
+    const sx = left + (right - left) * 0.44;
     if (d.shortCircuit) {
-      const sx = left + (right - left) * 0.44;
       ctx.strokeStyle = d.fuseBlown ? t.borderStrong : ACCENTS.lorentz.hex;
       ctx.lineWidth = 3.2;
       ctx.beginPath();
@@ -513,11 +525,23 @@ export function renderFoundation2D(
       ctx.lineTo(sx, bot);
       ctx.stroke();
       ctx.fillStyle = ACCENTS.lorentz.hex;
-      drawMathText(ctx, 'KURZSCHLUSS', sx, midY - 4, monoSm, 10, 'center');
+      drawMathText(ctx, 'KURZSCHLUSS (Klick)', sx, midY - 4, monoSm, 10, 'center');
       drawMathText(ctx, 'R ≈ 0,35 Ω', sx, midY + 10, monoSm, 9.5, 'center');
+    } else {
+      ctx.strokeStyle = t.borderHairline;
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(sx, top);
+      ctx.lineTo(sx, midY - 14);
+      ctx.moveTo(sx, midY + 14);
+      ctx.lineTo(sx, bot);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, 'Brücke (Klick)', sx, midY + 3, monoSm, 9, 'center');
     }
 
-    // Glass melting fuse on top wire
     const fx1 = left + (right - left) * 0.25;
     const fx2 = left + (right - left) * 0.37;
     ctx.fillStyle = t.bgElevated;
@@ -539,9 +563,8 @@ export function renderFoundation2D(
     }
     ctx.stroke();
     ctx.fillStyle = d.fuseBlown ? ACCENTS.lorentz.hex : t.textMuted;
-    drawMathText(ctx, d.fuseBlown ? 'Sicherung 10 A AUS!' : 'Sicherung 10 A', (fx1 + fx2) * 0.5, top - 18, monoSm, 9.5, 'center');
+    drawMathText(ctx, d.fuseBlown ? 'AUS! (Klick: tauschen)' : 'Sicherung 10 A', (fx1 + fx2) * 0.5, top - 18, monoSm, 9.5, 'center');
 
-    // DC Battery symbol on left
     ctx.strokeStyle = ACCENTS.electric.hex;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -558,12 +581,11 @@ export function renderFoundation2D(
     drawMathText(ctx, `+ ${d.voltageV} V`, left - 26, midY - 8, monoSm, 10, 'right');
     drawMathText(ctx, '− 0 V', left - 26, midY + 16, monoSm, 10, 'right');
 
-    // Animated drifting charge carriers (electrons − → + OR conventional + → −)
     if (!d.fuseBlown && d.iTotalA > 0.02) {
       const dir = d.showConventional ? 1 : -1;
       const speed = Math.min(2.2, 0.25 + d.iTotalA * 0.12);
       const phase = ((d.time * speed * dir) % 1 + 1) % 1;
-      const loopW = (d.shortCircuit ? (right - left) * 0.44 : right - left);
+      const loopW = d.shortCircuit ? (right - left) * 0.44 : right - left;
       const loopH = bot - top;
       const perim = 2 * (loopW + loopH);
       const count = 14;
@@ -594,7 +616,7 @@ export function renderFoundation2D(
     ctx.fillStyle = t.textSecondary;
     drawMathText(
       ctx,
-      `${d.showConventional ? 'Technische Richtung (+ → −)' : 'Elektronendrift (− → +)'} · I_ges = ${d.iTotalA.toFixed(2).replace('.', ',')} A · Leitung ${d.wireTempC.toFixed(0)} °C`,
+      `${d.showConventional ? 'Technische Richtung (+ → −)' : 'Elektronendrift (− → +)'} · Klick direkt auf Brücke oder Sicherung · I = ${d.iTotalA.toFixed(2).replace('.', ',')} A`,
       w / 2,
       h - 18,
       monoSm,
@@ -604,12 +626,12 @@ export function renderFoundation2D(
     return;
   }
 
-  // 3) 2D DIN CIRCUIT & METER CONNECTION EXPLORER
+  // 3) 2D DIN CIRCUIT & CLICKABLE SWITCH
   if (spec.variant === 'circuit2d' && spec.circuit2d) {
     const d = spec.circuit2d;
     const left = w * 0.16;
     const right = w * 0.82;
-    const top = h * 0.26;
+    const top = h * 0.28;
     const bot = h * 0.72;
     const midY = (top + bot) * 0.5;
 
@@ -628,17 +650,21 @@ export function renderFoundation2D(
     ctx.lineTo(left, midY + 14);
     ctx.stroke();
 
-    // Switch on top wire
+    // Clickable Switch S
     ctx.strokeStyle = d.switchClosed ? ACCENTS.motion.hex : ACCENTS.electric.hex;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.8;
     ctx.beginPath();
     ctx.moveTo(cx - 40, top);
-    ctx.lineTo(cx + 40, d.switchClosed ? top : top - 22);
+    ctx.lineTo(cx + 40, d.switchClosed ? top : top - 24);
     ctx.stroke();
-    ctx.fillStyle = t.textMuted;
-    drawMathText(ctx, d.switchClosed ? 'S (zu)' : 'S (offen)', cx, top - 28, monoSm, 9.5, 'center');
+    ctx.fillStyle = t.textPrimary;
+    ctx.beginPath();
+    ctx.arc(cx - 40, top, 3.5, 0, Math.PI * 2);
+    ctx.arc(cx + 40, top, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = d.switchClosed ? ACCENTS.motion.hex : ACCENTS.electric.hex;
+    drawMathText(ctx, d.switchClosed ? 'S (zu · Klick)' : 'S (offen · Klick)', cx, top - 30, monoSm, 9.5, 'center');
 
-    // DC source on left
     ctx.strokeStyle = ACCENTS.electric.hex;
     ctx.lineWidth = 2.6;
     ctx.beginPath();
@@ -654,7 +680,6 @@ export function renderFoundation2D(
     ctx.fillStyle = t.textPrimary;
     drawMathText(ctx, `U₀ = ${d.voltageV} V`, left - 22, midY + 4, monoSm, 10, 'right');
 
-    // Load Lamp / Resistor on right
     const lampBright = d.switchClosed && d.uLoadV > 1.5;
     if (d.preset === 'divider') {
       ctx.fillStyle = t.bgSurface;
@@ -662,8 +687,7 @@ export function renderFoundation2D(
       ctx.fillRect(right - 16, midY - 24, 32, 48);
       ctx.strokeRect(right - 16, midY - 24, 32, 48);
       ctx.fillStyle = t.textPrimary;
-      drawMathText(ctx, `R_L`, right, midY + 4, monoSm, 10, 'center');
-      // Auxiliary resistor on bottom
+      drawMathText(ctx, 'R_L', right, midY + 4, monoSm, 10, 'center');
       ctx.fillStyle = t.bgSurface;
       ctx.fillRect(cx - 28, bot - 13, 56, 26);
       ctx.strokeRect(cx - 28, bot - 13, 56, 26);
@@ -689,7 +713,6 @@ export function renderFoundation2D(
       drawMathText(ctx, lampBright ? 'Lampe AN' : 'Lampe AUS', right + 28, midY + 4, monoSm, 10, 'left');
     }
 
-    // Draw Ammeter & Voltmeter circles cleanly according to preset!
     const drawMeter = (mx: number, my: number, letter: 'A' | 'V', valText: string, err: boolean) => {
       ctx.fillStyle = t.bgElevated;
       ctx.strokeStyle = err ? ACCENTS.lorentz.hex : letter === 'A' ? ACCENTS.electric.hex : ACCENTS.magnetic.hex;
@@ -704,7 +727,6 @@ export function renderFoundation2D(
     };
 
     if (d.preset === 'ammeterWrong') {
-      // Ammeter mistakenly wired in PARALLEL across load!
       const px = right - 95;
       ctx.strokeStyle = ACCENTS.lorentz.hex;
       ctx.lineWidth = 2.4;
@@ -714,10 +736,8 @@ export function renderFoundation2D(
       ctx.stroke();
       drawMeter(px, midY, 'A', 'KURZSCHLUSS!', true);
     } else if (d.preset === 'voltmeterWrong') {
-      // Voltmeter mistakenly wired in SERIES on top wire!
       drawMeter(left + 90, top, 'V', `${d.voltageV} V (sperrt!)`, true);
     } else {
-      // Correct wiring: A in series (top-left), V parallel across load!
       drawMeter(left + 95, top, 'A', `${d.iCircuitA.toFixed(2).replace('.', ',')} A`, false);
       const px = right - 95;
       ctx.strokeStyle = ACCENTS.magnetic.hex;
@@ -738,13 +758,192 @@ export function renderFoundation2D(
         ? 'FEHLER: Amperemeter hat R_i ≈ 0,05 Ω → parallel entsteht ein Kurzschluss!'
         : d.faultKind === 'open'
           ? 'FEHLER: Voltmeter hat R_i ≈ 10 MΩ → in Reihe fließt praktisch kein Strom!'
-          : 'DIN-Norm: Amperemeter (A) immer in REIHE · Voltmeter (V) immer PARALLEL',
+          : 'DIN-Norm: Amperemeter (A) immer in REIHE · Voltmeter (V) immer PARALLEL · Klick auf Schalter S',
       w / 2,
       h - 18,
       monoSm,
       10,
       'center'
     );
+    return;
+  }
+
+  // 4) GEOMETRIC OPTICS LAB (DRAGGABLE OBJECT + CONVEX/CONCAVE LENS + DISPERSION PRISM)
+  if (spec.variant === 'opticsLens' && spec.opticsLens) {
+    const d = spec.opticsLens;
+    const axisY = h * 0.56;
+
+    if (d.lensKind === 'prism') {
+      // Equilateral 60° glass prism centered at (cx, axisY)
+      const s = Math.min(w, h) * 0.34;
+      const topX = cx;
+      const topY = axisY - s * 0.58;
+      const blX = cx - s * 0.52;
+      const brX = cx + s * 0.52;
+      const baseY = axisY + s * 0.34;
+
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      ctx.globalAlpha = 0.16;
+      ctx.beginPath();
+      ctx.moveTo(topX, topY);
+      ctx.lineTo(brX, baseY);
+      ctx.lineTo(blX, baseY);
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = ACCENTS.magnetic.hex;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // Incoming white ray onto left face
+      const hitLX = (topX + blX) * 0.5;
+      const hitLY = (topY + baseY) * 0.5;
+      const incRad = ((d.incidenceDeg - 30) * Math.PI) / 180;
+      const srcX = 48;
+      const srcY = hitLY + Math.tan(incRad) * (hitLX - srcX);
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(srcX, Math.max(84, Math.min(h - 54, srcY)));
+      ctx.lineTo(hitLX, hitLY);
+      ctx.stroke();
+
+      // Dispersed spectral rays (Red 660 nm -> Violet 410 nm via Cauchy dispersion!)
+      const lambdas = [660, 610, 565, 510, 460, 415];
+      for (let i = 0; i < lambdas.length; i++) {
+        const nm = lambdas[i];
+        const nLam = d.nGlass + (550 - nm) * 0.00018;
+        const devRad = (nLam - 1) * 0.92 + (d.incidenceDeg - 42) * 0.004;
+        const hitRX = (topX + brX) * 0.5 + 4;
+        const hitRY = hitLY + i * 5 - 4;
+        ctx.strokeStyle = wavelengthToHex(nm);
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(hitLX, hitLY);
+        ctx.lineTo(hitRX, hitRY);
+        ctx.lineTo(w - 42, hitRY + Math.tan(devRad) * (w - 42 - hitRX));
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = t.textPrimary;
+      drawMathText(ctx, 'Weißes Licht', srcX + 12, Math.max(96, Math.min(h - 60, srcY)) - 12, monoSm, 10, 'left');
+      drawMathText(ctx, `Glasprisma (60°, n_D = ${d.nGlass.toFixed(2).replace('.', ',')})`, cx, baseY + 20, monoSm, 10, 'center');
+      ctx.fillStyle = t.textSecondary;
+      drawMathText(ctx, 'Dispersion: Brechungsindex n(λ) steigt zu kurzen Wellenlängen → Violett wird stärker abgelenkt als Rot', w / 2, h - 18, monoSm, 10, 'center');
+      return;
+    }
+
+    // Optical axis & scale (60 cm = 42% of width on each side of center lens)
+    const pxPerCm = (w * 0.42) / 60;
+    const mapX = (cm: number) => cx + cm * pxPerCm;
+    const mapY = (cm: number) => axisY - cm * pxPerCm * 1.45;
+
+    // Optical axis
+    ctx.strokeStyle = t.borderStrong;
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(28, axisY);
+    ctx.lineTo(w - 28, axisY);
+    ctx.stroke();
+
+    // Focal points F, 2F, F', 2F'
+    for (const [mult, lbl] of [[-2, '2F'], [-1, 'F'], [1, "F'"], [2, "2F'"]] as const) {
+      const fx = mapX(mult * d.focalCm);
+      if (fx < 34 || fx > w - 34) continue;
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      ctx.beginPath();
+      ctx.arc(fx, axisY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      drawMathText(ctx, lbl, fx, axisY + 16, monoSm, 9.5, 'center');
+    }
+
+    // Thin lens body (bi-convex or bi-concave)
+    const lensH = Math.min(130, h * 0.34);
+    ctx.fillStyle = ACCENTS.magnetic.hex;
+    ctx.globalAlpha = 0.2;
+    ctx.beginPath();
+    if (d.lensKind === 'convex') {
+      ctx.moveTo(cx, axisY - lensH);
+      ctx.quadraticCurveTo(cx + 18, axisY, cx, axisY + lensH);
+      ctx.quadraticCurveTo(cx - 18, axisY, cx, axisY - lensH);
+    } else {
+      ctx.moveTo(cx - 14, axisY - lensH);
+      ctx.lineTo(cx + 14, axisY - lensH);
+      ctx.quadraticCurveTo(cx + 3, axisY, cx + 14, axisY + lensH);
+      ctx.lineTo(cx - 14, axisY + lensH);
+      ctx.quadraticCurveTo(cx - 3, axisY, cx - 14, axisY - lensH);
+    }
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = ACCENTS.magnetic.hex;
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+
+    // Object arrow (left, draggable!)
+    const ox = mapX(-d.objDistCm);
+    const oy = mapY(d.objHeightCm);
+    drawArrow(ctx, ox, axisY, ox, oy, ACCENTS.electric.hex, 3, 9);
+    ctx.fillStyle = ACCENTS.electric.hex;
+    drawMathText(ctx, `G (g = ${d.objDistCm} cm)`, ox, oy - 10, monoSm, 10, 'center');
+
+    // Principal Rays (1. Parallelstrahl, 2. Mittelpunktstrahl, 3. Brennpunktstrahl)
+    const fRightX = mapX(d.lensKind === 'convex' ? d.focalCm : -d.focalCm);
+    const ix = mapX(d.imgDistCm);
+    const iy = mapY(d.imgHeightCm);
+
+    // Ray 1: Parallel to axis -> through focal point F'
+    ctx.strokeStyle = ACCENTS.electric.hex;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    ctx.lineTo(cx, oy);
+    const dx1 = d.lensKind === 'convex' ? fRightX - cx : cx - fRightX;
+    const dy1 = d.lensKind === 'convex' ? axisY - oy : oy - axisY;
+    const ext1 = (w - 32 - cx) / Math.max(1, dx1);
+    ctx.lineTo(w - 32, oy + dy1 * ext1);
+    ctx.stroke();
+
+    // Ray 2: Center ray (straight through optical center!)
+    ctx.strokeStyle = ACCENTS.magnetic.hex;
+    ctx.beginPath();
+    ctx.moveTo(ox, oy);
+    const slope2 = (axisY - oy) / Math.max(1, cx - ox);
+    ctx.lineTo(w - 32, axisY + slope2 * (w - 32 - cx));
+    ctx.stroke();
+
+    // Dashed virtual extensions if virtual image (g < f or concave!)
+    if (d.virtual && !d.atFocus && ix > 24 && ix < w - 24) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = ACCENTS.lorentz.hex;
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      ctx.moveTo(cx, oy);
+      ctx.lineTo(ix, iy);
+      ctx.moveTo(cx, axisY);
+      ctx.lineTo(ix, iy);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Image arrow B (solid green if real, dashed amber/red if virtual!)
+    if (!d.atFocus && ix > 24 && ix < w - 24 && iy > 68 && iy < h - 42) {
+      if (d.virtual) {
+        ctx.save();
+        ctx.setLineDash([4, 3]);
+        drawArrow(ctx, ix, axisY, ix, iy, ACCENTS.lorentz.hex, 2.6, 8);
+        ctx.restore();
+        ctx.fillStyle = ACCENTS.lorentz.hex;
+        drawMathText(ctx, `B virtuell (${Math.abs(d.magnification).toFixed(1).replace('.', ',')}×)`, ix, iy - 10, monoSm, 10, 'center');
+      } else {
+        drawArrow(ctx, ix, axisY, ix, iy, ACCENTS.motion.hex, 3, 9);
+        ctx.fillStyle = ACCENTS.motion.hex;
+        drawMathText(ctx, `B reell (b = ${d.imgDistCm.toFixed(1).replace('.', ',')} cm)`, ix, iy + (iy > axisY ? 16 : -10), monoSm, 10, 'center');
+      }
+    }
+
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, 'Ziehe den Gegenstand G direkt mit der Maus auf der optischen Achse · 1/f = 1/g + 1/b', w / 2, h - 18, monoSm, 10, 'center');
   }
 }
 
@@ -765,28 +964,24 @@ export function renderScience2D(
   if (spec.variant === 'idealGas' && spec.idealGas) {
     const d = spec.idealGas;
     const chW = Math.min(340, w * 0.48);
-    const chH = h - 140;
+    const chH = h - 150;
     const chX = w * 0.14;
-    const chY = 72;
+    const chY = 86;
     const pistonY = chY + (1 - d.volFrac) * (chH - 36);
 
-    // Cylinder frame
     ctx.fillStyle = t.bgCanvas;
     ctx.strokeStyle = t.borderStrong;
     ctx.lineWidth = 2;
     ctx.fillRect(chX, chY, chW, chH);
     ctx.strokeRect(chX, chY, chW, chH);
 
-    // Movable aluminum piston
     ctx.fillStyle = t.bgElevated;
     ctx.strokeStyle = ACCENTS.electric.hex;
     ctx.fillRect(chX + 2, pistonY - 14, chW - 4, 14);
     ctx.strokeRect(chX + 2, pistonY - 14, chW - 4, 14);
-    // Piston rod
     ctx.fillStyle = t.borderStrong;
     ctx.fillRect(chX + chW / 2 - 5, chY - 12, 10, Math.max(0, pistonY - chY - 2));
 
-    // Bouncing gas molecules colored by temperature
     const pCol = d.tempK > 550 ? ACCENTS.lorentz.hex : d.tempK < 220 ? ACCENTS.magnetic.hex : ACCENTS.electric.hex;
     ctx.fillStyle = pCol;
     for (const p of d.particles) {
@@ -798,7 +993,6 @@ export function renderScience2D(
       ctx.fill();
     }
 
-    // Right readout gauge panel
     const gx = chX + chW + 26;
     const gw = Math.max(170, w - gx - 28);
     drawCard(ctx, gx, chY, gw, 168, t, pCol);
@@ -808,110 +1002,182 @@ export function renderScience2D(
     drawMathText(ctx, `p = ${d.pressureKpa.toFixed(1).replace('.', ',')} kPa`, gx + 12, chY + 52, mono, 11, 'left');
     drawMathText(ctx, `T = ${d.tempK} K (${(d.tempK - 273.15).toFixed(0)} °C)`, gx + 12, chY + 78, mono, 11, 'left');
     drawMathText(ctx, `v_rms = ${d.vRmsMs.toFixed(0)} m/s`, gx + 12, chY + 104, mono, 11, 'left');
-    drawMathText(ctx, `p · V = n · R · T`, gx + 12, chY + 142, mono, 11, 'left');
+    drawMathText(ctx, 'p · V = n · R · T', gx + 12, chY + 142, mono, 11, 'left');
 
     ctx.fillStyle = t.textSecondary;
     drawMathText(ctx, 'Mikroskopisches Teilchenmodell: Wandstöße pro Fläche und Zeit erzeugen den Druck p', w / 2, h - 18, monoSm, 10, 'center');
     return;
   }
 
-  // 7.2 CAR BRAKE DISC & THERMAL FADING
+  // 7.2 FULL 2D VEHICLE DYNAMICS + BRAKE THERMODYNAMICS & FADING LAB
   if (spec.variant === 'carBrake' && spec.carBrake) {
     const d = spec.carBrake;
-    const cx = w * 0.34;
-    const cy = h * 0.52;
-    const rOuter = Math.min(w * 0.2, h * 0.3);
+    const roadY = h * 0.72;
+    const padX = 32;
+    const spanW = w - padX * 2;
     const heat = Math.min(1, Math.max(0, (d.discTempC - 60) / 680));
 
-    // Rotating vented brake rotor
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(d.time * Math.max(0, d.vNowKmh * 0.08));
-    ctx.fillStyle = t.bgElevated;
-    ctx.strokeStyle = heat > 0.55 ? ACCENTS.lorentz.hex : heat > 0.25 ? ACCENTS.electric.hex : t.borderStrong;
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.arc(0, 0, rOuter, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-
-    // Thermal glow ring on friction surface
-    if (heat > 0.08) {
-      ctx.strokeStyle = heat > 0.5 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
-      ctx.globalAlpha = 0.2 + heat * 0.65;
-      ctx.lineWidth = rOuter * 0.34;
-      ctx.beginPath();
-      ctx.arc(0, 0, rOuter * 0.72, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.globalAlpha = 1;
-    }
-
-    // Radial cooling slots & center hub
+    // Road strip (icy/wet/dry tint) with scrolling dashed lane markers
+    ctx.fillStyle = d.roadSurface === 'ice' ? ACCENTS.magnetic.hex : t.bgElevated;
+    ctx.globalAlpha = d.roadSurface === 'ice' ? 0.22 : 1;
+    ctx.fillRect(padX, roadY, spanW, 24);
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = t.borderStrong;
-    ctx.lineWidth = 1.4;
-    for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * Math.PI * 2;
+    ctx.strokeRect(padX, roadY, spanW, 24);
+    const scrollOff = (d.sBrakeM * 14) % 56;
+    ctx.strokeStyle = t.textMuted;
+    ctx.lineWidth = 2;
+    for (let x = padX + 56 - scrollOff; x < padX + spanW - 16; x += 56) {
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * rOuter * 0.48, Math.sin(a) * rOuter * 0.48);
-      ctx.lineTo(Math.cos(a + 0.16) * rOuter * 0.92, Math.sin(a + 0.16) * rOuter * 0.92);
+      ctx.moveTo(x, roadY + 12);
+      ctx.lineTo(x + 22, roadY + 12);
       ctx.stroke();
     }
+
+    // Detailed side-profile car chassis with live pitch/dive suspension!
+    const carCx = w * 0.37;
+    const wheelR = 24;
+    const wheelY = roadY - wheelR;
+    ctx.save();
+    ctx.translate(carCx, wheelY - 18);
+    ctx.rotate((d.pitchDeg * Math.PI) / 180);
+    // Sleek sedan/fastback silhouette
     ctx.fillStyle = t.bgSurface;
+    ctx.strokeStyle = t.textPrimary;
+    ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.arc(0, 0, rOuter * 0.36, 0, Math.PI * 2);
+    ctx.moveTo(-112, 16);
+    ctx.lineTo(-112, -8);
+    ctx.lineTo(-76, -16);
+    ctx.quadraticCurveTo(-48, -48, 8, -48);
+    ctx.quadraticCurveTo(46, -46, 74, -14);
+    ctx.lineTo(114, -4);
+    ctx.lineTo(114, 16);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Side window glass
+    ctx.fillStyle = ACCENTS.magnetic.hex;
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath();
+    ctx.moveTo(-64, -15);
+    ctx.quadraticCurveTo(-40, -40, 6, -40);
+    ctx.lineTo(54, -15);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    // Headlight & glowing brake taillight when braking!
+    ctx.fillStyle = ACCENTS.electric.hex;
+    ctx.fillRect(108, -3, 6, 8);
+    if (d.fBrakeKn > 0.4) {
+      ctx.fillStyle = ACCENTS.lorentz.hex;
+      ctx.fillRect(-114, -6, 6, 10);
+    }
     ctx.restore();
 
-    // Red brake caliper fixed on right edge
+    // Spinning front & rear wheels with internal glowing brake rotor!
+    for (const wx of [carCx - 66, carCx + 68]) {
+      ctx.save();
+      ctx.translate(wx, wheelY);
+      ctx.fillStyle = t.bgCanvas;
+      ctx.strokeStyle = t.textPrimary;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.arc(0, 0, wheelR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Glowing brake disc inside wheel
+      ctx.fillStyle = heat > 0.5 ? ACCENTS.lorentz.hex : heat > 0.2 ? ACCENTS.electric.hex : t.bgElevated;
+      ctx.globalAlpha = 0.35 + heat * 0.65;
+      ctx.beginPath();
+      ctx.arc(0, 0, wheelR * 0.55, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      // Rotating wheel spokes
+      ctx.rotate(d.wheelAngle);
+      ctx.strokeStyle = t.textSecondary;
+      ctx.lineWidth = 1.4;
+      for (let k = 0; k < 5; k++) {
+        const a = (k / 5) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * (wheelR - 4), Math.sin(a) * (wheelR - 4));
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // Live horizontal Force Vectors on Car (Drive, Drag, Brake)
+    const vecY = wheelY - 36;
+    if (d.fDriveKn > 0.3) {
+      const len = Math.min(95, 20 + d.fDriveKn * 7);
+      drawArrow(ctx, carCx + 118, vecY, carCx + 118 + len, vecY, ACCENTS.motion.hex, 2.6);
+      ctx.fillStyle = ACCENTS.motion.hex;
+      drawMathText(ctx, `F_A = ${d.fDriveKn.toFixed(1).replace('.', ',')} kN`, carCx + 118 + len * 0.5, vecY - 12, monoSm, 10, 'center');
+    }
+    if (d.fDragKn > 0.15) {
+      const len = Math.min(72, 14 + d.fDragKn * 18);
+      drawArrow(ctx, carCx - 118, vecY - 16, carCx - 118 - len, vecY - 16, ACCENTS.magnetic.hex, 2);
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      drawMathText(ctx, `F_W = ${d.fDragKn.toFixed(2).replace('.', ',')} kN`, carCx - 122 - len, vecY - 12, monoSm, 9.5, 'right');
+    }
+    if (d.fBrakeKn > 0.3) {
+      const len = Math.min(95, 20 + d.fBrakeKn * 5);
+      drawArrow(ctx, carCx - 118, vecY + 12, carCx - 118 - len, vecY + 12, ACCENTS.lorentz.hex, 2.6);
+      ctx.fillStyle = ACCENTS.lorentz.hex;
+      drawMathText(ctx, `F_B = ${d.fBrakeKn.toFixed(1).replace('.', ',')} kN`, carCx - 122 - len, vecY + 16, monoSm, 10, 'right');
+    }
+
+    // Right Brake Rotor Thermal Cutaway & Energy Split Card
+    const rx = w * 0.64;
+    const rw = w - rx - 24;
+    drawCard(ctx, rx, 82, rw, 212, t, d.fadingFrac > 0.05 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
+    const dcx = rx + rw * 0.5;
+    const dcy = 136;
+    ctx.strokeStyle = heat > 0.5 ? ACCENTS.lorentz.hex : heat > 0.2 ? ACCENTS.electric.hex : t.borderStrong;
+    ctx.lineWidth = 10;
+    ctx.beginPath();
+    ctx.arc(dcx, dcy, 30, 0, Math.PI * 2);
+    ctx.stroke();
     ctx.fillStyle = ACCENTS.lorentz.hex;
-    ctx.fillRect(cx + rOuter * 0.62, cy - rOuter * 0.42, rOuter * 0.46, rOuter * 0.84);
-    ctx.strokeStyle = t.borderStrong;
-    ctx.strokeRect(cx + rOuter * 0.62, cy - rOuter * 0.42, rOuter * 0.46, rOuter * 0.84);
-
-    // Right energy split & temperature gauge
-    const rx = w * 0.59;
-    const rw = w - rx - 30;
-    drawCard(ctx, rx, 72, rw, 198, t, d.fadingFrac > 0.05 ? ACCENTS.lorentz.hex : ACCENTS.motion.hex);
+    ctx.fillRect(dcx + 22, dcy - 14, 15, 28);
     ctx.fillStyle = t.textPrimary;
-    drawMathText(ctx, 'Energiebilanz & Fading', rx + 12, 94, mono, 11.5, 'left');
-    ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, `Tempo: ${d.vNowKmh.toFixed(0)} / ${d.v0Kmh} km/h`, rx + 12, 122, mono, 10.5, 'left');
-    drawMathText(ctx, `Bremsweg: ${d.sBrakeM.toFixed(1).replace('.', ',')} m (${d.tBrakeS.toFixed(1).replace('.', ',')} s)`, rx + 12, 144, mono, 10.5, 'left');
-    ctx.fillStyle = d.discTempC > 550 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
-    drawMathText(ctx, `Scheibe: ${d.discTempC.toFixed(0)} °C${d.fadingFrac > 0.05 ? ' (FADING!)' : ''}`, rx + 12, 168, mono, 11, 'left');
-    ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, `Reibungswärme: ${d.eHeatKj.toFixed(0)} kJ`, rx + 12, 196, monoSm, 10, 'left');
-    ctx.fillStyle = ACCENTS.motion.hex;
-    drawMathText(ctx, `Rekuperation: ${d.eRegenKj.toFixed(0)} kJ`, rx + 12, 216, monoSm, 10, 'left');
+    drawMathText(ctx, `${d.discTempC.toFixed(0)} °C`, dcx, dcy + 4, monoSm, 10, 'center');
 
-    // Temperature bar (0..800 °C, fading line at 550 °C)
-    const barW = rw - 24;
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, `Tempo: ${d.vNowKmh.toFixed(0)} km/h · a = ${d.aMs2.toFixed(1).replace('.', ',')} m/s²`, rx + 10, 190, monoSm, 10, 'left');
+    drawMathText(ctx, `Strecke: ${d.sBrakeM.toFixed(1).replace('.', ',')} m · Pedal ${d.pedalPct > 0 ? '+' : ''}${d.pedalPct}%`, rx + 10, 208, monoSm, 10, 'left');
+    drawMathText(ctx, `Wärme Q: ${d.eHeatKj.toFixed(0)} kJ`, rx + 10, 228, monoSm, 10, 'left');
+    ctx.fillStyle = ACCENTS.motion.hex;
+    drawMathText(ctx, `Rekup: ${d.eRegenKj.toFixed(0)} kJ`, rx + 10, 246, monoSm, 10, 'left');
+
+    // Temperature Fading Bar (550 °C mark)
+    const barW = rw - 20;
     ctx.fillStyle = t.bgCanvas;
-    ctx.fillRect(rx + 12, 236, barW, 14);
+    ctx.fillRect(rx + 10, 264, barW, 13);
     ctx.fillStyle = d.discTempC > 550 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
-    ctx.fillRect(rx + 12, 236, Math.min(barW, (d.discTempC / 800) * barW), 14);
-    const fadeX = rx + 12 + (550 / 800) * barW;
+    ctx.fillRect(rx + 10, 264, Math.min(barW, (d.discTempC / 800) * barW), 13);
+    const fadeX = rx + 10 + (550 / 800) * barW;
     ctx.strokeStyle = t.textPrimary;
     ctx.beginPath();
-    ctx.moveTo(fadeX, 232);
-    ctx.lineTo(fadeX, 254);
+    ctx.moveTo(fadeX, 260);
+    ctx.lineTo(fadeX, 281);
     ctx.stroke();
 
     ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, 'Fading-Grenze bei 550 °C markiert · ½·m·v² = c·m_Fe·ΔT + E_Rekup', w / 2, h - 18, monoSm, 10, 'center');
+    drawMathText(ctx, 'Fahrzeug-Längsdynamik + Bremsscheiben-Thermik · Fading-Grenze bei 550 °C · Pedal-Regler rechts für Gas/Bremse', w / 2, h - 18, monoSm, 10, 'center');
     return;
   }
 
   // 7.3 HEAT PUMP & CARNOT ENERGY FLOW
   if (spec.variant === 'heatPump' && spec.heatPump) {
     const d = spec.heatPump;
-    const midY = h * 0.52;
-    const boxW = Math.min(148, w * 0.22);
+    const midY = h * 0.56;
+    const boxW = Math.min(156, w * 0.23);
     const boxH = 112;
-    const xCold = w * 0.14;
+    const xCold = w * 0.12;
     const xComp = w * 0.5 - boxW * 0.45;
-    const xHot = w * 0.86 - boxW;
+    const xHot = w * 0.88 - boxW;
 
     drawCard(ctx, xCold, midY - boxH / 2, boxW, boxH, t, ACCENTS.magnetic.hex);
     ctx.fillStyle = ACCENTS.magnetic.hex;
@@ -937,12 +1203,11 @@ export function renderScience2D(
     ctx.fillStyle = t.textSecondary;
     drawMathText(ctx, `Q̇_ab = ${d.qOutKw.toFixed(2).replace('.', ',')} kW`, xHot + 10, midY + 30, monoSm, 10, 'left');
 
-    // Proportional energy flow arrows (1. Hauptsatz!)
     drawArrow(ctx, xCold + boxW + 6, midY, xComp - 6, midY, ACCENTS.magnetic.hex, 3.2);
     drawArrow(ctx, xComp + boxW * 0.9 + 6, midY, xHot - 6, midY, ACCENTS.lorentz.hex, 4.4);
-    drawArrow(ctx, xComp + boxW * 0.45, midY - 96, xComp + boxW * 0.45, midY - 48, ACCENTS.electric.hex, 2.8);
+    drawArrow(ctx, xComp + boxW * 0.45, midY - 92, xComp + boxW * 0.45, midY - 48, ACCENTS.electric.hex, 2.8);
     ctx.fillStyle = ACCENTS.electric.hex;
-    drawMathText(ctx, `Strom P_el = ${d.wElKw.toFixed(1).replace('.', ',')} kW`, xComp + boxW * 0.45, midY - 104, monoSm, 10, 'center');
+    drawMathText(ctx, `Strom P_el = ${d.wElKw.toFixed(1).replace('.', ',')} kW`, xComp + boxW * 0.45, midY - 100, monoSm, 10, 'center');
 
     ctx.fillStyle = t.textSecondary;
     drawMathText(ctx, '1. Hauptsatz: Q̇_ab = Q̇_zu + P_el · 2. Hauptsatz begrenzt COP ≤ T_warm / (T_warm − T_kalt)', w / 2, h - 18, monoSm, 10, 'center');
@@ -953,10 +1218,9 @@ export function renderScience2D(
   if (spec.variant === 'greenhouse' && spec.greenhouse) {
     const d = spec.greenhouse;
     const groundY = h * 0.78;
-    const atmTopY = h * 0.34;
+    const atmTopY = h * 0.38;
     const atmH = 54;
 
-    // Ground & atmosphere layer
     ctx.fillStyle = t.bgElevated;
     ctx.fillRect(28, groundY, w - 56, h - groundY - 42);
     ctx.strokeStyle = t.borderStrong;
@@ -965,7 +1229,6 @@ export function renderScience2D(
     ctx.lineTo(w - 28, groundY);
     ctx.stroke();
 
-    // CO2-density tinted atmosphere band
     const co2Alpha = Math.min(0.45, 0.12 + ((d.co2Ppm - 180) / 820) * 0.33);
     ctx.fillStyle = ACCENTS.magnetic.hex;
     ctx.globalAlpha = co2Alpha;
@@ -978,21 +1241,19 @@ export function renderScience2D(
     ctx.fillStyle = t.textPrimary;
     drawMathText(ctx, `Atmosphäre · CO₂ = ${d.co2Ppm} ppm (IR-Absorption ${(d.absorbedIrFrac * 100).toFixed(0)} %)`, w * 0.5, atmTopY + 30, monoSm, 10.5, 'center');
 
-    // Incoming shortwave solar beam + Albedo reflection
     const sx = w * 0.24;
-    drawArrow(ctx, sx - 35, 68, sx, groundY - 4, ACCENTS.electric.hex, 3.6);
-    drawArrow(ctx, sx, groundY - 4, sx + 55, 76, ACCENTS.electric.hex, Math.max(1.2, d.albedo * 5.5));
+    drawArrow(ctx, sx - 35, 92, sx, groundY - 4, ACCENTS.electric.hex, 3.6);
+    drawArrow(ctx, sx, groundY - 4, sx + 55, 96, ACCENTS.electric.hex, Math.max(1.2, d.albedo * 5.5));
     ctx.fillStyle = ACCENTS.electric.hex;
-    drawMathText(ctx, `Sonne (${(d.solarWm2 / 4).toFixed(0)} W/m²)`, sx - 20, 62, monoSm, 10, 'center');
-    drawMathText(ctx, `Albedo ${(d.albedo * 100).toFixed(0)} %`, sx + 58, 70, monoSm, 9.5, 'left');
+    drawMathText(ctx, `Sonne (${(d.solarWm2 / 4).toFixed(0)} W/m²)`, sx - 16, 86, monoSm, 10, 'center');
+    drawMathText(ctx, `Albedo ${(d.albedo * 100).toFixed(0)} %`, sx + 58, 92, monoSm, 9.5, 'left');
 
-    // Outgoing IR & Greenhouse back-radiation
     const irX = w * 0.64;
     drawArrow(ctx, irX, groundY - 4, irX, atmTopY + atmH + 2, ACCENTS.lorentz.hex, 3.8);
     drawArrow(ctx, irX + 34, atmTopY + atmH + 2, irX + 34, groundY - 4, ACCENTS.lorentz.hex, 2 + d.absorbedIrFrac * 2.5);
-    drawArrow(ctx, irX, atmTopY - 2, irX, 72, ACCENTS.lorentz.hex, 2.2);
+    drawArrow(ctx, irX, atmTopY - 2, irX, 92, ACCENTS.lorentz.hex, 2.2);
     ctx.fillStyle = ACCENTS.lorentz.hex;
-    drawMathText(ctx, 'IR ins All', irX, 66, monoSm, 10, 'center');
+    drawMathText(ctx, 'IR ins All', irX, 86, monoSm, 10, 'center');
     drawMathText(ctx, 'Gegenstrahlung', irX + 46, (atmTopY + atmH + groundY) * 0.5, monoSm, 10, 'left');
 
     ctx.fillStyle = t.textPrimary;
@@ -1010,15 +1271,214 @@ export function renderScience2D(
     return;
   }
 
+  // 7.5 (NEW) P-V DIAGRAM & FIRST LAW ENERGY BALANCE
+  if (spec.variant === 'pvProcess' && spec.pvProcess) {
+    const d = spec.pvProcess;
+    const padL = 68;
+    const padT = 104;
+    const padB = 64;
+    const pw = w * 0.56;
+    const ph = h - padT - padB;
+    const pMax = Math.max(320, d.p1Kpa * 1.18, d.p2Kpa * 1.18);
+    const mapX = (v: number) => padL + ((v - 5) / 50) * pw;
+    const mapY = (p: number) => padT + (1 - p / pMax) * ph;
+
+    // Axes
+    ctx.strokeStyle = t.borderStrong;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, padT + ph);
+    ctx.lineTo(padL + pw, padT + ph);
+    ctx.stroke();
+
+    // Background reference isotherms for T1 and T2
+    const R = 8.31446;
+    for (const [tRef, lbl] of [[d.t1K, `T₁=${d.t1K.toFixed(0)}K`], [d.t2K, `T₂=${d.t2K.toFixed(0)}K`]] as const) {
+      ctx.strokeStyle = t.borderHairline;
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      let started = false;
+      for (let v = 6; v <= 54; v += 1.5) {
+        const pKpa = (R * tRef) / v;
+        if (pKpa > pMax) continue;
+        if (!started) {
+          ctx.moveTo(mapX(v), mapY(pKpa));
+          started = true;
+        } else ctx.lineTo(mapX(v), mapY(pKpa));
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      void lbl;
+    }
+
+    // Shaded work integral area W = -∫ p dV
+    if (d.curvePts.length > 1 && d.process !== 'isochor') {
+      ctx.fillStyle = d.workJ < 0 ? ACCENTS.electric.hex : ACCENTS.motion.hex;
+      ctx.globalAlpha = 0.22;
+      ctx.beginPath();
+      ctx.moveTo(mapX(d.curvePts[0][0]), mapY(0));
+      for (const [v, p] of d.curvePts) ctx.lineTo(mapX(v), mapY(p));
+      ctx.lineTo(mapX(d.curvePts[d.curvePts.length - 1][0]), mapY(0));
+      ctx.closePath();
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
+
+    // Main p(V) process path
+    ctx.strokeStyle = ACCENTS.electric.hex;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    d.curvePts.forEach(([v, p], i) => {
+      if (i === 0) ctx.moveTo(mapX(v), mapY(p));
+      else ctx.lineTo(mapX(v), mapY(p));
+    });
+    ctx.stroke();
+
+    // State 1 & State 2 markers
+    for (const [vx, py, lbl, col] of [
+      [d.v1L, d.p1Kpa, '1', ACCENTS.magnetic.hex],
+      [d.v2L, d.p2Kpa, '2', ACCENTS.lorentz.hex],
+    ] as const) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(mapX(vx), mapY(py), 5.5, 0, Math.PI * 2);
+      ctx.fill();
+      drawMathText(ctx, `Zustand ${lbl}`, mapX(vx) + 9, mapY(py) - 6, monoSm, 10, 'left');
+    }
+
+    ctx.fillStyle = t.textMuted;
+    drawMathText(ctx, 'Volumen V [L]', padL + pw * 0.5, padT + ph + 22, monoSm, 10, 'center');
+    drawMathText(ctx, 'p [kPa]', padL + 8, padT + 10, monoSm, 10, 'left');
+
+    // Right 1. Hauptsatz Card
+    const rx = padL + pw + 26;
+    const rw = w - rx - 24;
+    drawCard(ctx, rx, padT, rw, 195, t, ACCENTS.electric.hex);
+    ctx.fillStyle = t.textPrimary;
+    drawMathText(ctx, '1. Hauptsatz: ΔU = Q + W', rx + 10, padT + 22, mono, 11, 'left');
+    ctx.fillStyle = ACCENTS.electric.hex;
+    drawMathText(ctx, `Arbeit W = ${(d.workJ / 1000).toFixed(2).replace('.', ',')} kJ`, rx + 10, padT + 54, mono, 11, 'left');
+    ctx.fillStyle = ACCENTS.lorentz.hex;
+    drawMathText(ctx, `Wärme Q = ${(d.heatJ / 1000).toFixed(2).replace('.', ',')} kJ`, rx + 10, padT + 80, mono, 11, 'left');
+    ctx.fillStyle = ACCENTS.motion.hex;
+    drawMathText(ctx, `ΔU = ${(d.deltaUJ / 1000).toFixed(2).replace('.', ',')} kJ`, rx + 10, padT + 106, mono, 11, 'left');
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, `T₁ = ${d.t1K.toFixed(0)} K → T₂ = ${d.t2K.toFixed(0)} K`, rx + 10, padT + 140, monoSm, 10, 'left');
+    drawMathText(ctx, `p₁ = ${d.p1Kpa.toFixed(0)} → p₂ = ${d.p2Kpa.toFixed(0)} kPa`, rx + 10, padT + 162, monoSm, 10, 'left');
+
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, 'Schattierte Fläche unter p(V) entspricht exakt dem Betrag der Volumenarbeit |W| = |∫ p dV|', w / 2, h - 18, monoSm, 10, 'center');
+    return;
+  }
+
+  // 7.6 (NEW) PLANCK BLACKBODY SPECTRUM & WIEN THERMAL COLOR SWATCH
+  if (spec.variant === 'blackbody' && spec.blackbody) {
+    const d = spec.blackbody;
+    const padL = 62;
+    const padR = 165;
+    const padT = 104;
+    const padB = 64;
+    const pw = w - padL - padR;
+    const ph = h - padT - padB;
+    const mapX = (nm: number) => padL + ((nm - 150) / 2450) * pw;
+    const mapY = (val: number) => padT + (1 - Math.min(115, val) / 115) * ph;
+
+    // Visible spectrum rainbow backdrop band (380..740 nm)
+    const xVis1 = mapX(380);
+    const xVis2 = mapX(740);
+    for (let x = xVis1; x <= xVis2; x += 2) {
+      const nm = 380 + ((x - xVis1) / (xVis2 - xVis1)) * 360;
+      ctx.fillStyle = wavelengthToHex(nm);
+      ctx.globalAlpha = 0.24;
+      ctx.fillRect(x, padT, 2, ph);
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.strokeStyle = t.borderStrong;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT);
+    ctx.lineTo(padL, padT + ph);
+    ctx.lineTo(padL + pw, padT + ph);
+    ctx.stroke();
+
+    // Classical Rayleigh-Jeans UV catastrophe curve (dashed red)
+    if (d.showClassical && d.rjPts.length > 1) {
+      ctx.strokeStyle = ACCENTS.lorentz.hex;
+      ctx.setLineDash([5, 4]);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      d.rjPts.forEach(([nm, v], i) => {
+        if (i === 0) ctx.moveTo(mapX(nm), mapY(v));
+        else ctx.lineTo(mapX(nm), mapY(v));
+      });
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = ACCENTS.lorentz.hex;
+      drawMathText(ctx, 'UV-Katastrophe (klassisch)', mapX(1240), padT + 16, monoSm, 9.5, 'left');
+    }
+
+    // Quantum Planck curve
+    ctx.strokeStyle = ACCENTS.electric.hex;
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    d.planckPts.forEach(([nm, v], i) => {
+      if (i === 0) ctx.moveTo(mapX(nm), mapY(v));
+      else ctx.lineTo(mapX(nm), mapY(v));
+    });
+    ctx.stroke();
+
+    // Wien peak vertical marker
+    if (d.lambdaPeakNm >= 150 && d.lambdaPeakNm <= 2600) {
+      const px = mapX(d.lambdaPeakNm);
+      ctx.strokeStyle = ACCENTS.motion.hex;
+      ctx.setLineDash([3, 3]);
+      ctx.beginPath();
+      ctx.moveTo(px, padT);
+      ctx.lineTo(px, padT + ph);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = ACCENTS.motion.hex;
+      drawMathText(ctx, `λ_max = ${d.lambdaPeakNm.toFixed(0)} nm`, Math.max(padL + 65, px), padT + 14, monoSm, 10, 'center');
+    }
+
+    for (const nm of [400, 700, 1200, 1800, 2400]) {
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, `${nm}`, mapX(nm), padT + ph + 16, monoSm, 9.5, 'center');
+    }
+
+    // Right physical glow color preview swatch!
+    const sx = w - padR + 18;
+    const sw = padR - 36;
+    const glowHex = kelvinToRgbHex(d.tempK);
+    drawCard(ctx, sx, padT, sw, 184, t, glowHex);
+    ctx.fillStyle = glowHex;
+    ctx.beginPath();
+    ctx.arc(sx + sw / 2, padT + 56, 32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = t.borderStrong;
+    ctx.stroke();
+    ctx.fillStyle = t.textPrimary;
+    drawMathText(ctx, `${d.tempK} K`, sx + sw / 2, padT + 112, mono, 12, 'center');
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, 'Glühfarbe', sx + sw / 2, padT + 130, monoSm, 9.5, 'center');
+    drawMathText(ctx, `${d.lambdaPeakNm.toFixed(0)} nm`, sx + sw / 2, padT + 156, monoSm, 10, 'center');
+
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, 'Wiensches Gesetz λ_max · T = 2,898 mm·K · Stefan-Boltzmann S = σ·T⁴', w / 2, h - 18, monoSm, 10, 'center');
+    return;
+  }
+
   // 8.1 ROCKET ASCENT PROFILE & MAX-Q
   if (spec.variant === 'rocket' && spec.rocket) {
     const d = spec.rocket;
     const colX = w * 0.25;
-    const topY = 70;
+    const topY = 86;
     const botY = h - 62;
     const spanH = botY - topY;
 
-    // Atmosphere altitude bands (Troposphere -> Stratosphere -> Kármán 100 km)
     const karmanY = botY - (100 / 220) * spanH;
     ctx.strokeStyle = ACCENTS.magnetic.hex;
     ctx.setLineDash([4, 4]);
@@ -1030,10 +1490,8 @@ export function renderScience2D(
     ctx.fillStyle = ACCENTS.magnetic.hex;
     drawMathText(ctx, '100 km Kármán-Linie', w * 0.49, karmanY - 6, monoSm, 9.5, 'right');
 
-    // Rocket position on altitude rail
     const normAlt = Math.min(1, d.altKm / 220);
     const ry = botY - 14 - normAlt * (spanH - 28);
-    // Vertical altitude axis
     ctx.strokeStyle = t.borderStrong;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -1041,7 +1499,6 @@ export function renderScience2D(
     ctx.lineTo(colX - 48, botY);
     ctx.stroke();
 
-    // Rocket body
     ctx.fillStyle = t.textPrimary;
     ctx.fillRect(colX - 7, ry - 20, 14, 28);
     ctx.fillStyle = ACCENTS.lorentz.hex;
@@ -1061,49 +1518,44 @@ export function renderScience2D(
       ctx.fill();
     }
 
-    // Telemetry card on right
     const rx = w * 0.54;
     const rw = w - rx - 28;
-    drawCard(ctx, rx, 70, rw, 212, t, d.burnedOut ? ACCENTS.motion.hex : ACCENTS.electric.hex);
+    drawCard(ctx, rx, 86, rw, 212, t, d.burnedOut ? ACCENTS.motion.hex : ACCENTS.electric.hex);
     ctx.fillStyle = t.textPrimary;
-    drawMathText(ctx, `Stufe ${d.stage === 3 ? 'MECO (Aus)' : d.stage}`, rx + 12, 92, mono, 12, 'left');
+    drawMathText(ctx, `Stufe ${d.stage === 3 ? 'MECO (Aus)' : d.stage}`, rx + 12, 108, mono, 12, 'left');
     ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, `Höhe h = ${d.altKm.toFixed(1).replace('.', ',')} km`, rx + 12, 120, mono, 11, 'left');
-    drawMathText(ctx, `Tempo v = ${d.vMs.toFixed(0)} m/s`, rx + 12, 142, mono, 11, 'left');
-    drawMathText(ctx, `Beschl. a = ${d.aMs2.toFixed(1).replace('.', ',')} m/s²`, rx + 12, 164, mono, 11, 'left');
-    drawMathText(ctx, `Restmasse m = ${d.massT.toFixed(0)} / ${d.m0T} t`, rx + 12, 186, mono, 11, 'left');
-    drawMathText(ctx, `Max-Q = ${d.maxQKpa.toFixed(1).replace('.', ',')} kPa`, rx + 12, 210, monoSm, 10, 'left');
+    drawMathText(ctx, `Höhe h = ${d.altKm.toFixed(1).replace('.', ',')} km`, rx + 12, 136, mono, 11, 'left');
+    drawMathText(ctx, `Tempo v = ${d.vMs.toFixed(0)} m/s`, rx + 12, 158, mono, 11, 'left');
+    drawMathText(ctx, `Beschl. a = ${d.aMs2.toFixed(1).replace('.', ',')} m/s²`, rx + 12, 180, mono, 11, 'left');
+    drawMathText(ctx, `Restmasse m = ${d.massT.toFixed(0)} / ${d.m0T} t`, rx + 12, 202, mono, 11, 'left');
+    drawMathText(ctx, `Max-Q = ${d.maxQKpa.toFixed(1).replace('.', ',')} kPa`, rx + 12, 226, monoSm, 10, 'left');
     ctx.fillStyle = ACCENTS.electric.hex;
-    drawMathText(ctx, `Ideal Δv = ${d.deltaVMs.toFixed(0)} m/s`, rx + 12, 236, mono, 11, 'left');
+    drawMathText(ctx, `Ideal Δv = ${d.deltaVMs.toFixed(0)} m/s`, rx + 12, 252, mono, 11, 'left');
 
-    // Propellant tank bar
     const fuelPct = Math.max(0, Math.min(1, (d.massT - d.dryMassT) / Math.max(1, d.m0T - d.dryMassT)));
     ctx.fillStyle = t.bgCanvas;
-    ctx.fillRect(rx + 12, 252, rw - 24, 14);
+    ctx.fillRect(rx + 12, 268, rw - 24, 14);
     ctx.fillStyle = ACCENTS.magnetic.hex;
-    ctx.fillRect(rx + 12, 252, fuelPct * (rw - 24), 14);
+    ctx.fillRect(rx + 12, 268, fuelPct * (rw - 24), 14);
 
     ctx.fillStyle = t.textSecondary;
     drawMathText(ctx, 'Wechsle rechts auf „Ableitung“ für die 4-Kanal-Kaskade h(t) → v(t) → a(t) → m(t)', w / 2, h - 18, monoSm, 10, 'center');
     return;
   }
 
-  // 8.2 HERTZSPRUNG-RUSSELL DIAGRAM (LOG-LOG, REVERSED TEMPERATURE AXIS!)
+  // 8.2 HERTZSPRUNG-RUSSELL DIAGRAM
   if (spec.variant === 'hrd' && spec.hrd) {
     const d = spec.hrd;
     const padL = 68;
     const padR = 32;
-    const padT = 74;
+    const padT = 88;
     const padB = 64;
     const pw = w - padL - padR;
     const ph = h - padT - padB;
 
-    // Map log10(T) from 4.6 (40,000 K LEFT) to 3.4 (2,500 K RIGHT)
     const mapX = (tempK: number) => padL + ((4.6 - Math.log10(Math.max(2500, Math.min(40000, tempK)))) / 1.2) * pw;
-    // Map log10(L/L_sun) from -4 (BOTTOM) to +6 (TOP)
     const mapY = (lum: number) => padT + ((6 - Math.max(-4, Math.min(6, Math.log10(Math.max(1e-4, lum))))) / 10) * ph;
 
-    // Axes
     ctx.strokeStyle = t.borderStrong;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -1112,7 +1564,6 @@ export function renderScience2D(
     ctx.lineTo(padL + pw, padT + ph);
     ctx.stroke();
 
-    // Spectral class ticks along top
     const classes: Array<[string, number]> = [
       ['O', 33000], ['B', 17000], ['A', 9000], ['F', 6800], ['G', 5778], ['K', 4500], ['M', 3200],
     ];
@@ -1124,7 +1575,6 @@ export function renderScience2D(
       drawMathText(ctx, `${(tk / 1000).toFixed(tk < 10000 ? 1 : 0)}k`, x, padT + ph + 16, monoSm, 9, 'center');
     }
 
-    // Main sequence band
     ctx.strokeStyle = ACCENTS.electric.hex;
     ctx.globalAlpha = 0.35;
     ctx.lineWidth = 16;
@@ -1137,7 +1587,6 @@ export function renderScience2D(
     ctx.fillStyle = t.textMuted;
     drawMathText(ctx, 'Hauptreihe', mapX(9500), mapY(4) + 22, monoSm, 9.5, 'center');
 
-    // Red Giant & White Dwarf regions
     ctx.fillStyle = ACCENTS.lorentz.hex;
     ctx.globalAlpha = 0.22;
     ctx.beginPath();
@@ -1154,7 +1603,6 @@ export function renderScience2D(
     ctx.globalAlpha = 1;
     drawMathText(ctx, 'Weiße Zwerge', mapX(15000), mapY(0.0007), monoSm, 9.5, 'center');
 
-    // Sun reference dot
     const sx = mapX(5778);
     const sy = mapY(1);
     ctx.strokeStyle = t.textPrimary;
@@ -1164,7 +1612,6 @@ export function renderScience2D(
     ctx.stroke();
     drawMathText(ctx, '☉ Sonne', sx + 9, sy + 4, monoSm, 9.5, 'left');
 
-    // Active star marker
     const px = mapX(d.tempK);
     const py = mapY(d.lumSolar);
     const starCol = d.tempK > 9500 ? ACCENTS.magnetic.hex : d.tempK < 4200 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
@@ -1199,7 +1646,6 @@ export function renderScience2D(
     const drawSpecBar = (y: number, label: string, shiftFactor: number) => {
       ctx.fillStyle = t.textPrimary;
       drawMathText(ctx, label, padX, y - 10, mono, 11, 'left');
-      // Continuous visible band + NIR extension
       for (let i = 0; i < sw; i += 2) {
         const nm = lMin + (i / sw) * (lMax - lMin);
         ctx.fillStyle = nm <= 740 ? wavelengthToHex(nm) : t.bgElevated;
@@ -1221,16 +1667,15 @@ export function renderScience2D(
         ctx.lineTo(x, y + 46);
         ctx.stroke();
         ctx.fillStyle = t.textPrimary;
-        drawMathText(ctx, `${ln.name}`, x, y + 60, monoSm, 9.5, 'center');
+        drawMathText(ctx, ln.name, x, y + 60, monoSm, 9.5, 'center');
       }
     };
 
-    const yLab = h * 0.28;
-    const yGal = h * 0.58;
+    const yLab = h * 0.31;
+    const yGal = h * 0.60;
     drawSpecBar(yLab, 'Labor-Ruhespektrum (z = 0 · Wasserstoff-Balmer-Serie)', 1);
     drawSpecBar(yGal, `Galaxie in d = ${d.distMpc} Mpc (Rotverschiebung z = ${d.zRedshift.toFixed(3).replace('.', ',')})`, 1 + d.zRedshift);
 
-    // Shift arrow on H_alpha
     const x0 = mapL(656.3);
     const x1 = Math.min(padX + sw - 4, mapL(d.lambdaObsNm));
     if (x1 - x0 > 6) {
@@ -1246,10 +1691,9 @@ export function renderScience2D(
   if (spec.variant === 'blackhole' && spec.blackhole) {
     const d = spec.blackhole;
     const cx = w * 0.52;
-    const cy = h * 0.54;
-    const rPx = Math.min(w, h) * 0.068; // 1 r_S in px
+    const cy = h * 0.56;
+    const rPx = Math.min(w, h) * 0.068;
 
-    // Photon sphere (1.5 r_S) & critical capture cross-section (2.60 r_S)
     ctx.strokeStyle = ACCENTS.electric.hex;
     ctx.setLineDash([4, 4]);
     ctx.lineWidth = 1.2;
@@ -1262,7 +1706,6 @@ export function renderScience2D(
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Event horizon
     ctx.fillStyle = '#07080A';
     ctx.strokeStyle = t.textPrimary;
     ctx.lineWidth = 1.8;
@@ -1271,7 +1714,6 @@ export function renderScience2D(
     ctx.fill();
     ctx.stroke();
 
-    // Light geodesic coming from left at height b = impactRs * rPx
     const bPx = d.impactRs * rPx;
     const yStart = cy - bPx;
     ctx.strokeStyle = d.captured ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
@@ -1291,7 +1733,6 @@ export function renderScience2D(
     }
     ctx.stroke();
 
-    // Labels
     ctx.fillStyle = t.textMuted;
     drawMathText(ctx, 'r_S (Horizont)', cx, cy + rPx + 14, monoSm, 9.5, 'center');
     ctx.fillStyle = ACCENTS.electric.hex;
@@ -1304,42 +1745,126 @@ export function renderScience2D(
     return;
   }
 
-  // 9.1 AIRFOIL WIND TUNNEL (STREAMLINES + STALL VORTICES!)
+  // 8.5 (NEW) HOHMANN TRANSFER ORBITAL PLANNER
+  if (spec.variant === 'hohmann' && spec.hohmann) {
+    const d = spec.hohmann;
+    const cx = w * 0.40;
+    const cy = h * 0.56;
+    const rMax = Math.min(w * 0.31, h * 0.36);
+    const r1 = rMax * d.r1Rel;
+    const r2 = rMax * d.r2Rel;
+    const aEll = (r1 + r2) * 0.5;
+    const cEll = (r2 - r1) * 0.5;
+    const bEll = Math.sqrt(r1 * r2);
+
+    // Central star/planet
+    ctx.fillStyle = d.target === 'mars' ? ACCENTS.electric.hex : ACCENTS.magnetic.hex;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 11, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Inner & Outer circular orbits
+    ctx.strokeStyle = ACCENTS.magnetic.hex;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r1, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = ACCENTS.lorentz.hex;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Hohmann half-ellipse transfer orbit (Periapsis left at cx - r1 -> Apoapsis right at cx + r2!)
+    const ellCx = cx + cEll;
+    ctx.strokeStyle = ACCENTS.electric.hex;
+    ctx.setLineDash([5, 4]);
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.ellipse(ellCx, cy, aEll, bEll, 0, Math.PI, 0, false);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Burn markers Δv1 (Periapsis) & Δv2 (Apoapsis)
+    ctx.fillStyle = ACCENTS.electric.hex;
+    ctx.beginPath();
+    ctx.arc(cx - r1, cy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    drawMathText(ctx, `Δv₁ (+${d.dv1Kms.toFixed(2).replace('.', ',')})`, cx - r1 - 8, cy + 16, monoSm, 9.5, 'right');
+
+    ctx.fillStyle = ACCENTS.motion.hex;
+    ctx.beginPath();
+    ctx.arc(cx + r2, cy, 5, 0, Math.PI * 2);
+    ctx.fill();
+    drawMathText(ctx, `Δv₂ (+${d.dv2Kms.toFixed(2).replace('.', ',')})`, cx + r2 + 8, cy + 16, monoSm, 9.5, 'left');
+
+    // Moving spacecraft along transfer ellipse
+    const theta = Math.PI * (1 - d.phaseFrac);
+    const scX = ellCx + Math.cos(theta) * aEll;
+    const scY = cy - Math.sin(theta) * bEll;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.strokeStyle = ACCENTS.electric.hex;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(scX, scY, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Right Orbital Telemetry Card
+    const rx = w * 0.72;
+    const rw = w - rx - 24;
+    drawCard(ctx, rx, 92, rw, 198, t, ACCENTS.electric.hex);
+    ctx.fillStyle = t.textPrimary;
+    drawMathText(ctx, 'Orbital-Budget', rx + 10, 114, mono, 11.5, 'left');
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, `1. Zündung: ${d.dv1Kms.toFixed(2).replace('.', ',')} km/s`, rx + 10, 144, monoSm, 10, 'left');
+    drawMathText(ctx, `2. Zündung: ${d.dv2Kms.toFixed(2).replace('.', ',')} km/s`, rx + 10, 166, monoSm, 10, 'left');
+    ctx.fillStyle = ACCENTS.electric.hex;
+    drawMathText(ctx, `Gesamt Δv: ${(d.dv1Kms + d.dv2Kms).toFixed(2).replace('.', ',')} km/s`, rx + 10, 192, mono, 10.5, 'left');
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, `v_Kreis = ${d.vCirc1Kms.toFixed(1).replace('.', ',')} km/s`, rx + 10, 224, monoSm, 10, 'left');
+    drawMathText(ctx, `v_Flucht = ${d.vEsc1Kms.toFixed(1).replace('.', ',')} km/s`, rx + 10, 244, monoSm, 10, 'left');
+    drawMathText(ctx, `Dauer: ${d.transferDays >= 2 ? d.transferDays.toFixed(0) + ' d' : (d.transferDays * 24).toFixed(1).replace('.', ',') + ' h'}`, rx + 10, 268, monoSm, 10, 'left');
+
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, 'Energieeffiziente Hohmann-Transferellipse · 2. kosmische Geschwindigkeit v_Flucht = √2 · v_Kreis', w / 2, h - 18, monoSm, 10, 'center');
+    return;
+  }
+
+  // 9.1 TRUE NACA 4-DIGIT AIRFOIL WIND TUNNEL (FLAPS, C_p PRESSURE VECTORS, STALL & MOUSE DRAG!)
   if (spec.variant === 'airfoil' && spec.airfoil) {
     const d = spec.airfoil;
-    const cx = w * 0.46;
-    const cy = h * 0.54;
-    const chord = Math.min(260, w * 0.38);
+    const cx = w * 0.47;
+    const cy = h * 0.56;
+    const chord = Math.min(280, w * 0.40);
     const alphaRad = (d.alphaDeg * Math.PI) / 180;
 
-    // Animated streamlines flowing left to right
-    const nLines = 9;
-    const phase = (d.time * (d.vMs / 25)) % 1;
+    // Animated streamlines + tracer particles
+    const nLines = 10;
+    const phase = (d.time * (d.vMs / 26)) % 1;
     for (let i = 0; i < nLines; i++) {
-      const yOff = (i - (nLines - 1) / 2) * 26;
-      const isUpperWake = d.stalled && yOff <= 10 && yOff >= -55;
+      const yOff = (i - (nLines - 1) / 2) * 24;
+      const isUpperWake = d.stalled && yOff <= 12 && yOff >= -62;
       ctx.strokeStyle = isUpperWake ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex;
-      ctx.globalAlpha = isUpperWake ? 0.78 : 0.62;
-      ctx.lineWidth = isUpperWake ? 1.6 : 1.3;
+      ctx.globalAlpha = isUpperWake ? 0.78 : 0.58;
+      ctx.lineWidth = isUpperWake ? 1.6 : 1.25;
       ctx.beginPath();
-      for (let s = 0; s <= 44; s++) {
-        const u = s / 44;
-        const x = 32 + u * (w - 64);
-        const dx = (x - cx) / (chord * 0.65);
+      for (let s = 0; s <= 48; s++) {
+        const u = s / 48;
+        const x = 30 + u * (w - 60);
+        const dx = (x - cx) / (chord * 0.62);
         const env = Math.exp(-dx * dx);
-        // Upwash ahead, strong downwash behind wing (Newton III lift!)
-        const downwash = dx > 0 ? Math.min(1, dx * 0.6) * d.cL * 18 : 0;
-        const split = yOff <= 0 ? -env * (22 + Math.max(0, d.alphaDeg) * 1.1) : env * 14;
-        const turb = isUpperWake && x > cx - chord * 0.1 ? Math.sin(x * 0.11 - d.time * 12 + i * 2) * 14 : 0;
+        const downwash = dx > 0 ? Math.min(1, dx * 0.62) * d.cL * 19 : 0;
+        const split = yOff <= 0 ? -env * (24 + Math.max(0, d.alphaDeg) * 1.15) : env * 14;
+        const turb = isUpperWake && x > cx - chord * 0.08 ? Math.sin(x * 0.11 - d.time * 13 + i * 2.1) * 15 : 0;
         const y = cy + yOff + split + downwash + turb;
         if (s === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
 
-      // Moving tracer dot on laminar lines
       if (!isUpperWake) {
-        const tx = 32 + ((phase + i * 0.17) % 1) * (w - 64);
+        const tx = 30 + ((phase + i * 0.17) % 1) * (w - 60);
         ctx.fillStyle = ACCENTS.electric.hex;
         ctx.beginPath();
         ctx.arc(tx, cy + yOff, 2.2, 0, Math.PI * 2);
@@ -1348,137 +1873,359 @@ export function renderScience2D(
     }
     ctx.globalAlpha = 1;
 
-    // Cambered NACA airfoil polygon rotated by alpha (nose UP = negative screen angle!)
+    // Mathematical NACA 4-digit airfoil geometry (m = camber, p = 0.4, t = 0.14)
+    const mC = d.camber;
+    const pC = 0.4;
+    const thick = 0.14;
+    const sampleNaca = (xFrac: number): { xu: number; yu: number; xl: number; yl: number } => {
+      const yt = 5 * thick * (0.2969 * Math.sqrt(xFrac) - 0.126 * xFrac - 0.3516 * xFrac * xFrac + 0.2843 * Math.pow(xFrac, 3) - 0.1015 * Math.pow(xFrac, 4));
+      const yc =
+        mC <= 0.0001
+          ? 0
+          : xFrac < pC
+            ? (mC / (pC * pC)) * (2 * pC * xFrac - xFrac * xFrac)
+            : (mC / Math.pow(1 - pC, 2)) * (1 - 2 * pC + 2 * pC * xFrac - xFrac * xFrac);
+      // Note: screen Y is downward so negative yc lifts camber upward!
+      return { xu: (xFrac - 0.35) * chord, yu: -(yc + yt) * chord, xl: (xFrac - 0.35) * chord, yl: -(yc - yt) * chord };
+    };
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(-alphaRad); // Positive alpha pitches LEADING EDGE (left) UP -> negative canvas angle? Wait: left x<0 rotated by +alphaRad goes DOWN! Rotating by -alphaRad moves (-x,0) to (-x*cos, +x*sin) -> Wait: in canvas +Y is DOWN, so rotating (-1, 0) by +alpha moves it to (-cos, -sin) = UP!! Let's double check: x' = x cos - y sin, y' = x sin + y cos. For x = -1, y = 0: y' = -sin(alpha) < 0 (UP!!). YES! +alphaRad pitches leading edge UP!
+    ctx.restore();
+
     ctx.save();
     ctx.translate(cx, cy);
     ctx.rotate(alphaRad);
+
+    // Draw NACA body (main wing 0..0.76 chord)
     ctx.fillStyle = t.bgElevated;
     ctx.strokeStyle = d.stalled ? ACCENTS.lorentz.hex : t.textPrimary;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    ctx.moveTo(-chord * 0.45, 0);
-    ctx.bezierCurveTo(-chord * 0.42, -26 - d.camber * 320, chord * 0.1, -24 - d.camber * 240, chord * 0.55, 0);
-    ctx.bezierCurveTo(chord * 0.1, 10 - d.camber * 120, -chord * 0.42, 16, -chord * 0.45, 0);
+    const nPts = 28;
+    for (let i = 0; i <= nPts; i++) {
+      const xf = (i / nPts) * 0.78;
+      const p = sampleNaca(xf);
+      if (i === 0) ctx.moveTo(p.xu, p.yu);
+      else ctx.lineTo(p.xu, p.yu);
+    }
+    for (let i = nPts; i >= 0; i--) {
+      const xf = (i / nPts) * 0.78;
+      const p = sampleNaca(xf);
+      ctx.lineTo(p.xl, p.yl);
+    }
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
+
+    // Articulated Trailing-Edge Flap (0.78..1.0 chord rotated downward by flapsDeg!)
+    const hingeX = (0.78 - 0.35) * chord;
+    ctx.save();
+    ctx.translate(hingeX, 0);
+    ctx.rotate((d.flapsDeg * Math.PI) / 180);
+    ctx.fillStyle = ACCENTS.electric.hex;
+    ctx.globalAlpha = 0.25;
+    ctx.beginPath();
+    ctx.moveTo(0, -0.045 * chord);
+    ctx.lineTo(0.24 * chord, 0);
+    ctx.lineTo(0, 0.03 * chord);
+    ctx.closePath();
+    ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = d.flapsDeg > 0 ? ACCENTS.electric.hex : t.textPrimary;
+    ctx.lineWidth = 1.8;
     ctx.stroke();
     ctx.restore();
 
-    // Lift & Drag vectors at quarter-chord
-    const liftPx = Math.max(-75, Math.min(95, d.cL * 48));
-    const dragPx = Math.min(85, d.cD * 140);
+    // Surface C_p Pressure Distribution Vectors along upper (suction!) & lower surfaces!
+    if (!d.stalled && Math.abs(d.cL) > 0.08) {
+      for (const xf of [0.14, 0.28, 0.44, 0.62]) {
+        const p = sampleNaca(xf);
+        const weight = Math.exp(-Math.pow((xf - 0.25) / 0.32, 2));
+        const sucLen = Math.min(44, Math.max(6, d.cL * 22 * weight));
+        if (d.cL > 0) {
+          drawArrow(ctx, p.xu, p.yu - 2, p.xu, p.yu - 2 - sucLen, ACCENTS.magnetic.hex, 1.4, 5);
+          drawArrow(ctx, p.xl, p.yl + 14 * weight, p.xl, p.yl + 2, ACCENTS.electric.hex, 1.2, 4.5);
+        }
+      }
+    }
+    ctx.restore();
+
+    // Lift & Drag resultant vectors at aerodynamic quarter-chord center
+    const liftPx = Math.max(-75, Math.min(98, d.cL * 42));
+    const dragPx = Math.min(85, d.cD * 135);
     drawArrow(ctx, cx, cy, cx, cy - liftPx, d.stalled ? ACCENTS.lorentz.hex : ACCENTS.motion.hex, 2.6);
     drawArrow(ctx, cx, cy, cx + dragPx, cy, ACCENTS.lorentz.hex, 2.4);
     ctx.fillStyle = d.stalled ? ACCENTS.lorentz.hex : ACCENTS.motion.hex;
-    drawMathText(ctx, `F_A = ${d.liftKn.toFixed(0)} kN`, cx + 8, cy - liftPx - 6, monoSm, 10, 'left');
+    drawMathText(ctx, `F_A = ${d.liftKn.toFixed(0)} kN`, cx + 10, cy - liftPx - 4, monoSm, 10, 'left');
     ctx.fillStyle = ACCENTS.lorentz.hex;
     drawMathText(ctx, `F_W = ${d.dragKn.toFixed(1).replace('.', ',')} kN`, cx + dragPx + 8, cy + 4, monoSm, 10, 'left');
 
+    // Bernoulli Speed Readout Card top-right
+    const bx = w - 205;
+    drawCard(ctx, bx, 64, 180, 74, t, ACCENTS.magnetic.hex);
+    ctx.fillStyle = ACCENTS.magnetic.hex;
+    drawMathText(ctx, `Oben (Sog): ${d.vUpperMs.toFixed(0)} m/s`, bx + 10, 86, monoSm, 10, 'left');
+    ctx.fillStyle = ACCENTS.electric.hex;
+    drawMathText(ctx, `Unten: ${d.vLowerMs.toFixed(0)} m/s`, bx + 10, 106, monoSm, 10, 'left');
+    ctx.fillStyle = t.textPrimary;
+    drawMathText(ctx, `Δp = ${(d.deltaPPa / 1000).toFixed(2).replace('.', ',')} kPa · Klappen ${d.flapsDeg}°`, bx + 10, 126, monoSm, 9.5, 'left');
+
     ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, `Anstellwinkel α = ${d.alphaDeg.toFixed(1).replace('.', ',')}° · v = ${(d.vMs * 3.6).toFixed(0)} km/h · c_A = ${d.cL.toFixed(2).replace('.', ',')}`, w / 2, h - 18, monoSm, 10, 'center');
+    drawMathText(ctx, `Ziehe im Windkanal hoch/runter für α (${d.alphaDeg.toFixed(1).replace('.', ',')}°) · Blaue Pfeile = Unterdruck-Sog · α_krit = ${d.alphaCrit.toFixed(1).replace('.', ',')}°`, w / 2, h - 18, monoSm, 10, 'center');
     return;
   }
 
-  // 9.2 AIRCRAFT RTO RUNWAY & CARBON BRAKES
+  // 9.2 FULL 2D AIRCRAFT FLIGHT-ENVELOPE LAB (PFD AIRSPEED TAPE + SIDE-PROFILE RUNWAY & CLIMB!)
   if (spec.variant === 'aircraftRto' && spec.aircraftRto) {
     const d = spec.aircraftRto;
-    const padX = 36;
-    const rwyY = h * 0.56;
-    const rwyH = 58;
-    const totalW = w - padX * 2;
-    const rwyEndPx = padX + totalW * 0.86; // Leave 14% overrun safety zone!
-    const rwySpan = rwyEndPx - padX;
 
-    // Runway asphalt / wet / icy tint
-    ctx.fillStyle = d.surface === 'ice' ? ACCENTS.magnetic.hex : t.bgElevated;
-    ctx.globalAlpha = d.surface === 'ice' ? 0.25 : 1;
-    ctx.fillRect(padX, rwyY, rwySpan, rwyH);
-    ctx.globalAlpha = 1;
+    // 1) Left Aviation PFD Airspeed Tape (0..220 kt) with V_Stall barber pole + V1 / VR / V2 bugs!
+    const tapeX = 24;
+    const tapeY = 104;
+    const tapeW = 86;
+    const tapeH = h - 160;
+    ctx.fillStyle = t.bgCanvas;
     ctx.strokeStyle = t.borderStrong;
-    ctx.lineWidth = 1.5;
-    ctx.strokeRect(padX, rwyY, rwySpan, rwyH);
+    ctx.lineWidth = 1.4;
+    ctx.fillRect(tapeX, tapeY, tapeW, tapeH);
+    ctx.strokeRect(tapeX, tapeY, tapeW, tapeH);
 
-    // Overrun red safety zone beyond runway end
+    const ktsMax = 210;
+    const mapKtsY = (kts: number) => tapeY + tapeH - (Math.max(0, Math.min(ktsMax, kts)) / ktsMax) * tapeH;
+
+    // Red Stall Barber Pole below V_Stall
+    const yStall = mapKtsY(d.vStallKts);
     ctx.fillStyle = ACCENTS.lorentz.hex;
-    ctx.globalAlpha = d.overrun ? 0.35 : 0.14;
-    ctx.fillRect(rwyEndPx, rwyY, totalW - rwySpan, rwyH);
+    ctx.globalAlpha = 0.28;
+    ctx.fillRect(tapeX + tapeW - 10, yStall, 10, tapeY + tapeH - yStall);
     ctx.globalAlpha = 1;
-    ctx.strokeStyle = ACCENTS.lorentz.hex;
-    ctx.strokeRect(rwyEndPx, rwyY, totalW - rwySpan, rwyH);
-    ctx.fillStyle = ACCENTS.lorentz.hex;
-    drawMathText(ctx, 'ENDE', rwyEndPx, rwyY - 8, monoSm, 9.5, 'center');
 
-    // Runway centerline dashes
-    ctx.strokeStyle = t.textMuted;
-    ctx.setLineDash([12, 10]);
-    ctx.beginPath();
-    ctx.moveTo(padX + 16, rwyY + rwyH / 2);
-    ctx.lineTo(rwyEndPx - 12, rwyY + rwyH / 2);
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Distance markers
+    // Tick marks every 20 kt
     ctx.fillStyle = t.textMuted;
-    for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
-      const mx = padX + frac * rwySpan;
-      drawMathText(ctx, `${Math.round(frac * d.runwayM)} m`, mx, rwyY + rwyH + 16, monoSm, 9.5, 'center');
+    for (let k = 0; k <= 200; k += 20) {
+      const y = mapKtsY(k);
+      ctx.fillRect(tapeX + tapeW - 8, y, 8, 1);
+      if (k % 40 === 0) drawMathText(ctx, `${k}`, tapeX + tapeW - 12, y + 3, monoSm, 9, 'right');
     }
 
-    // Aircraft silhouette along runway
-    const acX = padX + Math.min(1.12, d.usedM / Math.max(100, d.runwayM)) * rwySpan;
-    const acY = rwyY + rwyH / 2;
-    ctx.fillStyle = t.textPrimary;
-    // Fuselage + swept wings
-    ctx.beginPath();
-    ctx.moveTo(acX + 20, acY);
-    ctx.lineTo(acX - 18, acY - 4);
-    ctx.lineTo(acX - 18, acY + 4);
-    ctx.closePath();
-    ctx.fill();
-    ctx.beginPath();
-    ctx.moveTo(acX + 4, acY);
-    ctx.lineTo(acX - 8, acY - 22);
-    ctx.lineTo(acX - 13, acY - 22);
-    ctx.lineTo(acX - 4, acY);
-    ctx.lineTo(acX - 13, acY + 22);
-    ctx.lineTo(acX - 8, acY + 22);
-    ctx.closePath();
-    ctx.fill();
-
-    // Glowing carbon brake dots under main gear
-    if (d.brakeTempC > 250) {
-      ctx.fillStyle = d.brakeTempC > 850 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
+    // Color-coded V-Speed Bug Markers on PFD Tape (auto-deconflicted vertical spacing!)
+    const bugs = [
+      { vk: d.vStallKts, lbl: 'Vs', col: ACCENTS.lorentz.hex },
+      { vk: d.v1Kts, lbl: 'V1', col: ACCENTS.electric.hex },
+      { vk: d.vRKts, lbl: 'VR', col: ACCENTS.magnetic.hex },
+      { vk: d.v2Kts, lbl: 'V2', col: ACCENTS.motion.hex },
+    ].sort((a, b) => b.vk - a.vk);
+    let lastLblY = -999;
+    for (const bg of bugs) {
+      const y = mapKtsY(bg.vk);
+      ctx.strokeStyle = bg.col;
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(acX - 4, acY - 7, 3.8, 0, Math.PI * 2);
-      ctx.arc(acX - 4, acY + 7, 3.8, 0, Math.PI * 2);
+      ctx.moveTo(tapeX + 2, y);
+      ctx.lineTo(tapeX + 18, y);
+      ctx.stroke();
+      const lblY = Math.max(y, lastLblY + 11);
+      lastLblY = lblY;
+      ctx.fillStyle = bg.col;
+      drawMathText(ctx, bg.lbl, tapeX + 21, lblY + 3, monoSm, 8.5, 'left');
+    }
+
+    // Live current speed needle on PFD tape
+    const yCur = mapKtsY(d.vNowKts);
+    ctx.fillStyle = t.bgElevated;
+    ctx.strokeStyle = ACCENTS.motion.hex;
+    ctx.lineWidth = 1.6;
+    ctx.fillRect(tapeX + 2, yCur - 10, tapeW - 4, 20);
+    ctx.strokeRect(tapeX + 2, yCur - 10, tapeW - 4, 20);
+    ctx.fillStyle = t.textPrimary;
+    drawMathText(ctx, `${d.vNowKts.toFixed(0)} kt`, tapeX + tapeW / 2, yCur + 4, monoSm, 10, 'center');
+    ctx.fillStyle = t.textMuted;
+    drawMathText(ctx, 'AIRSPEED', tapeX + tapeW / 2, tapeY - 8, monoSm, 9, 'center');
+
+    // 2) Main Side-Profile Runway & Climb Sky Area
+    const sx = tapeX + tapeW + 20;
+    const sw = w - sx - 24;
+    const groundY = h - 78;
+    const rwyEndPx = sx + sw * 0.85;
+    const rwySpan = rwyEndPx - sx;
+
+    // Altitude grid lines (50 m, 100 m)
+    const pxPerAltM = (groundY - 125) / 140;
+    ctx.strokeStyle = t.borderHairline;
+    ctx.setLineDash([4, 4]);
+    for (const aM of [50, 100]) {
+      const ay = groundY - aM * pxPerAltM;
+      ctx.beginPath();
+      ctx.moveTo(sx, ay);
+      ctx.lineTo(sx + sw, ay);
+      ctx.stroke();
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, `${aM} m`, sx + sw - 4, ay - 4, monoSm, 9, 'right');
+    }
+    ctx.setLineDash([]);
+
+    // Runway pavement + Overrun red safety zone
+    ctx.fillStyle = d.surface === 'ice' ? ACCENTS.magnetic.hex : t.bgElevated;
+    ctx.globalAlpha = d.surface === 'ice' ? 0.25 : 1;
+    ctx.fillRect(sx, groundY, rwySpan, 18);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = t.borderStrong;
+    ctx.strokeRect(sx, groundY, rwySpan, 18);
+
+    ctx.fillStyle = ACCENTS.lorentz.hex;
+    ctx.globalAlpha = d.overrun ? 0.42 : 0.16;
+    ctx.fillRect(rwyEndPx, groundY, sx + sw - rwyEndPx, 18);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = ACCENTS.lorentz.hex;
+    ctx.strokeRect(rwyEndPx, groundY, sx + sw - rwyEndPx, 18);
+
+    // Distance ticks along runway
+    ctx.fillStyle = t.textMuted;
+    for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
+      const mx = sx + frac * rwySpan;
+      drawMathText(ctx, `${Math.round(frac * d.runwayM)} m`, mx, groundY + 32, monoSm, 9, 'center');
+    }
+
+    // 3° Landing glideslope reference line in landing mode
+    if (d.flightMode === 'landing') {
+      ctx.strokeStyle = ACCENTS.magnetic.hex;
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(sx, groundY - 46 * pxPerAltM);
+      ctx.lineTo(sx + rwySpan * 0.24, groundY);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    // Detailed Side-Profile Commercial Jet (A320 / A350) positioned along runway & altitude!
+    const normX = Math.max(0.04, Math.min(1.12, (d.usedM + (d.flightMode === 'landing' ? 350 : 0)) / Math.max(100, d.runwayM)));
+    const acX = sx + normX * rwySpan;
+    const acY = groundY - 12 - Math.min(130, d.altM) * pxPerAltM;
+
+    ctx.save();
+    ctx.translate(acX, acY);
+    ctx.rotate(-(d.pitchDeg * Math.PI) / 180); // nose-up pitch rotates counter-clockwise!
+
+    // Fuselage tube + tapered nose + swept vertical tail fin
+    ctx.fillStyle = t.bgSurface;
+    ctx.strokeStyle = t.textPrimary;
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.moveTo(-42, -5);
+    ctx.lineTo(30, -5);
+    ctx.quadraticCurveTo(46, -4, 50, 2);
+    ctx.quadraticCurveTo(46, 6, 30, 6);
+    ctx.lineTo(-34, 6);
+    ctx.lineTo(-46, 1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Swept vertical tail fin
+    ctx.beginPath();
+    ctx.moveTo(-36, -5);
+    ctx.lineTo(-46, -24);
+    ctx.lineTo(-37, -24);
+    ctx.lineTo(-22, -5);
+    ctx.closePath();
+    ctx.fillStyle = ACCENTS.magnetic.hex;
+    ctx.fill();
+    ctx.stroke();
+
+    // Cockpit window
+    ctx.fillStyle = ACCENTS.magnetic.hex;
+    ctx.fillRect(34, -3, 7, 3);
+
+    // Underwing turbofan engine nacelle + thrust/reverser plume
+    ctx.fillStyle = t.bgElevated;
+    ctx.fillRect(-4, 5, 16, 7);
+    ctx.strokeRect(-4, 5, 16, 7);
+    if (d.flightMode === 'takeoff' && d.throttlePct > 20) {
+      ctx.fillStyle = ACCENTS.electric.hex;
+      ctx.beginPath();
+      ctx.moveTo(-4, 6);
+      ctx.lineTo(-24 - (d.throttlePct / 100) * 14, 8.5);
+      ctx.lineTo(-4, 11);
+      ctx.closePath();
+      ctx.fill();
+    } else if ((d.phase === 'abort' || d.phase === 'rollout') && d.reverserOn && d.vNowKts > 15) {
+      ctx.fillStyle = ACCENTS.electric.hex;
+      ctx.beginPath();
+      ctx.moveTo(6, 5);
+      ctx.lineTo(20, -2);
+      ctx.lineTo(14, 6);
+      ctx.closePath();
       ctx.fill();
     }
 
-    // Telemetry strip at top
-    const cardW = (totalW - 24) / 3;
-    drawCard(ctx, padX, 64, cardW, 60, t, d.overrun ? ACCENTS.lorentz.hex : ACCENTS.motion.hex);
-    drawCard(ctx, padX + cardW + 12, 64, cardW, 60, t, ACCENTS.electric.hex);
-    drawCard(ctx, padX + (cardW + 12) * 2, 64, cardW, 60, t, d.brakeTempC > 850 ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex);
+    // Deployed Ground Spoilers tilted up on wing during RTO / Rollout!
+    if ((d.phase === 'abort' || d.phase === 'rollout' || d.phase === 'overrun') && d.spoilersOn) {
+      ctx.strokeStyle = ACCENTS.lorentz.hex;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, -5);
+      ctx.lineTo(-14, -14);
+      ctx.stroke();
+    }
 
-    ctx.fillStyle = t.textMuted;
-    drawMathText(ctx, `${d.aircraft.toUpperCase()} · TEMPO`, padX + 10, 82, monoSm, 9.5, 'left');
+    // Landing gear & glowing carbon brakes (retracted when altM > 15 m!)
+    if (d.altM < 15) {
+      ctx.strokeStyle = t.textSecondary;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(28, 6);
+      ctx.lineTo(28, 12);
+      ctx.moveTo(-2, 6);
+      ctx.lineTo(-2, 12);
+      ctx.stroke();
+      ctx.fillStyle = d.brakeTempC > 850 ? ACCENTS.lorentz.hex : d.brakeTempC > 300 ? ACCENTS.electric.hex : t.textPrimary;
+      ctx.beginPath();
+      ctx.arc(-2, 12, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = t.textPrimary;
+      ctx.beginPath();
+      ctx.arc(28, 12, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Live Lift & Weight vectors on aircraft
+    const liftLen = Math.min(55, (d.fLiftKn / Math.max(1, d.fWeightKn)) * 42);
+    if (liftLen > 4) drawArrow(ctx, acX, acY - 8, acX, acY - 8 - liftLen, ACCENTS.motion.hex, 2, 6);
+    drawArrow(ctx, acX, acY + 8, acX, acY + 46, ACCENTS.neutral.hex, 1.8, 5);
+
+    // Compact Top-Right Flight Telemetry Strip (clear of status badge!)
+    const cw = Math.min(245, sw * 0.44);
+    drawCard(ctx, sx + sw - cw, 62, cw, 64, t, d.overrun ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
     ctx.fillStyle = t.textPrimary;
-    drawMathText(ctx, `${d.vNowKts.toFixed(0)} / ${d.v1Kts} kt`, padX + 10, 106, mono, 12, 'left');
-
-    ctx.fillStyle = t.textMuted;
-    drawMathText(ctx, 'BAHN-RESERVE', padX + cardW + 22, 82, monoSm, 9.5, 'left');
-    ctx.fillStyle = d.overrun ? ACCENTS.lorentz.hex : ACCENTS.motion.hex;
-    drawMathText(ctx, d.overrun ? `OVERRUN +${(d.usedM - d.runwayM).toFixed(0)} m` : `${(d.runwayM - d.usedM).toFixed(0)} m frei`, padX + cardW + 22, 106, mono, 11.5, 'left');
-
-    ctx.fillStyle = t.textMuted;
-    drawMathText(ctx, 'KARBON-BREMSEN', padX + (cardW + 12) * 2 + 10, 82, monoSm, 9.5, 'left');
-    ctx.fillStyle = d.brakeTempC > 850 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
-    drawMathText(ctx, `${d.brakeTempC.toFixed(0)} °C`, padX + (cardW + 12) * 2 + 10, 106, mono, 12, 'left');
+    drawMathText(
+      ctx,
+      `${d.aircraft.toUpperCase()} · Klappen ${d.flapsDeg}° · V₁ ${d.v1Kts} / V_R ${d.vRKts} kt`,
+      sx + sw - cw + 10,
+      82,
+      monoSm,
+      9.5,
+      'left'
+    );
+    ctx.fillStyle = d.brakeTempC > 850 ? ACCENTS.lorentz.hex : t.textSecondary;
+    drawMathText(
+      ctx,
+      d.altM > 1
+        ? `Höhe ${d.altM.toFixed(0)} m · Steigrate ${d.climbFpm >= 0 ? '+' : ''}${d.climbFpm.toFixed(0)} ft/min`
+        : `Karbon-Bremse ${d.brakeTempC.toFixed(0)} °C · Rest ${Math.max(0, d.runwayM - d.usedM).toFixed(0)} m`,
+      sx + sw - cw + 10,
+      106,
+      monoSm,
+      10,
+      'left'
+    );
 
     ctx.fillStyle = t.textSecondary;
     drawMathText(
       ctx,
-      `Spoiler: ${d.spoilersOn ? 'AUSGEFAHREN' : 'AUS!'} · Schubumkehr: ${d.reverserOn ? 'AKTIV' : 'AUS'} · Piste: ${d.surface === 'dry' ? 'trocken' : d.surface === 'wet' ? 'nass' : 'vereist'}`,
+      `Links: PFD-Speedtape (rot = Stall < ${d.vStallKts.toFixed(0)} kt) · F_A = ${d.fLiftKn.toFixed(0)} kN vs. F_G = ${d.fWeightKn.toFixed(0)} kN · Piste: ${d.surface === 'dry' ? 'trocken' : d.surface === 'wet' ? 'nass' : 'vereist'}`,
       w / 2,
       h - 18,
       monoSm,

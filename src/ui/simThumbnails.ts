@@ -768,6 +768,45 @@ export function renderExperimentThumbnailSvg(expId: string): string {
         <polygon points="67,45 67,51 60,48" fill="${L}"/>
       `;
       break;
+    case 'found-optics-lens':
+      art = `
+        <line x1="16" y1="52" x2="224" y2="52" stroke="${N}" stroke-dasharray="4 3" stroke-width="1"/>
+        <path d="M 120 14 Q 134 52 120 90 Q 106 52 120 14 Z" fill="${B}" fill-opacity="0.16" stroke="${B}" stroke-width="1.6"/>
+        <line x1="56" y1="52" x2="56" y2="26" stroke="${E}" stroke-width="2.2"/>
+        <polyline points="56,26 120,26 196,76" fill="none" stroke="${E}" stroke-width="1.4"/>
+        <polyline points="56,26 120,52 196,76" fill="none" stroke="${M}" stroke-width="1.3"/>
+        <line x1="196" y1="52" x2="196" y2="76" stroke="${L}" stroke-width="2.2"/>
+      `;
+      break;
+    case 'th-pv-process':
+      art = `
+        <line x1="34" y1="86" x2="212" y2="86" stroke="${N}" stroke-width="1.2"/>
+        <line x1="42" y1="14" x2="42" y2="90" stroke="${N}" stroke-width="1.2"/>
+        <path d="M 68 26 Q 112 58 186 70 L 186 86 L 68 86 Z" fill="${E}" fill-opacity="0.18"/>
+        <path d="M 68 26 Q 112 58 186 70" fill="none" stroke="${E}" stroke-width="2.2"/>
+        <path d="M 68 26 Q 102 68 186 78" fill="none" stroke="${B}" stroke-dasharray="4 2" stroke-width="1.3"/>
+        <circle cx="68" cy="26" r="3.5" fill="${E}"/>
+        <circle cx="186" cy="70" r="3.5" fill="${L}"/>
+      `;
+      break;
+    case 'th-blackbody':
+      art = `
+        <rect x="74" y="16" width="38" height="70" fill="${B}" fill-opacity="0.12"/>
+        <line x1="28" y1="86" x2="214" y2="86" stroke="${N}" stroke-width="1.2"/>
+        <path d="M 36 86 C 58 84 74 18 96 20 C 122 22 152 68 210 82" fill="${E}" fill-opacity="0.15" stroke="${E}" stroke-width="2.2"/>
+        <path d="M 62 12 Q 86 58 210 80" fill="none" stroke="${L}" stroke-dasharray="4 3" stroke-width="1.4"/>
+      `;
+      break;
+    case 'ast-hohmann':
+      art = `
+        <circle cx="118" cy="52" r="9" fill="${E}"/>
+        <circle cx="118" cy="52" r="20" fill="none" stroke="${B}" stroke-width="1.3"/>
+        <circle cx="118" cy="52" r="40" fill="none" stroke="${L}" stroke-width="1.3"/>
+        <path d="M 98 52 A 30 27 0 0 1 158 52" fill="none" stroke="${M}" stroke-dasharray="4 3" stroke-width="2"/>
+        <circle cx="98" cy="52" r="3.5" fill="${B}"/>
+        <circle cx="158" cy="52" r="3.5" fill="${L}"/>
+      `;
+      break;
     default:
       art = `
         <circle cx="120" cy="52" r="24" fill="none" stroke="${B}" stroke-width="1.6"/>
@@ -804,6 +843,7 @@ function classifyThumbAnim(expId: string): 'wave' | 'orbit' | 'beam' | 'fall' | 
     expId === 'app-mri-pet' ||
     expId === 'app-mrt-scanner' ||
     expId === 'ast-blackhole' ||
+    expId === 'ast-hohmann' ||
     expId === 'th-car-brake'
   ) {
     return 'orbit';
@@ -829,6 +869,8 @@ function classifyThumbAnim(expId: string): 'wave' | 'orbit' | 'beam' | 'fall' | 
     expId === 'nuc-laser' ||
     expId === 'nuc-franckhertz' ||
     expId === 'th-ideal-gas' ||
+    expId === 'th-pv-process' ||
+    expId === 'th-blackbody' ||
     expId === 'th-heat-pump' ||
     expId === 'th-greenhouse' ||
     expId === 'ast-hrd' ||

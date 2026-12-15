@@ -497,7 +497,7 @@ export type View2DSpec =
   | {
       kind: 'foundation2D';
       title: string;
-      variant: 'magnet' | 'current' | 'circuit2d';
+      variant: 'magnet' | 'current' | 'circuit2d' | 'opticsLens';
       magnet?: {
         setup: 'bar' | 'horseshoe' | 'attract' | 'repel';
         strength: number;
@@ -507,7 +507,9 @@ export type View2DSpec =
         sepFrac: number;
         probeX: number;
         probeY: number;
+        probeActive?: boolean;
         bProbeMt: number;
+        bProbeAngleDeg?: number;
       };
       current?: {
         topology: 'single' | 'series' | 'parallel';
@@ -536,6 +538,19 @@ export type View2DSpec =
         faultKind: 'ok' | 'short' | 'open';
         time: number;
       };
+      opticsLens?: {
+        lensKind: 'convex' | 'concave' | 'prism';
+        focalCm: number;
+        objDistCm: number;
+        objHeightCm: number;
+        imgDistCm: number;
+        imgHeightCm: number;
+        magnification: number;
+        virtual: boolean;
+        atFocus: boolean;
+        nGlass: number;
+        incidenceDeg: number;
+      };
     }
   | {
       kind: 'science2D';
@@ -545,10 +560,13 @@ export type View2DSpec =
         | 'carBrake'
         | 'heatPump'
         | 'greenhouse'
+        | 'pvProcess'
+        | 'blackbody'
         | 'rocket'
         | 'hrd'
         | 'redshift'
         | 'blackhole'
+        | 'hohmann'
         | 'airfoil'
         | 'aircraftRto';
       idealGas?: {
@@ -559,8 +577,15 @@ export type View2DSpec =
         particles: Array<{ x: number; y: number; vx: number; vy: number }>;
       };
       carBrake?: {
+        driveMode: 'accelBrake' | 'emergency' | 'pass';
+        roadSurface: 'dry' | 'wet' | 'ice';
+        pedalPct: number;
         v0Kmh: number;
         vNowKmh: number;
+        aMs2: number;
+        fDriveKn: number;
+        fDragKn: number;
+        fBrakeKn: number;
         massKg: number;
         regenMode: boolean;
         discTempC: number;
@@ -569,6 +594,8 @@ export type View2DSpec =
         tBrakeS: number;
         eHeatKj: number;
         eRegenKj: number;
+        wheelAngle: number;
+        pitchDeg: number;
         stopped: boolean;
         time: number;
       };
@@ -591,6 +618,28 @@ export type View2DSpec =
         absorbedIrFrac: number;
         netForcingWm2: number;
         time: number;
+      };
+      pvProcess?: {
+        process: 'isobar' | 'isochor' | 'isotherm' | 'adiabat';
+        p1Kpa: number;
+        v1L: number;
+        p2Kpa: number;
+        v2L: number;
+        t1K: number;
+        t2K: number;
+        workJ: number;
+        heatJ: number;
+        deltaUJ: number;
+        kappa: number;
+        curvePts: Array<[number, number]>;
+      };
+      blackbody?: {
+        tempK: number;
+        lambdaPeakNm: number;
+        powerMWm2: number;
+        showClassical: boolean;
+        planckPts: Array<[number, number]>;
+        rjPts: Array<[number, number]>;
       };
       rocket?: {
         altKm: number;
@@ -630,25 +679,58 @@ export type View2DSpec =
         einsteinRingArcsec: number;
         time: number;
       };
+      hohmann?: {
+        target: 'mars' | 'moon' | 'geo';
+        r1Rel: number;
+        r2Rel: number;
+        dv1Kms: number;
+        dv2Kms: number;
+        vCirc1Kms: number;
+        vEsc1Kms: number;
+        transferDays: number;
+        phaseFrac: number;
+        targetLabel: string;
+        time: number;
+      };
       airfoil?: {
         alphaDeg: number;
+        alphaCrit: number;
         vMs: number;
+        flapsDeg: number;
         cL: number;
         cD: number;
         liftKn: number;
         dragKn: number;
+        glideRatio: number;
         stalled: boolean;
         camber: number;
+        vUpperMs: number;
+        vLowerMs: number;
+        deltaPPa: number;
         time: number;
       };
       aircraftRto?: {
+        flightMode: 'takeoff' | 'rto' | 'landing';
+        phase: 'roll' | 'rotate' | 'climb' | 'abort' | 'approach' | 'flare' | 'rollout' | 'stopped' | 'overrun';
         aircraft: 'a320' | 'a350';
         surface: 'dry' | 'wet' | 'ice';
+        flapsDeg: number;
+        throttlePct: number;
+        vStallKts: number;
         v1Kts: number;
+        vRKts: number;
+        v2Kts: number;
         vNowKts: number;
+        altM: number;
+        pitchDeg: number;
+        climbFpm: number;
         runwayM: number;
         usedM: number;
         brakeTempC: number;
+        fLiftKn: number;
+        fWeightKn: number;
+        fThrustKn: number;
+        fBrakeKn: number;
         reverserOn: boolean;
         spoilersOn: boolean;
         overrun: boolean;
@@ -731,6 +813,10 @@ export interface ExperimentSnapshot {
   view2D?: View2DSpec;
   /** Hint for which stage view is preferred initially ('3d' default). */
   defaultView?: '3d' | '2d';
+  /** When true, this experiment is natively 2D-only (hides 3D switcher & 3D controls completely — zero placeholder boxes!). */
+  only2D?: boolean;
+  /** Optional concise pointer interaction hint rendered in the 2D stage corner (e.g. 'Ziehen: Winkel α'). */
+  interactive2DHint?: string;
   /** Optional coordinate axis legend displayed in the viewport corner. */
   coordinateLegend?: {
     xAxis: string;
@@ -771,8 +857,17 @@ export interface ParamDef {
 
 export type ParamValues = Record<string, number | string | boolean>;
 
+export interface Pointer2DEvent {
+  type: 'down' | 'move' | 'up';
+  normX: number;
+  normY: number;
+  dragging: boolean;
+}
+
 export interface ExperimentRuntime {
   reset(params: ParamValues): void;
   step(dt: number, params: ParamValues): void;
   snapshot(params: ParamValues): ExperimentSnapshot;
+  /** Optional pure-math 2D canvas pointer handler for direct manual manipulation (drag airfoil, move probe, click switch). */
+  onPointer2D?: (ev: Pointer2DEvent, params: ParamValues) => ParamValues | void;
 }

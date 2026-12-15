@@ -44,6 +44,11 @@ const PROMINENT_MODE_KEYS = new Set([
   'setup',
   'topology',
   'preset',
+  'flightMode',
+  'driveMode',
+  'process',
+  'lensKind',
+  'target',
   'aircraft',
   'surface',
 ]);
@@ -52,6 +57,12 @@ const PROMINENT_MODE_KEYS = new Set([
  * Renders a prominent top-of-stage segmented mode switcher for experiments with multiple apparatus/view variants
  * so students and teachers never miss modes buried inside the right sidebar.
  */
+/** Escapes plain text and upgrades physics subscript notation (e.g. `F_A`, `λ_max`, `V_R`) into crisp HTML `<sub>`. */
+function formatBadgeHtml(raw: string): string {
+  const esc = escapeAttr(raw);
+  return esc.replace(/([A-Za-zΔαβγλμρΦ])_([A-Za-z0-9ÄÖÜäöüß,]+)/g, '$1<sub>$2</sub>');
+}
+
 export function renderStageModeBar(
   container: HTMLElement,
   onAfterChange: () => void
@@ -81,7 +92,7 @@ export function renderStageModeBar(
       ${modeParam.options
         .map(
           (o) =>
-            `<button class="stage-mode-btn ${curVal === o.value ? 'active' : ''}" data-stage-mode-val="${escapeAttr(o.value)}">${escapeAttr(o.label)}</button>`
+            `<button class="stage-mode-btn ${curVal === o.value ? 'active' : ''}" data-stage-mode-val="${escapeAttr(o.value)}">${formatBadgeHtml(o.label)}</button>`
         )
         .join('')}
     </div>
@@ -118,7 +129,7 @@ export function renderStageStatusHud(
       badgeEl.className = `stage-status-badge tone-${b.tone}`;
       setSafeHtml(
         badgeEl,
-        `<span class="status-badge-dot"></span><span class="status-badge-main">${escapeAttr(b.label)}</span>${b.detail ? `<span class="status-badge-detail">${escapeAttr(b.detail)}</span>` : ''}`
+        `<span class="status-badge-dot"></span><span class="status-badge-main">${formatBadgeHtml(b.label)}</span>${b.detail ? `<span class="status-badge-detail">${formatBadgeHtml(b.detail)}</span>` : ''}`
       );
     }
   }
@@ -587,6 +598,31 @@ export function renderLabControls(
       renderLabControls(container, onReset, onExportCsv);
     });
   });
+}
+
+/** In-place sync for right-hand sliders, toggles & selects when params change from 2D canvas dragging or clicks. */
+export function syncLabControlValues(container: HTMLElement): void {
+  const s = store.get();
+  const spec = EXPERIMENT_BY_ID[s.experimentId];
+  if (!spec) return;
+  const params = store.getCurrentParams();
+  for (const p of spec.params) {
+    const val = params[p.key] ?? p.defaultValue;
+    if (p.kind === 'range') {
+      const numVal = Number(val);
+      const dec = p.step && p.step < 1 ? (p.step < 0.1 ? 2 : 1) : 0;
+      const inp = container.querySelector<HTMLInputElement>(`[data-param="${p.key}"]`);
+      if (inp && document.activeElement !== inp) inp.value = String(numVal);
+      const disp = container.querySelector(`[data-val-for="${p.key}"]`);
+      if (disp) disp.textContent = numVal.toFixed(dec).replace('.', ',');
+    } else if (p.kind === 'toggle') {
+      const chk = container.querySelector<HTMLInputElement>(`[data-param-toggle="${p.key}"]`);
+      if (chk) chk.checked = Boolean(val);
+    } else if (p.kind === 'select') {
+      const sel = container.querySelector<HTMLSelectElement>(`[data-param-select="${p.key}"]`);
+      if (sel && document.activeElement !== sel) sel.value = String(val);
+    }
+  }
 }
 
 let lastFocusBarSig = '';

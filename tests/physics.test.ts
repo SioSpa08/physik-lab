@@ -245,8 +245,8 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     }
   });
 
-  it('All 75 experiments (9 disciplines incl. Grundprinzipien, Thermo, Astro & Beruf/Praxis Aero) satisfy exact physics laws & didactic journeys', () => {
-    expect(EXPERIMENTS.length).toBe(75);
+  it('All 79 experiments (9 disciplines incl. Grundprinzipien, Thermo, Astro & Beruf/Praxis Aero) satisfy exact physics laws & didactic journeys', () => {
+    expect(EXPERIMENTS.length).toBe(79);
     expect(DOMAINS.length).toBe(9);
 
     // 1. Transformator: U_2 = U_1 * N_2 / N_1 (AC) and U_2 = 0 (DC)
@@ -465,9 +465,9 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     expect(ruClose.metrics.thetaDeg).toBeGreaterThan(120);
     expect(ruClose.metrics.thetaDeg).toBeGreaterThan(ruWide.metrics.thetaDeg);
 
-    // 7. Zero Mindmap box overlaps across all 75 nodes (NODE_W = 192, NODE_H = 48)
+    // 7. Zero Mindmap box overlaps across all 79 nodes (NODE_W = 192, NODE_H = 48)
     const entries = Object.entries(MINDMAP_LAYOUT);
-    expect(entries.length).toBe(75);
+    expect(entries.length).toBe(79);
     for (let i = 0; i < entries.length; i++) {
       for (let j = i + 1; j < entries.length; j++) {
         const [idA, a] = entries[i];
@@ -653,7 +653,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
       rt.reset(defs);
       rt.step(0.12, defs);
       const snap = rt.snapshot(defs);
-      expect(snap.bodies.length, `Expected bodies for ${app.id}`).toBeGreaterThanOrEqual(2);
+      expect(snap.bodies.length, `Expected bodies for ${app.id}`).toBeGreaterThanOrEqual(1);
       expect(snap.view2D, `Expected view2D for ${app.id}`).toBeDefined();
     }
 
@@ -868,9 +868,114 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     expect(af.snapshot({ alphaDeg: 21, vMs: 70, camber: 0.04 }).metrics.stalled).toBe(1);
 
     const rto = createExperimentRuntime('aero-rto-brake');
-    const pIceRto = { aircraft: 'a320', surface: 'ice', v1Kts: 148, runwayM: 2200, reverserOn: true, spoilersOn: true };
+    const pIceRto = { flightMode: 'rto', aircraft: 'a320', surface: 'ice', flapsDeg: 15, throttlePct: 100, v1Kts: 148, runwayM: 2200, reverserOn: true, spoilersOn: true };
     rto.reset(pIceRto);
     for (let i = 0; i < 300; i++) rto.step(0.08, pIceRto);
     expect(rto.snapshot(pIceRto).metrics.overrun).toBe(1);
+  });
+
+  it('2D-only vs HD-3D structural discipline, 100% formula coverage, direct 2D interactivity & 4 new precision labs', () => {
+    // 1. ZERO experiments have 0 formulas!
+    for (const exp of EXPERIMENTS) {
+      expect(exp.formulas.length, `Experiment ${exp.id} must have >= 1 formula`).toBeGreaterThanOrEqual(1);
+    }
+
+    // 2. Every non-only2D experiment has rich HD-3D (>= 8 parts); all 15 inherently 2D labs strictly lock only2D = true!
+    const expectedOnly2D = new Set([
+      'found-magnet',
+      'found-current',
+      'found-circuit-2d',
+      'found-optics-lens',
+      'th-car-brake',
+      'th-heat-pump',
+      'th-greenhouse',
+      'th-pv-process',
+      'th-blackbody',
+      'ast-hrd',
+      'ast-redshift',
+      'ast-blackhole',
+      'ast-hohmann',
+      'aero-airfoil',
+      'aero-rto-brake',
+    ]);
+    for (const exp of EXPERIMENTS) {
+      const rt = createExperimentRuntime(exp.id);
+      const defs = getDefaultParams(exp);
+      rt.reset(defs);
+      rt.step(0.04, defs);
+      const snap = rt.snapshot(defs);
+      if (expectedOnly2D.has(exp.id)) {
+        expect(snap.only2D, `${exp.id} must lock only2D=true`).toBe(true);
+        expect(snap.view2D, `${exp.id} must have view2D`).toBeDefined();
+      } else {
+        expect(snap.bodies.length, `3D experiment ${exp.id} must have >= 8 parts`).toBeGreaterThanOrEqual(8);
+      }
+    }
+    // Specifically verify upgraded HD-3D benches: th-ideal-gas (>= 35 parts) & ast-rocket (>= 24 parts)
+    const gasSnap = createExperimentRuntime('th-ideal-gas').snapshot({ tempK: 300, volFrac: 0.65, molN: 1.0 });
+    expect(gasSnap.bodies.length).toBeGreaterThanOrEqual(35);
+    const rkSnap = createExperimentRuntime('ast-rocket').snapshot({ m0T: 500, fuelFrac: 0.84, vExhaustMs: 3100, burnRateTps: 2.4, twoStage: true });
+    expect(rkSnap.bodies.length).toBeGreaterThanOrEqual(24);
+
+    // 3. Direct 2D pointer interactivity works on aero-airfoil (drag pitch) & found-optics-lens (drag object g)
+    const afRt = createExperimentRuntime('aero-airfoil');
+    const afPatch = afRt.onPointer2D?.({ type: 'down', normX: 0.5, normY: 0.25, dragging: true }, { alphaDeg: 6 });
+    expect(afPatch && typeof afPatch.alphaDeg === 'number' && afPatch.alphaDeg > 14).toBe(true);
+    const lensRt = createExperimentRuntime('found-optics-lens');
+    const lensPatch = lensRt.onPointer2D?.({ type: 'down', normX: 0.29, normY: 0.5, dragging: true }, { lensKind: 'convex', objDistCm: 30 });
+    expect(lensPatch && typeof lensPatch.objDistCm === 'number').toBe(true);
+
+    // 4. Aircraft Flight-Envelope: Takeoff climbs past V_R/V_2; Landing touches down & rolls out!
+    const ac = createExperimentRuntime('aero-rto-brake');
+    const pTo = { flightMode: 'takeoff', aircraft: 'a320', surface: 'dry', flapsDeg: 15, throttlePct: 100, v1Kts: 136, runwayM: 2400, reverserOn: true, spoilersOn: true };
+    ac.reset(pTo);
+    for (let i = 0; i < 400; i++) ac.step(0.08, pTo);
+    expect(ac.snapshot(pTo).metrics.climbed).toBe(1);
+    expect(ac.snapshot(pTo).metrics.altM).toBeGreaterThan(20);
+
+    const pLdg = { flightMode: 'landing', aircraft: 'a320', surface: 'dry', flapsDeg: 35, throttlePct: 60, v1Kts: 130, runwayM: 2400, reverserOn: true, spoilersOn: true };
+    ac.reset(pLdg);
+    for (let i = 0; i < 400; i++) ac.step(0.08, pLdg);
+    expect(ac.snapshot(pLdg).metrics.stopped).toBe(1);
+
+    // 5. Combined Car Lab: accelerates from 0 km/h under gas pedal & heats brakes during emergency braking
+    const car = createExperimentRuntime('th-car-brake');
+    const pDrive = { driveMode: 'accelBrake', roadSurface: 'dry', pedalPct: 90, powerKw: 220, v0Kmh: 200, massKg: 1800, discMassKg: 18, initTempC: 45, regenMode: false };
+    car.reset(pDrive);
+    for (let i = 0; i < 120; i++) car.step(0.05, pDrive);
+    expect(car.snapshot(pDrive).metrics.vNowKmh).toBeGreaterThan(80);
+    const pPass = { driveMode: 'pass', roadSurface: 'dry', pedalPct: -35, powerKw: 180, v0Kmh: 120, massKg: 2300, discMassKg: 14, initTempC: 450, regenMode: false };
+    car.reset(pPass);
+    for (let i = 0; i < 200; i++) car.step(0.1, pPass);
+    expect(car.snapshot(pPass).metrics.discTempC).toBeGreaterThan(550);
+
+    // 6. New Lab: Optics thin lens (g = 2f => b = 2f; g < f => virtual Lupe)
+    const lens2f = lensRt.snapshot({ lensKind: 'convex', focalCm: 15, objDistCm: 30, objHeightCm: 8 });
+    expect(lens2f.metrics.bCm).toBeCloseTo(30, 3);
+    expect(lens2f.metrics.virtual).toBe(0);
+    const lensLupe = lensRt.snapshot({ lensKind: 'convex', focalCm: 15, objDistCm: 10, objHeightCm: 8 });
+    expect(lensLupe.metrics.bCm).toBeCloseTo(-30, 3);
+    expect(lensLupe.metrics.virtual).toBe(1);
+
+    // 7. New Lab: p-V Process obeys exact 1st Law ΔU = Q + W across all 4 processes!
+    const pv = createExperimentRuntime('th-pv-process');
+    for (const proc of ['isobar', 'isochor', 'isotherm', 'adiabat'] as const) {
+      const ps = pv.snapshot({ process: proc, v1L: 15, v2L: 35, t1K: 300, heatRatio: 1.8 });
+      expect(ps.metrics.deltaUJ).toBeCloseTo(ps.metrics.heatJ + ps.metrics.workJ, 1);
+    }
+
+    // 8. New Lab: Blackbody Wien law (Sun 5778 K => ~501.5 nm)
+    const bb = createExperimentRuntime('th-blackbody');
+    const bbSun = bb.snapshot({ tempK: 5778, showClassical: true });
+    expect(bbSun.metrics.lambdaPeakNm).toBeGreaterThan(499);
+    expect(bbSun.metrics.lambdaPeakNm).toBeLessThan(504);
+
+    // 9. New Lab: Hohmann Transfer Earth->Mars (~5.6 km/s total Δv & ~259 days)
+    const hoh = createExperimentRuntime('ast-hohmann');
+    const hohMars = hoh.snapshot({ target: 'mars' });
+    expect(hohMars.metrics.dvTotalKms).toBeGreaterThan(5.3);
+    expect(hohMars.metrics.dvTotalKms).toBeLessThan(5.9);
+    expect(hohMars.metrics.transferDays).toBeGreaterThan(250);
+    expect(hohMars.metrics.transferDays).toBeLessThan(266);
   });
 });

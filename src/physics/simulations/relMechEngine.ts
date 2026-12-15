@@ -643,6 +643,7 @@ export function createMinkowskiRuntime(): ExperimentRuntime {
           { id: 'mk-ray-a', points: [[-dxLs, 0.85, 0], [Math.min(4.2, -dxLs + ctNow), 0.85, 0]], accent: 'electric', layer: 'trajectory' },
           { id: 'mk-ray-b', points: [[dxLs, 0.85, 0], [Math.max(-4.2, dxLs - ctNow), 0.85, 0]], accent: 'lorentz', layer: 'trajectory' },
         ],
+        defaultView: '2d',
         view2D: {
           kind: 'minkowski',
           title: '2D-Minkowski-Raumzeitdiagramm (Lichtkegel & gedrehte Achsen)',

@@ -689,11 +689,68 @@ export const PHYSICS_CONNECTORS: PhysicsConnector[] = [
     detail: 'Beim Flugzeug-RTO bei $V_1$ vernichten Spoiler den Auftrieb und Karbonbremsen speichern hunderte Megajoule Wärme.',
     pathway: 'dgl-energy',
   },
+  // Connectors for the 4 new precision 2D labs (Optics, p-V Process, Planck Blackbody, Hohmann Transfer)
+  {
+    id: 'c-lens-optics',
+    from: 'found-optics-lens',
+    to: 'wave-optics',
+    relation: 'Strahlenoptik $\\to$ Wellenoptik & Dispersion',
+    detail: 'Brechung und Linsenabbildung ($\\frac{1}{f}=\\frac{1}{g}+\\frac{1}{b}$) bilden die geometrische Basis vor Beugung und Interferenz.',
+    pathway: 'waves-quantum',
+  },
+  {
+    id: 'c-gas-pv',
+    from: 'th-ideal-gas',
+    to: 'th-pv-process',
+    relation: 'Zustandsgleichung $\\to$ 1. Hauptsatz ($\\Delta U = Q + W$)',
+    detail: 'Im $p$-$V$-Diagramm entspricht die Fläche unter der Kurve exakt der geleisteten Volumenarbeit $W = -\\int p\\,\\mathrm{d}V$.',
+    pathway: 'dgl-energy',
+  },
+  {
+    id: 'c-pv-hp',
+    from: 'th-pv-process',
+    to: 'th-heat-pump',
+    relation: 'Einzelprozesse $\\to$ Carnot-Kreisprozess',
+    detail: 'Zwei Isothermen und zwei Adiabaten bilden zusammen den reversiblen Carnot-Kreisprozess jeder Wärmepumpe.',
+    pathway: 'dgl-energy',
+  },
+  {
+    id: 'c-bb-photo',
+    from: 'th-blackbody',
+    to: 'q-photo',
+    relation: 'Planck-Quantelung ($E = h f$) $\\to$ Photonen',
+    detail: 'Plancks Lösung der UV-Katastrophe (1900) legte den Grundstein für Einsteins Lichtquantenhypothese (1905).',
+    pathway: 'waves-quantum',
+  },
+  {
+    id: 'c-bb-hrd',
+    from: 'th-blackbody',
+    to: 'ast-hrd',
+    relation: 'Wiensches Gesetz & Sternfarben',
+    detail: 'Das Strahlungsmaximum $\\lambda_{\\max} \\propto 1/T$ erklärt unmittelbar die Farben von blauen O- bis roten M-Sternen.',
+    pathway: 'waves-quantum',
+  },
+  {
+    id: 'c-rk-hohmann',
+    from: 'ast-rocket',
+    to: 'ast-hohmann',
+    relation: 'Ziolkowski $\\Delta v$ $\\to$ Transfer-Ellipse',
+    detail: 'Die Raketengleichung liefert genau das $\\Delta v_1 + \\Delta v_2$, das für Hohmann-Übergänge zum GEO, Mond oder Mars benötigt wird.',
+    pathway: 'fields-motion',
+  },
+  {
+    id: 'c-kep-hohmann',
+    from: 'ef-circle-kepler',
+    to: 'ast-hohmann',
+    relation: 'Kepler-Ellipsen & Vis-Viva-Gleichung',
+    detail: 'Jeder Hohmann-Transfer ist eine halbe Kepler-Ellipse, deren halbe große Achse $a = \\frac{r_1+r_2}{2}$ Flugzeit und Tempo festlegt.',
+    pathway: 'fields-motion',
+  },
 ];
 
 /**
  * Plausible, zero-overlap 9-discipline concept-atlas layout (2980 × 1060 logical board)
- * with causal left-to-right threading across all 75 experiments (incl. Grundprinzipien, Thermo, Astro, Aero).
+ * with causal left-to-right threading across all 79 experiments (incl. Grundprinzipien, Thermo, Astro, Aero).
  */
 export const MINDMAP_LAYOUT: Record<string, { x: number; y: number }> = {
   // Cluster 0: Mechanik (x = 148)
@@ -734,13 +791,14 @@ export const MINDMAP_LAYOUT: Record<string, { x: number; y: number }> = {
   'app-induction-cooktop': { x: 948, y: 850 },
   'app-ice-brake': { x: 948, y: 956 },
 
-  // Cluster 3: Schwingungen & Wellen (x = 1238 & x = 1468)
-  'wave-pendulum': { x: 1238, y: 150 },
-  'wave-oscillator': { x: 1238, y: 310 },
-  'wave-ripple': { x: 1238, y: 470 },
-  'wave-optics': { x: 1238, y: 630 },
-  'wave-thin-film': { x: 1238, y: 790 },
-  'app-anc-headphones': { x: 1238, y: 942 },
+  // Cluster 3: Schwingungen, Wellen & Strahlenoptik (x = 1238 & x = 1468, 7 + 6 = 13 nodes)
+  'found-optics-lens': { x: 1238, y: 112 },
+  'wave-pendulum': { x: 1238, y: 252 },
+  'wave-oscillator': { x: 1238, y: 392 },
+  'wave-ripple': { x: 1238, y: 532 },
+  'wave-optics': { x: 1238, y: 672 },
+  'wave-thin-film': { x: 1238, y: 812 },
+  'app-anc-headphones': { x: 1238, y: 952 },
   'wave-coupled': { x: 1468, y: 150 },
   'wave-pohl': { x: 1468, y: 310 },
   'wave-standing-pol': { x: 1468, y: 470 },
@@ -773,17 +831,20 @@ export const MINDMAP_LAYOUT: Record<string, { x: number; y: number }> = {
   'app-mri-pet': { x: 2028, y: 912 },
   'app-mrt-scanner': { x: 2028, y: 1002 },
 
-  // Cluster 6: Thermodynamik & Klima (x = 2298, 4 nodes)
-  'th-ideal-gas': { x: 2298, y: 210 },
-  'th-car-brake': { x: 2298, y: 420 },
-  'th-heat-pump': { x: 2298, y: 630 },
-  'th-greenhouse': { x: 2298, y: 840 },
+  // Cluster 6: Thermodynamik & Klima (x = 2298, 6 nodes)
+  'th-ideal-gas': { x: 2298, y: 136 },
+  'th-pv-process': { x: 2298, y: 298 },
+  'th-car-brake': { x: 2298, y: 460 },
+  'th-heat-pump': { x: 2298, y: 622 },
+  'th-blackbody': { x: 2298, y: 784 },
+  'th-greenhouse': { x: 2298, y: 946 },
 
-  // Cluster 7: Astrophysik & Raumfahrt (x = 2568, 4 nodes)
-  'ast-rocket': { x: 2568, y: 210 },
-  'ast-hrd': { x: 2568, y: 420 },
-  'ast-redshift': { x: 2568, y: 630 },
-  'ast-blackhole': { x: 2568, y: 840 },
+  // Cluster 7: Astrophysik & Raumfahrt (x = 2568, 5 nodes)
+  'ast-rocket': { x: 2568, y: 160 },
+  'ast-hohmann': { x: 2568, y: 342 },
+  'ast-hrd': { x: 2568, y: 524 },
+  'ast-redshift': { x: 2568, y: 706 },
+  'ast-blackhole': { x: 2568, y: 888 },
 
   // Cluster 8: Aerodynamik & Flugphysik (x = 2838, 2 nodes)
   'aero-airfoil': { x: 2838, y: 360 },
