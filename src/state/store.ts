@@ -1,0 +1,380 @@
+import type { ThemeId } from '../design/tokens';
+import { EXPERIMENT_BY_ID, EXPERIMENTS, getDefaultParams } from '../physics/curriculum/catalog';
+import type { DomainId, GradeLevel, RelevanceFilter } from '../physics/curriculum/catalogTypes';
+import type { PathwayId } from '../physics/curriculum/connectors';
+import {
+  DEFAULT_SANDBOX_STATE,
+  sandboxPresetForExperiment,
+  type SandboxState,
+} from '../physics/sandbox/sandboxEngine';
+import type { ParamValues } from '../physics/simulations/types';
+import { generateAbiTask, type AbiTask } from '../physics/trainer/abiGenerator';
+
+export type AppMode = 'home' | 'topics' | 'lab' | 'mindmap' | 'sandbox' | 'formula' | 'teach' | 'abi';
+export type TopicSubTab = 'lab' | 'teach' | 'formula' | 'sandbox';
+export type RightTab = 'controls' | 'understand' | 'derivation' | 'formulas' | 'measure';
+export type StageViewMode = '3d' | '2d';
+export type DetailLevel = 'compact' | 'standard' | 'maximal';
+export type CutawayMode = 'auto' | 'solid' | 'transparent' | 'hidden';
+
+export interface VisualLayersState {
+  detailLevel: DetailLevel;
+  cutawayMode: CutawayMode;
+  showForces: boolean;
+  showFields: boolean;
+  showKinematics: boolean;
+  showTrajectories: boolean;
+  showMicro: boolean;
+  showMeasuring: boolean;
+  showVectorLabels: boolean;
+  showAnnotations: boolean;
+  showLegend: boolean;
+  /** Individually clicked/hidden 3D vector IDs */
+  hiddenVectorIds: string[];
+}
+
+export const LAYER_PRESETS: Record<
+  DetailLevel,
+  Omit<VisualLayersState, 'detailLevel' | 'cutawayMode' | 'hiddenVectorIds'>
+> = {
+  compact: {
+    showForces: true,
+    showFields: false,
+    showKinematics: false,
+    showTrajectories: true,
+    showMicro: false,
+    showMeasuring: false,
+    showVectorLabels: false,
+    showAnnotations: false,
+    showLegend: false,
+  },
+  standard: {
+    showForces: true,
+    showFields: true,
+    showKinematics: true,
+    showTrajectories: true,
+    showMicro: true,
+    showMeasuring: true,
+    showVectorLabels: true,
+    showAnnotations: true,
+    showLegend: true,
+  },
+  maximal: {
+    showForces: true,
+    showFields: true,
+    showKinematics: true,
+    showTrajectories: true,
+    showMicro: true,
+    showMeasuring: true,
+    showVectorLabels: true,
+    showAnnotations: true,
+    showLegend: true,
+  },
+};
+
+export interface AppState {
+  theme: ThemeId;
+  mode: AppMode;
+  experimentId: string;
+  paramsByExp: Record<string, ParamValues>;
+  playing: boolean;
+  timeScale: number;
+  rightTab: RightTab;
+  revealedSteps: number;
+  sidebarOpen: boolean;
+  inspectorOpen: boolean;
+  layerDrawerOpen: boolean;
+  stageView: StageViewMode;
+  showAnnotations: boolean;
+  layers: VisualLayersState;
+  activeCameraPreset: string;
+  selectedVectorId: string | null;
+  domainFilter: DomainId | 'all';
+  subtopicFilter: string;
+  gradeFilter: GradeLevel | 'all';
+  relevanceFilter: RelevanceFilter;
+  librarySearch: string;
+  libraryView: 'cards' | 'list';
+  // Mindmap state
+  mindmapSelectedId: string;
+  mindmapPathway: PathwayId;
+  // Separate Lehrmodus state (paced step-by-step — never auto-jumps!)
+  teachStage: number; // 0..5
+  teachSubStep: number; // incremental reveal within current stage
+  teachShowHint: boolean;
+  completedTeachIds: string[];
+  teachQuizChoice: number | null;
+  // 3D Sandbox / Experimentierwerkbank state
+  sandbox: SandboxState;
+  // Formula Workbench state (WTR-oriented, non-CAS)
+  selectedFormulaId: string;
+  selectedSolveVar: string;
+  formulaSearch: string;
+  formulaDomainFilter: DomainId | 'all';
+  formulaScope: 'topic' | 'all';
+  // Legacy Abi Trainer state (kept for module compatibility)
+  abiDomainFilter: DomainId | 'all';
+  abiTask: AbiTask;
+  abiShowSolution: boolean;
+  // Command palette
+  cmdOpen: boolean;
+}
+
+const STORAGE_KEY = 'physik-lab-state-v4';
+
+function loadPersisted(): { theme?: ThemeId; completedTeachIds?: string[] } {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    return JSON.parse(raw) as { theme?: ThemeId; completedTeachIds?: string[] };
+  } catch {
+    return {};
+  }
+}
+
+function savePersisted(state: AppState): void {
+  try {
+    window.localStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({
+        theme: state.theme,
+        completedTeachIds: state.completedTeachIds,
+      })
+    );
+  } catch {
+    // Ignore private-mode storage errors
+  }
+}
+
+export function inferBenchModeForDomain(domain: DomainId): SandboxState['benchMode'] {
+  if (domain === 'ef') return 'mechanics';
+  if (domain === 'rel' || domain === 'if2' || domain === 'if3') return 'optics';
+  return 'circuit';
+}
+
+export type StateListener = (state: AppState, changedKeys: Set<keyof AppState>) => void;
+
+class AppStore {
+  private state: AppState;
+  private listeners = new Set<StateListener>();
+
+  constructor() {
+    const saved = typeof window !== 'undefined' ? loadPersisted() : {};
+    const paramsByExp: Record<string, ParamValues> = {};
+    for (const exp of EXPERIMENTS) {
+      paramsByExp[exp.id] = getDefaultParams(exp);
+    }
+
+    const defaultExpId = EXPERIMENT_BY_ID['em-braun'] ? 'em-braun' : EXPERIMENTS[0].id;
+    const defaultExp = EXPERIMENT_BY_ID[defaultExpId] ?? EXPERIMENTS[0];
+    const defaultFormula = defaultExp.formulas[0];
+
+    this.state = {
+      theme: saved.theme === 'daylight' ? 'daylight' : 'obsidian',
+      mode: 'home',
+      experimentId: defaultExpId,
+      paramsByExp,
+      playing: true,
+      timeScale: 1.0,
+      rightTab: 'controls',
+      revealedSteps: 1,
+      sidebarOpen: false, // Clean wide stage by default inside topic; toggleable via Themenliste button
+      inspectorOpen: true,
+      layerDrawerOpen: false,
+      stageView: '3d',
+      showAnnotations: true,
+      layers: {
+        detailLevel: 'standard',
+        cutawayMode: 'auto',
+        ...LAYER_PRESETS.standard,
+        hiddenVectorIds: [],
+      },
+      activeCameraPreset: 'overview',
+      selectedVectorId: null,
+      domainFilter: 'all',
+      subtopicFilter: 'all',
+      gradeFilter: 'all',
+      relevanceFilter: 'all',
+      librarySearch: '',
+      libraryView: 'cards',
+      mindmapSelectedId: defaultExpId,
+      mindmapPathway: 'all',
+      teachStage: 0,
+      teachSubStep: 1,
+      teachShowHint: false,
+      completedTeachIds: Array.isArray(saved.completedTeachIds) ? saved.completedTeachIds : [],
+      teachQuizChoice: null,
+      sandbox: { ...DEFAULT_SANDBOX_STATE },
+      selectedFormulaId: defaultFormula?.id ?? 'em-querfeld',
+      selectedSolveVar: defaultFormula?.variables[0]?.symbol ?? 'U_{\\text{y}}',
+      formulaSearch: '',
+      formulaDomainFilter: 'all',
+      formulaScope: 'topic',
+      abiDomainFilter: 'all',
+      abiTask: generateAbiTask('all'),
+      abiShowSolution: false,
+      cmdOpen: false,
+    };
+  }
+
+  public get(): AppState {
+    return this.state;
+  }
+
+  public getCurrentParams(): ParamValues {
+    return this.state.paramsByExp[this.state.experimentId] ?? {};
+  }
+
+  public update(patch: Partial<AppState>): void {
+    const changed = new Set<keyof AppState>(Object.keys(patch) as Array<keyof AppState>);
+    this.state = { ...this.state, ...patch };
+    if (changed.has('theme') || changed.has('completedTeachIds')) {
+      savePersisted(this.state);
+    }
+    for (const l of this.listeners) {
+      l(this.state, changed);
+    }
+  }
+
+  public updateLayers(patch: Partial<VisualLayersState>): void {
+    const next: VisualLayersState = { ...this.state.layers, ...patch };
+    this.update({
+      layers: next,
+      showAnnotations: next.showAnnotations,
+    });
+  }
+
+  public toggleVectorHidden(vectorId: string): void {
+    const cur = this.state.layers.hiddenVectorIds;
+    const exists = cur.includes(vectorId);
+    const nextHidden = exists ? cur.filter((id) => id !== vectorId) : [...cur, vectorId];
+    this.update({
+      layers: { ...this.state.layers, hiddenVectorIds: nextHidden },
+      selectedVectorId: exists ? this.state.selectedVectorId : null,
+    });
+  }
+
+  public showAllVectors(): void {
+    this.update({
+      layers: { ...this.state.layers, hiddenVectorIds: [] },
+    });
+  }
+
+  public applyDetailLevel(level: DetailLevel): void {
+    this.updateLayers({
+      detailLevel: level,
+      ...LAYER_PRESETS[level],
+      hiddenVectorIds: [],
+    });
+  }
+
+  public setParam(key: string, value: number | string | boolean): void {
+    const expId = this.state.experimentId;
+    const prev = this.state.paramsByExp[expId] ?? {};
+    this.update({
+      paramsByExp: {
+        ...this.state.paramsByExp,
+        [expId]: { ...prev, [key]: value },
+      },
+    });
+  }
+
+  public applyParams(params: ParamValues): void {
+    const expId = this.state.experimentId;
+    const prev = this.state.paramsByExp[expId] ?? {};
+    this.update({
+      paramsByExp: {
+        ...this.state.paramsByExp,
+        [expId]: { ...prev, ...params },
+      },
+    });
+  }
+
+  public selectExperiment(expId: string, presetParams?: ParamValues, subTab?: TopicSubTab): void {
+    const spec = EXPERIMENT_BY_ID[expId];
+    if (!spec) return;
+    const nextParams = presetParams
+      ? {
+          ...this.state.paramsByExp,
+          [expId]: { ...getDefaultParams(spec), ...presetParams },
+        }
+      : this.state.paramsByExp;
+
+    const firstFormula = spec.formulas[0];
+    const nextMode: AppMode =
+      subTab ??
+      (this.state.mode === 'teach' || this.state.mode === 'formula' || this.state.mode === 'sandbox'
+        ? this.state.mode
+        : 'lab');
+
+    this.update({
+      mode: nextMode,
+      experimentId: expId,
+      mindmapSelectedId: expId,
+      sidebarOpen: false,
+      paramsByExp: nextParams,
+      rightTab: nextMode === 'lab' ? 'controls' : 'understand',
+      revealedSteps: 1,
+      teachStage: 0,
+      teachSubStep: 1,
+      teachShowHint: false,
+      teachQuizChoice: null,
+      stageView: '3d',
+      activeCameraPreset: 'overview',
+      selectedVectorId: null,
+      layers: { ...this.state.layers, hiddenVectorIds: [] },
+      ...(firstFormula
+        ? {
+            selectedFormulaId: firstFormula.id,
+            selectedSolveVar: firstFormula.variables[0]?.symbol ?? this.state.selectedSolveVar,
+          }
+        : {}),
+      sandbox: {
+        ...this.state.sandbox,
+        ...(nextMode === 'sandbox'
+          ? sandboxPresetForExperiment(expId, spec.domain)
+          : { benchMode: inferBenchModeForDomain(spec.domain) }),
+      },
+    });
+  }
+
+  public openTopicSubTab(tab: TopicSubTab): void {
+    const spec = EXPERIMENT_BY_ID[this.state.experimentId];
+    const patch: Partial<AppState> = {
+      mode: tab,
+      selectedVectorId: null,
+      rightTab: tab === 'lab' ? 'controls' : 'understand',
+    };
+    if (tab === 'formula' && spec?.formulas[0]) {
+      const currentBelongs = spec.formulas.some((f) => f.id === this.state.selectedFormulaId);
+      if (!currentBelongs) {
+        patch.selectedFormulaId = spec.formulas[0].id;
+        patch.selectedSolveVar = spec.formulas[0].variables[0]?.symbol ?? '';
+      }
+      patch.formulaScope = 'topic';
+    }
+    if (tab === 'sandbox' && spec) {
+      patch.sandbox = {
+        ...this.state.sandbox,
+        ...sandboxPresetForExperiment(spec.id, spec.domain),
+      };
+    }
+    this.update(patch);
+  }
+
+  public updateSandbox(patch: Partial<SandboxState>): void {
+    this.update({ sandbox: { ...this.state.sandbox, ...patch } });
+  }
+
+  public markTeachCompleted(expId: string): void {
+    if (this.state.completedTeachIds.includes(expId)) return;
+    this.update({ completedTeachIds: [...this.state.completedTeachIds, expId] });
+  }
+
+  public subscribe(listener: StateListener): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+}
+
+export const store = new AppStore();

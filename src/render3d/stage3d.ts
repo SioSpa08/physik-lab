@@ -1,0 +1,252 @@
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { THEMES, type ThemeId } from '../design/tokens';
+import type { Vec3 } from '../physics/simulations/types';
+import { MaterialRegistry } from './materials';
+
+/**
+ * Native Three.js 3D Precision Stage (pure TypeScript + Three.js, zero React/R3F).
+ * Features micro-zoom inspection (down to 0.55 units), smooth camera focus presets,
+ * studio PMREM lighting, selective subtle bloom strictly on luminous physics objects,
+ * and 3D->2D world projection for crisp Apple-style component callout pins.
+ */
+export class Stage3D {
+  public readonly scene: THREE.Scene;
+  public readonly camera: THREE.PerspectiveCamera;
+  public readonly renderer: THREE.WebGLRenderer;
+  public readonly controls: OrbitControls;
+  public readonly materials: MaterialRegistry;
+  public readonly contentRoot: THREE.Group;
+
+  private composer: EffectComposer;
+  private bloomPass: UnrealBloomPass;
+  private pmremGenerator: THREE.PMREMGenerator;
+  private envRT: THREE.WebGLRenderTarget;
+  private gridHelper: THREE.GridHelper;
+  private floorMesh: THREE.Mesh;
+  private container: HTMLElement;
+  private defaultPos = new THREE.Vector3(7.2, 4.6, 8.0);
+  private defaultTarget = new THREE.Vector3(0, 1.45, 0);
+  private animTargetPos: THREE.Vector3 | null = null;
+  private animTargetLook: THREE.Vector3 | null = null;
+  private tmpProj = new THREE.Vector3();
+  private theme: ThemeId;
+
+  constructor(container: HTMLElement, initialTheme: ThemeId = 'obsidian') {
+    this.container = container;
+    this.theme = initialTheme;
+    this.materials = new MaterialRegistry(initialTheme);
+
+    this.scene = new THREE.Scene();
+    const t = THEMES[initialTheme];
+    this.scene.background = new THREE.Color(t.bgCanvas);
+    this.scene.fog = new THREE.Fog(t.bgCanvas, 15, 36);
+
+    const w = Math.max(1, container.clientWidth);
+    const h = Math.max(1, container.clientHeight);
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.05, 140);
+    this.camera.position.copy(this.defaultPos);
+
+    this.renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.06;
+    container.appendChild(this.renderer.domElement);
+
+    // Studio PMREM lighting for authentic brushed aluminum, copper, brass & glass
+    this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
+    this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.scene.environmentIntensity = initialTheme === 'obsidian' ? 0.88 : 0.78;
+
+    // Precision 3-point photographic lab studio lighting
+    const hemi = new THREE.HemisphereLight(0xf4f7fc, 0x161a22, 0.56);
+    this.scene.add(hemi);
+
+    const keyLight = new THREE.DirectionalLight(0xfff9f0, 1.32);
+    keyLight.position.set(7.5, 12.5, 8.5);
+    keyLight.castShadow = true;
+    keyLight.shadow.mapSize.set(2048, 2048);
+    keyLight.shadow.radius = 2.4;
+    keyLight.shadow.camera.near = 1;
+    keyLight.shadow.camera.far = 38;
+    keyLight.shadow.camera.left = -9.5;
+    keyLight.shadow.camera.right = 9.5;
+    keyLight.shadow.camera.top = 9.5;
+    keyLight.shadow.camera.bottom = -9.5;
+    keyLight.shadow.bias = -0.00035;
+    this.scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xc2dcf8, 0.62);
+    rimLight.position.set(-8.5, 6.0, -7.5);
+    this.scene.add(rimLight);
+
+    const fillLight = new THREE.DirectionalLight(0xe4eaf4, 0.28);
+    fillLight.position.set(-5.0, 3.5, 7.5);
+    this.scene.add(fillLight);
+
+    // Seamless lab bench floor flush at y = 0
+    this.floorMesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(54, 54),
+      this.materials.get('benchSurface')
+    );
+    this.floorMesh.rotation.x = -Math.PI / 2;
+    this.floorMesh.position.y = -0.004;
+    this.floorMesh.receiveShadow = true;
+    this.scene.add(this.floorMesh);
+
+    this.gridHelper = new THREE.GridHelper(24, 24, t.gridMajor, t.gridMinor);
+    this.gridHelper.position.y = 0.001;
+    this.scene.add(this.gridHelper);
+
+    this.contentRoot = new THREE.Group();
+    this.scene.add(this.contentRoot);
+
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.075;
+    this.controls.target.copy(this.defaultTarget);
+    // Micro-zoom enabled so students can inspect glowing heater filaments & apertures up close!
+    this.controls.minDistance = 0.55;
+    this.controls.maxDistance = 28;
+    this.controls.maxPolarAngle = Math.PI * 0.496;
+    this.controls.update();
+
+    // Cancel camera glide immediately when user interacts manually
+    this.controls.addEventListener('start', () => {
+      this.animTargetPos = null;
+      this.animTargetLook = null;
+    });
+
+    // Subtle selective bloom (high threshold 0.98 -> ONLY glowing filaments, beams & lasers bloom)
+    this.composer = new EffectComposer(this.renderer);
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.28, 0.98);
+    this.composer.addPass(this.bloomPass);
+  }
+
+  public setTheme(theme: ThemeId): void {
+    this.theme = theme;
+    const t = THEMES[theme];
+    this.scene.background = new THREE.Color(t.bgCanvas);
+    this.scene.fog = new THREE.Fog(t.bgCanvas, 15, 36);
+    this.scene.environmentIntensity = theme === 'obsidian' ? 0.88 : 0.78;
+    this.materials.setTheme(theme);
+
+    this.scene.remove(this.gridHelper);
+    this.gridHelper.geometry.dispose();
+    this.gridHelper = new THREE.GridHelper(24, 24, t.gridMajor, t.gridMinor);
+    this.gridHelper.position.y = 0.001;
+    this.scene.add(this.gridHelper);
+
+    this.bloomPass.strength = theme === 'obsidian' ? 0.2 : 0.09;
+  }
+
+  public animateTo(position: Vec3, target: Vec3): void {
+    this.animTargetPos = new THREE.Vector3(position[0], position[1], position[2]);
+    this.animTargetLook = new THREE.Vector3(target[0], target[1], target[2]);
+  }
+
+  public zoomBy(factor: number): void {
+    this.animTargetPos = null;
+    this.animTargetLook = null;
+    const offset = this.camera.position.clone().sub(this.controls.target);
+    const nextDist = THREE.MathUtils.clamp(
+      offset.length() * factor,
+      this.controls.minDistance,
+      this.controls.maxDistance
+    );
+    offset.setLength(nextDist);
+    this.camera.position.copy(this.controls.target).add(offset);
+    this.controls.update();
+  }
+
+  public getZoomPercent(): number {
+    const baseDist = this.defaultPos.distanceTo(this.defaultTarget);
+    const curDist = this.camera.position.distanceTo(this.controls.target);
+    return Math.round((baseDist / Math.max(0.25, curDist)) * 100);
+  }
+
+  public fitView(customPos?: Vec3, customTarget?: Vec3): void {
+    const p = customPos ?? [this.defaultPos.x, this.defaultPos.y, this.defaultPos.z];
+    const t = customTarget ?? [this.defaultTarget.x, this.defaultTarget.y, this.defaultTarget.z];
+    this.animateTo(p, t);
+  }
+
+  /** Projects a 3D world point onto viewport CSS pixel coordinates for Callout Pins. */
+  public projectToScreen(pos: Vec3): { x: number; y: number; visible: boolean; distance: number } {
+    this.tmpProj.set(pos[0], pos[1], pos[2]);
+    const distance = this.camera.position.distanceTo(this.tmpProj);
+    this.tmpProj.project(this.camera);
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    const visible =
+      this.tmpProj.z >= -1 &&
+      this.tmpProj.z <= 1 &&
+      this.tmpProj.x >= -0.96 &&
+      this.tmpProj.x <= 0.96 &&
+      this.tmpProj.y >= -0.94 &&
+      this.tmpProj.y <= 0.94;
+    return {
+      x: (this.tmpProj.x * 0.5 + 0.5) * w,
+      y: (-this.tmpProj.y * 0.5 + 0.5) * h,
+      visible,
+      distance,
+    };
+  }
+
+  public resize(): void {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    this.composer.setSize(w, h);
+    this.composer.render();
+  }
+
+  public render(): void {
+    if (this.animTargetPos && this.animTargetLook) {
+      this.camera.position.lerp(this.animTargetPos, 0.14);
+      this.controls.target.lerp(this.animTargetLook, 0.14);
+      if (
+        this.camera.position.distanceTo(this.animTargetPos) < 0.02 &&
+        this.controls.target.distanceTo(this.animTargetLook) < 0.02
+      ) {
+        this.camera.position.copy(this.animTargetPos);
+        this.controls.target.copy(this.animTargetLook);
+        this.animTargetPos = null;
+        this.animTargetLook = null;
+      }
+    }
+    this.controls.update();
+    this.composer.render();
+  }
+
+  public getTheme(): ThemeId {
+    return this.theme;
+  }
+
+  public dispose(): void {
+    this.controls.dispose();
+    this.materials.dispose();
+    this.envRT.dispose();
+    this.pmremGenerator.dispose();
+    this.floorMesh.geometry.dispose();
+    this.gridHelper.geometry.dispose();
+    this.renderer.dispose();
+    if (this.renderer.domElement.parentElement === this.container) {
+      this.container.removeChild(this.renderer.domElement);
+    }
+  }
+}
