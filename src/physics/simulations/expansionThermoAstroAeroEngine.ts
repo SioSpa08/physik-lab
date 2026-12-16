@@ -1214,6 +1214,7 @@ export function createFlightStabilityRuntime(): ExperimentRuntime {
 export function createTurbofanRuntime(): ExperimentRuntime {
   let t = 0;
   let fanAngle = 0;
+  let activeStage = 3;
 
   const evalCycle = (bypassRatio: number, throttlePct: number, vInMs: number) => {
     const pressureRatio = 12 + (throttlePct / 100) * 28; // OPR up to 40
@@ -1270,6 +1271,24 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         { id: 'tf-stand-l', kind: 'cylinder', position: [-0.35, 0.16 + standH * 0.5, -outerR * 0.62], scale: [0.10, standH, 0.10], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'tf-stand-r', kind: 'cylinder', position: [-0.35, 0.16 + standH * 0.5, outerR * 0.62], scale: [0.10, standH, 0.10], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'tf-stand-rear', kind: 'cylinder', position: [1.35, 0.16 + (cy - 0.44) * 0.5, 0], scale: [0.11, cy - 0.48, 0.11], material: 'brushedAlu', layer: 'apparatus' },
+        // Outer cylindrical borosilicate Air Test-Chamber (Luftkammer Prüfstand)
+        {
+          id: 'tf-chamber-shell',
+          kind: 'hollowCylinder',
+          position: [0.1, cy, 0],
+          rotation: [0, 0, Math.PI / 2],
+          scale: [outerR + 0.52, 4.9, outerR + 0.52],
+          material: 'labGlass',
+          geo: { innerRadius: 0.94, cutaway: true },
+          layer: 'housing',
+          autoFade: fadeSpec,
+        },
+        { id: 'tf-chamber-inlet', kind: 'torus', position: [-2.35, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [outerR + 0.52, outerR + 0.52, 0.36], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
+        { id: 'tf-chamber-outlet', kind: 'torus', position: [2.55, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [outerR + 0.52, outerR + 0.52, 0.36], material: 'darkSteel', layer: 'housing', autoFade: fadeSpec },
+        { id: 'tf-rail-top', kind: 'box', position: [0.1, cy + outerR + 0.52, 0], scale: [4.9, 0.06, 0.08], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
+        { id: 'tf-rail-bot', kind: 'box', position: [0.1, cy - outerR - 0.52, 0], scale: [4.9, 0.06, 0.08], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
+        { id: 'tf-rail-front', kind: 'box', position: [0.1, cy, outerR + 0.52], scale: [4.9, 0.08, 0.06], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
+        { id: 'tf-rail-back', kind: 'box', position: [0.1, cy, -(outerR + 0.52)], scale: [4.9, 0.08, 0.06], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
         // Outer bypass nacelle & inlet lip sharing Auto-Fade Cutaway!
         {
           id: 'tf-nacelle',
@@ -1315,8 +1334,10 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         });
       }
 
-      // Cold bypass streamlines (blue) + hot core exhaust plume (amber)
+      // Cold bypass streamlines (blue) + chamber intake streamlines + hot core exhaust plume (amber)
       const trails: Trail3D[] = [
+        { id: 'tf-chamber-flow-top', points: [[-2.75, cy + outerR + 0.25, 0], [-1.8, cy + outerR * 0.85, 0], [0.1, cy + outerR * 0.82, 0], [2.45, cy + outerR * 0.72, 0]], accent: 'magnetic', layer: 'trajectory' },
+        { id: 'tf-chamber-flow-bot', points: [[-2.75, cy - outerR - 0.25, 0], [-1.8, cy - outerR * 0.85, 0], [0.1, cy - outerR * 0.82, 0], [2.45, cy - outerR * 0.72, 0]], accent: 'magnetic', layer: 'trajectory' },
         { id: 'tf-bypass-top', points: [[-2.1, cy + outerR * 0.68, 0], [-1.2, cy + outerR * 0.72, 0], [0.8, cy + outerR * 0.72, 0], [2.4, cy + outerR * 0.55, 0]], accent: 'magnetic', layer: 'trajectory' },
         { id: 'tf-bypass-bot', points: [[-2.1, cy - outerR * 0.68, 0], [-1.2, cy - outerR * 0.72, 0], [0.8, cy - outerR * 0.72, 0], [2.4, cy - outerR * 0.55, 0]], accent: 'magnetic', layer: 'trajectory' },
         { id: 'tf-core-jet', points: [[0.4, cy, 0], [1.8, cy, 0], [3.1, cy, 0]], accent: 'electric', layer: 'trajectory' },
@@ -1340,6 +1361,7 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         ],
         trails,
         cameraPresets: [
+          { id: 'chamber', label: 'Luftkammer Prüfstand', position: [3.6, 2.4, 5.1], target: [0.1, cy, 0] },
           { id: 'overview', label: 'Turbofan Schnitt 3D', position: [2.8, 2.2, 4.4], target: [0.1, cy, 0] },
           { id: 'core', label: 'Brennkammer & Turbine', position: [1.4, cy + 0.5, 2.1], target: [0.5, cy, 0] },
           { id: 'fan', label: 'Bläser (Fan) Frontal', position: [-3.9, cy + 0.3, 1.1], target: [-1.1, cy, 0] },
@@ -1362,6 +1384,12 @@ export function createTurbofanRuntime(): ExperimentRuntime {
             tCombK: c.tCombK,
             vExitMs: c.vExitEff,
             vInMs: c.vInMs,
+            fanAngle,
+            activeStage,
+            vCoreExit: c.vCoreExit,
+            vBypassExit: c.vBypassExit,
+            mCore: c.mCore,
+            mBypass: c.mBypass,
           },
         },
         statusBadge: {
@@ -1390,6 +1418,19 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         statusText: `BPR ${c.bypassRatio.toFixed(1).replace('.', ',')}:1 · Schub ${c.thrustKn.toFixed(0)} kN · v_eff = ${c.vExitEff.toFixed(0)} m/s`,
         metrics: { thrustKn: c.thrustKn, tsfc: c.tsfc, tCombK: c.tCombK },
       };
+    },
+    onPointer2D(ev): ParamValues | undefined {
+      if (ev.normX >= 0.66) return undefined;
+      const stageNorm = Math.max(0, Math.min(0.999, (ev.normX - 0.06) / 0.54));
+      activeStage = Math.min(5, Math.max(0, Math.floor(stageNorm * 6)));
+      if (!ev.dragging) return undefined;
+      if (Math.abs(ev.normY - 0.46) > 0.16 && ev.normY < 0.78) {
+        const dist = Math.min(0.32, Math.abs(ev.normY - 0.46));
+        const bpr = Math.round((1.0 + ((dist - 0.16) / 0.16) * 11.0) * 10) / 10;
+        return { bypassRatio: Math.max(0.5, Math.min(12.0, bpr)) };
+      }
+      const thr = Math.round(20 + Math.max(0, Math.min(1, (ev.normX - 0.08) / 0.5)) * 80);
+      return { throttlePct: Math.max(20, Math.min(100, thr)) };
     },
   };
 }

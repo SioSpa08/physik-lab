@@ -376,23 +376,181 @@ export function renderExpansion2D(
     case 'turbofanTs': {
       const d = spec.turbofanTs;
       if (!d) return;
-      const leftW = iw * 0.56;
-      drawSwissCard(ctx, x0, y0, leftW - 10, ih, t, ACCENTS.electric.hex);
+      const plateW = iw * 0.65;
+      const rightX = x0 + plateW + 8;
+      const rightW = iw - plateW - 8;
+
+      // Left 65%: Interactive Anatomy Turbofan Cutaway inside Air Test-Chamber (Luftkammer)
+      drawSwissCard(ctx, x0, y0, plateW, ih, t, ACCENTS.electric.hex);
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, 'FIG · TURBOFAN-PRÜFKAMMER', x0 + 12, y0 + 16, MONO_XS, 8.5, 'left');
+      drawMathText(
+        ctx,
+        `F = ${d.thrustKn.toFixed(0)} kN · BPR = ${d.bypassRatio.toFixed(1).replace('.', ',')}:1`,
+        x0 + plateW - 12,
+        y0 + 16,
+        MONO_XS,
+        8.5,
+        'right'
+      );
+
+      const cx0 = x0 + 22;
+      const cw = plateW - 44;
+      const cy = y0 + ih * 0.45;
+      const chH = ih * 0.30;
+
+      // Air Test-Chamber outer borosilicate walls + mm calibration ticks
+      ctx.strokeStyle = t.borderStrong;
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx0, cy - chH, cw, chH * 2);
+      ctx.strokeStyle = t.borderHairline;
+      ctx.lineWidth = 0.8;
+      for (let i = 1; i < 24; i++) {
+        const tx = cx0 + (i / 24) * cw;
+        const tickLen = i % 4 === 0 ? 5 : 2.5;
+        ctx.beginPath();
+        ctx.moveTo(tx, cy - chH);
+        ctx.lineTo(tx, cy - chH + tickLen);
+        ctx.moveTo(tx, cy + chH);
+        ctx.lineTo(tx, cy + chH - tickLen);
+        ctx.stroke();
+      }
+
+      // Dynamic nacelle & core geometry driven by bypassRatio & throttlePct
+      const engX0 = cx0 + cw * 0.14;
+      const engW = cw * 0.66;
+      const outerH = chH * (0.48 + Math.min(0.38, d.bypassRatio * 0.031));
+      const coreH = chH * 0.25;
+      const fanAng = d.fanAngle ?? 0;
+
+      // Animated intake & bypass streamlines
+      const phase = ((fanAng * 12) % 28);
+      ctx.strokeStyle = ACCENTS.magnetic.hex;
+      ctx.lineWidth = 1.1;
+      ctx.setLineDash([6, 6]);
+      ctx.lineDashOffset = -phase;
+      for (const frac of [-0.72, -0.45, 0.45, 0.72]) {
+        const sy = cy + outerH * frac;
+        ctx.beginPath();
+        ctx.moveTo(cx0 + 4, sy);
+        ctx.lineTo(engX0 + engW * 0.92, sy);
+        ctx.stroke();
+      }
+      ctx.setLineDash([]);
+
+      // Nacelle outer cowl (4-tone Anatomy matte shell)
+      ctx.fillStyle = t.bgElevated;
+      ctx.strokeStyle = t.borderStrong;
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(engX0, cy - outerH, engW * 0.78, outerH - coreH * 1.15);
+      ctx.strokeRect(engX0, cy - outerH, engW * 0.78, outerH - coreH * 1.15);
+      ctx.fillRect(engX0, cy + coreH * 1.15, engW * 0.78, outerH - coreH * 1.15);
+      ctx.strokeRect(engX0, cy + coreH * 1.15, engW * 0.78, outerH - coreH * 1.15);
+
+      // Rotating Titanium Fan Blades at inlet
+      const fanX = engX0 + engW * 0.08;
+      ctx.strokeStyle = t.textPrimary;
+      ctx.lineWidth = 1.6;
+      for (let b = -3; b <= 3; b++) {
+        const yOff = b * (outerH * 0.25) + Math.sin(fanAng + b) * 3;
+        ctx.beginPath();
+        ctx.moveTo(fanX - 3, cy + yOff);
+        ctx.lineTo(fanX + 4, cy + yOff * 0.92);
+        ctx.stroke();
+      }
+
+      // Multi-stage Compressor (blue-steel ramp)
+      const compX = engX0 + engW * 0.22;
+      const compW = engW * 0.24;
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      ctx.globalAlpha = 0.22;
+      ctx.fillRect(compX, cy - coreH, compW, coreH * 2);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = ACCENTS.magnetic.hex;
+      ctx.strokeRect(compX, cy - coreH, compW, coreH * 2);
+
+      // Annular Combustor with dynamic incandescent flame core
+      const combX = engX0 + engW * 0.48;
+      const combW = engW * 0.16;
+      const flameAlpha = 0.25 + (d.throttlePct / 100) * 0.55;
+      ctx.fillStyle = ACCENTS.electric.hex;
+      ctx.globalAlpha = flameAlpha;
+      ctx.fillRect(combX, cy - coreH * 0.85, combW, coreH * 1.7);
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = ACCENTS.lorentz.hex;
+      ctx.strokeRect(combX, cy - coreH * 0.85, combW, coreH * 1.7);
+
+      // Turbine + Core Exhaust Nozzle & Plume
+      const turbX = engX0 + engW * 0.66;
+      const turbW = engW * 0.16;
+      ctx.fillStyle = t.bgElevated;
+      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.fillRect(turbX, cy - coreH * 0.75, turbW, coreH * 1.5);
+      ctx.strokeRect(turbX, cy - coreH * 0.75, turbW, coreH * 1.5);
+
+      const plumeLen = cw * (0.08 + (d.throttlePct / 100) * 0.12);
+      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.lineWidth = 2.0;
+      ctx.setLineDash([7, 4]);
+      ctx.lineDashOffset = -phase * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(turbX + turbW, cy);
+      ctx.lineTo(turbX + turbW + plumeLen, cy);
+      ctx.stroke();
+      ctx.setLineDash([]);
+
+      // Active Station Bracket & Live Station Readout
+      const activeIdx = d.activeStage ?? 3;
+      const stations = [
+        { name: '1 Einlauf', x: engX0, val: `v₀ = ${d.vInMs.toFixed(0)} m/s` },
+        { name: '2 Fan / Bypass', x: fanX, val: `ṁ_B = ${(d.mBypass ?? 0).toFixed(0)} kg/s` },
+        { name: '3 Verdichter', x: compX + compW * 0.5, val: `OPR ${d.pressureRatio.toFixed(0)}:1` },
+        { name: '4 Brennkammer', x: combX + combW * 0.5, val: `T₃ = ${d.tCombK.toFixed(0)} K` },
+        { name: '5 Turbine', x: turbX + turbW * 0.5, val: `ṁ_K = ${(d.mCore ?? 0).toFixed(0)} kg/s` },
+        { name: '6 Düse', x: turbX + turbW + 8, val: `v_a = ${(d.vCoreExit ?? d.vExitMs).toFixed(0)} m/s` },
+      ];
+      const st = stations[activeIdx] ?? stations[3];
+      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(st.x, cy - chH - 4);
+      ctx.lineTo(st.x, cy + chH + 4);
+      ctx.stroke();
       ctx.fillStyle = t.textPrimary;
-      drawMathText(ctx, 'Joule-Brayton T-s-Kreisprozess (1→2→3→4)', x0 + 12, y0 + 20, MONO_SM, 10, 'left');
-      const padL = 44;
-      const gw = leftW - 10 - padL - 22;
-      const gh = ih - 62;
-      const bx = x0 + padL;
-      const by = y0 + ih - 28;
-      // 4 Brayton cycle vertices: 1 ambient, 2 compressed, 3 combustor peak, 4 turbine exit
-      const p1 = [bx + gw * 0.14, by - gh * 0.14];
-      const p2 = [bx + gw * 0.24, by - gh * (0.28 + (d.pressureRatio / 45) * 0.22)];
-      const p3 = [bx + gw * 0.78, by - gh * (0.45 + ((d.tCombK - 900) / 1000) * 0.48)];
-      const p4 = [bx + gw * 0.85, by - gh * 0.34];
+      drawMathText(ctx, `${st.name} · ${st.val}`, x0 + 12, y0 + ih - 24, MONO_XS, 8.5, 'left');
+
+      // Interactive Throttle Rail
+      const railX = x0 + plateW * 0.48;
+      const railW = plateW * 0.48 - 12;
+      const railY = y0 + ih - 14;
+      ctx.strokeStyle = t.borderStrong;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(railX, railY);
+      ctx.lineTo(railX + railW, railY);
+      ctx.stroke();
+      const knobX = railX + ((d.throttlePct - 20) / 80) * railW;
+      ctx.fillStyle = ACCENTS.electric.hex;
+      ctx.fillRect(knobX - 4, railY - 5, 8, 10);
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, `Schub ${d.throttlePct.toFixed(0)} %`, railX - 6, railY + 3, MONO_XS, 8, 'right');
+
+      // Right 35%: Compact Joule-Brayton T-s Diagram (top) + Telemetry (bottom)
+      const topH = ih * 0.52 - 4;
+      drawSwissCard(ctx, rightX, y0, rightW, topH, t, ACCENTS.electric.hex);
+      ctx.fillStyle = t.textPrimary;
+      drawMathText(ctx, 'Joule-Brayton T-s', rightX + 10, y0 + 16, MONO_XS, 9, 'left');
+      const gx = rightX + 26;
+      const gy = y0 + topH - 18;
+      const gw = rightW - 42;
+      const gh = topH - 42;
+      const p1 = [gx + gw * 0.1, gy - gh * 0.1];
+      const p2 = [gx + gw * 0.24, gy - gh * (0.28 + (d.pressureRatio / 45) * 0.22)];
+      const p3 = [gx + gw * 0.78, gy - gh * (0.45 + ((d.tCombK - 900) / 1000) * 0.48)];
+      const p4 = [gx + gw * 0.88, gy - gh * 0.32];
       ctx.strokeStyle = ACCENTS.electric.hex;
       ctx.fillStyle = 'rgba(229, 160, 36, 0.16)';
-      ctx.lineWidth = 2.4;
+      ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.moveTo(p1[0], p1[1]);
       ctx.lineTo(p2[0], p2[1]);
@@ -401,14 +559,9 @@ export function renderExpansion2D(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = t.textPrimary;
-      drawMathText(ctx, '1 Einlauf', p1[0] - 4, p1[1] + 14, MONO_XS, 8.5, 'center');
-      drawMathText(ctx, '2 Verdichter', p2[0], p2[1] - 8, MONO_XS, 8.5, 'center');
-      drawMathText(ctx, `3 Brennkammer (${d.tCombK.toFixed(0)} K)`, p3[0] - 10, p3[1] - 8, MONO_XS, 8.5, 'center');
-      drawMathText(ctx, '4 Düse', p4[0], p4[1] + 14, MONO_XS, 8.5, 'center');
 
-      drawEnergySankeyPanel(ctx, x0 + leftW, y0, iw - leftW, ih, t, {
-        title: 'Turbofan Leistungs- & Schubbilanz',
+      drawEnergySankeyPanel(ctx, rightX, y0 + topH + 8, rightW, ih - topH - 8, t, {
+        title: 'Schub- & Verbrauchsbilanz',
         totalLabel: `BPR ${d.bypassRatio.toFixed(1).replace('.', ',')}:1`,
         items: [
           { label: 'Gesamtschub F', value: d.thrustKn, max: 320, unit: 'kN', accent: 'motion' },

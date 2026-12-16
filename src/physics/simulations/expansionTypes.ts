@@ -350,6 +350,12 @@ export type Expansion2DSpec = {
     tCombK: number;
     vExitMs: number;
     vInMs: number;
+    fanAngle?: number;
+    activeStage?: number;
+    vCoreExit?: number;
+    vBypassExit?: number;
+    mCore?: number;
+    mBypass?: number;
   };
   // 8. Fluid
   venturi?: {

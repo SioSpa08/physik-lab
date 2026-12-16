@@ -7,6 +7,15 @@ import '@fontsource/jetbrains-mono/600.css';
 import 'katex/dist/katex.min.css';
 import './styles/theme.css';
 
+if ('serviceWorker' in navigator) {
+  let swReloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (swReloaded) return;
+    swReloaded = true;
+    window.location.reload();
+  });
+}
+
 import {
   getAccentHex,
   syncActiveAccentTheme,

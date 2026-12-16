@@ -21,10 +21,10 @@ export type ThemeId = 'obsidian' | 'daylight' | 'okabe-ito' | 'projector';
 export const THEME_ORDER: readonly ThemeId[] = ['obsidian', 'daylight', 'okabe-ito', 'projector'];
 
 export const THEME_LABELS: Record<ThemeId, string> = {
-  obsidian: 'Obsidian',
-  daylight: 'Daylight',
+  obsidian: 'Oppenheimer',
+  daylight: 'Papier',
   'okabe-ito': 'Okabe-Ito',
-  projector: 'Beamer',
+  projector: 'Beamer (Hellgrau)',
 };
 
 export type AccentToken =
@@ -228,16 +228,16 @@ export interface ThemePalette {
  */
 export const THEMES: Record<ThemeId, ThemePalette> = {
   obsidian: {
-    bgCanvas: '#0A0A0B',
-    bgSurface: '#111113',
-    bgElevated: '#18181B',
-    borderHairline: '#252320',
-    borderStrong: '#3C3832',
-    textPrimary: '#EFECE6',
-    textSecondary: '#ABA69C',
-    textMuted: '#8B867D',
-    gridMajor: '#24221F',
-    gridMinor: '#171614',
+    bgCanvas: '#0C0B09',
+    bgSurface: '#131210',
+    bgElevated: '#1B1916',
+    borderHairline: '#292622',
+    borderStrong: '#403B34',
+    textPrimary: '#ECE6DA',
+    textSecondary: '#A8A196',
+    textMuted: '#8B8479',
+    gridMajor: '#25221E',
+    gridMinor: '#171512',
   },
   daylight: {
     bgCanvas: '#F4F4F1',
@@ -264,15 +264,15 @@ export const THEMES: Record<ThemeId, ThemePalette> = {
     gridMinor: '#E5E8E2',
   },
   projector: {
-    bgCanvas: '#FFFFFF',
-    bgSurface: '#FFFFFF',
-    bgElevated: '#F1F3F5',
-    borderHairline: '#868E96',
-    borderStrong: '#212529',
-    textPrimary: '#000000',
-    textSecondary: '#181A1F',
-    textMuted: '#343A40',
-    gridMajor: '#ADB5BD',
-    gridMinor: '#DEE2E6',
+    bgCanvas: '#E5E4DF',
+    bgSurface: '#EFECE6',
+    bgElevated: '#F6F4EF',
+    borderHairline: '#9A978F',
+    borderStrong: '#2C2B29',
+    textPrimary: '#111112',
+    textSecondary: '#2C2B29',
+    textMuted: '#4A4844',
+    gridMajor: '#C7C5BE',
+    gridMinor: '#DCDAD3',
   },
 };

@@ -10,28 +10,28 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --anatomy-ease: cubic-bezier(0.32, 0.72, 0, 1);
 
-  --bg-canvas: #0b0b0b;
-  --bg-surface: #131313;
-  --bg-elevated: #1b1b1b;
-  --bg-recessed: #0f0f0f;
-  --bg-hover: #222222;
-  --bg-panel-overlay: rgba(19, 19, 19, 0.95);
-  --bg-pin: rgba(11, 11, 11, 0.9);
+  --bg-canvas: #0c0b09;
+  --bg-surface: #131210;
+  --bg-elevated: #1b1916;
+  --bg-recessed: #0f0e0c;
+  --bg-hover: #24211d;
+  --bg-panel-overlay: rgba(19, 18, 16, 0.95);
+  --bg-pin: rgba(12, 11, 9, 0.9);
   --bg-success-tint: rgba(46, 184, 134, 0.14);
   --bg-error-tint: rgba(224, 82, 99, 0.14);
-  --bg-selection: rgba(255, 255, 255, 0.16);
+  --bg-selection: rgba(236, 230, 218, 0.16);
   --bg-modal-backdrop: rgba(0, 0, 0, 0.65);
-  --border-hairline: #2a2a2a;
-  --border-strong: #3e3e3e;
-  --text-primary: #e6e6e6;
-  --text-secondary: #a3a3a3;
-  --text-muted: #858585;
-  --accent-ui: #e6e6e6;
-  --accent-ui-ink: #0b0b0b;
-  --accent-rule: #d4d4d4;
-  --accent-brass: #c29a52;
-  --slider-track: #2a2a2a;
-  --slider-thumb: #e6e6e6;
+  --border-hairline: #292622;
+  --border-strong: #403b34;
+  --text-primary: #ece6da;
+  --text-secondary: #a8a196;
+  --text-muted: #8b8479;
+  --accent-ui: #ece6da;
+  --accent-ui-ink: #0c0b09;
+  --accent-rule: #d8d1c5;
+  --accent-brass: #c89b4b;
+  --slider-track: #292622;
+  --slider-thumb: #ece6da;
 
   --radius-xs: 0px;
   --radius-sm: 0px;
@@ -57,24 +57,24 @@
   --accent-positive: #e56b7f;
   --accent-neutral: #949ba6;
 
-  /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Obsidian) */
-  --anatomy-card: #131313;
-  --anatomy-text: #a3a3a3;
-  --anatomy-strong: #e6e6e6;
-  --anatomy-muted: #858585;
-  --anatomy-paper: #131313;
-  --anatomy-face: #1b1b1b;
-  --anatomy-top: #1c1c1c;
-  --anatomy-shade-0: #0f0f0f;
-  --anatomy-shade-1: #121212;
-  --anatomy-shade-2: #151515;
-  --anatomy-shade-3: #181818;
-  --anatomy-lit-top: #262626;
-  --anatomy-lit-shade: #1d1d1d;
-  --anatomy-hi: #d4d4d4;
-  --anatomy-mid: #6a6a6a;
-  --anatomy-lo: #3e3e3e;
-  --anatomy-faint: #2a2a2a;
+  /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Oppenheimer) */
+  --anatomy-card: #131210;
+  --anatomy-text: #a8a196;
+  --anatomy-strong: #ece6da;
+  --anatomy-muted: #8b8479;
+  --anatomy-paper: #131210;
+  --anatomy-face: #1b1916;
+  --anatomy-top: #1f1d19;
+  --anatomy-shade-0: #0f0e0c;
+  --anatomy-shade-1: #131210;
+  --anatomy-shade-2: #171512;
+  --anatomy-shade-3: #1b1916;
+  --anatomy-lit-top: #2a2620;
+  --anatomy-lit-shade: #211e19;
+  --anatomy-hi: #d8d1c5;
+  --anatomy-mid: #746e64;
+  --anatomy-lo: #423e38;
+  --anatomy-faint: #292622;
   --anatomy-lit: #ffffff;
   --anatomy-halo: #050505;
   --anatomy-halo-opacity: 0.9;
@@ -205,29 +205,29 @@
   --anatomy-blue: #0072b2;
 }
 
-/* Beamer / Smartboard High-Contrast Theme (6 m classroom readability, bold hairlines, crisp ink) */
+/* Beamer / Smartboard High-Contrast Theme (Light stone-gray, crisp dark ink) */
 [data-theme='projector'] {
-  --bg-canvas: #ffffff;
-  --bg-surface: #ffffff;
-  --bg-elevated: #f1f3f5;
-  --bg-recessed: #f8f9fa;
-  --bg-hover: #e9ecef;
-  --bg-panel-overlay: rgba(255, 255, 255, 0.98);
-  --bg-pin: rgba(255, 255, 255, 0.98);
+  --bg-canvas: #e5e4df;
+  --bg-surface: #efece6;
+  --bg-elevated: #f6f4ef;
+  --bg-recessed: #dcdad3;
+  --bg-hover: #d3d1c9;
+  --bg-panel-overlay: rgba(239, 236, 230, 0.98);
+  --bg-pin: rgba(239, 236, 230, 0.98);
   --bg-success-tint: rgba(4, 120, 87, 0.14);
   --bg-error-tint: rgba(185, 28, 28, 0.14);
-  --bg-selection: rgba(0, 0, 0, 0.14);
-  --bg-modal-backdrop: rgba(0, 0, 0, 0.65);
-  --border-hairline: #868e96;
-  --border-strong: #212529;
-  --text-primary: #000000;
-  --text-secondary: #181a1f;
-  --text-muted: #343a40;
-  --accent-ui: #000000;
-  --accent-ui-ink: #ffffff;
-  --accent-rule: #000000;
-  --slider-track: #868e96;
-  --slider-thumb: #000000;
+  --bg-selection: rgba(17, 17, 18, 0.14);
+  --bg-modal-backdrop: rgba(17, 17, 18, 0.6);
+  --border-hairline: #9a978f;
+  --border-strong: #2c2b29;
+  --text-primary: #111112;
+  --text-secondary: #2c2b29;
+  --text-muted: #4a4844;
+  --accent-ui: #111112;
+  --accent-ui-ink: #f6f4ef;
+  --accent-rule: #111112;
+  --slider-track: #8a8780;
+  --slider-thumb: #111112;
 
   --accent-electric: #b45309;
   --accent-magnetic: #0369a1;
@@ -238,31 +238,31 @@
   --accent-positive: #be185d;
   --accent-neutral: #334155;
 
-  --anatomy-card: #ffffff;
-  --anatomy-text: #181a1f;
-  --anatomy-strong: #000000;
-  --anatomy-muted: #343a40;
-  --anatomy-paper: #ffffff;
-  --anatomy-face: #ffffff;
-  --anatomy-top: #ffffff;
-  --anatomy-shade-0: #ced4da;
-  --anatomy-shade-1: #dee2e6;
-  --anatomy-shade-2: #e9ecef;
-  --anatomy-shade-3: #f8f9fa;
+  --anatomy-card: #efece6;
+  --anatomy-text: #2c2b29;
+  --anatomy-strong: #111112;
+  --anatomy-muted: #4a4844;
+  --anatomy-paper: #efece6;
+  --anatomy-face: #f6f4ef;
+  --anatomy-top: #faf9f5;
+  --anatomy-shade-0: #cbc9c1;
+  --anatomy-shade-1: #d6d4cd;
+  --anatomy-shade-2: #e2e0d9;
+  --anatomy-shade-3: #eceae3;
   --anatomy-lit-top: #ffffff;
-  --anatomy-lit-shade: #e9ecef;
-  --anatomy-hi: #000000;
-  --anatomy-mid: #495057;
-  --anatomy-lo: #868e96;
-  --anatomy-faint: #adb5bd;
-  --anatomy-lit: #000000;
-  --anatomy-halo: #495057;
-  --anatomy-halo-opacity: 0.2;
-  --anatomy-dot: #000000;
+  --anatomy-lit-shade: #e2e0d9;
+  --anatomy-hi: #141416;
+  --anatomy-mid: #55534e;
+  --anatomy-lo: #8a8780;
+  --anatomy-faint: #bcbab2;
+  --anatomy-lit: #111112;
+  --anatomy-halo: #4a4844;
+  --anatomy-halo-opacity: 0.22;
+  --anatomy-dot: #111112;
   --anatomy-red: #b91c1c;
   --anatomy-green: #047857;
   --anatomy-blue: #0369a1;
-  --anatomy-weight: 1.05px;
+  --anatomy-weight: 1.0px;
 }
 
 [data-theme='projector'] body {
