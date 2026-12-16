@@ -1,4 +1,5 @@
 import { CONST } from '../constants';
+import { rk45Integrate } from '../integrators/rk45';
 import type {
   ExperimentRuntime,
   ExperimentSnapshot,
@@ -205,67 +206,91 @@ export function createCapRocketOrbitRuntime(): ExperimentRuntime {
     step(dt, params) {
       if (stage === 'orbit' || failed) return;
       const cfg = getCfg(params);
-      const sub = 6;
-      const h = (dt * 18) / sub; // ~18 s sim for a full 450 s orbital ascent!
+      const dtAscent = Math.min(0.1, dt) * 18;
       const rE = 6_371_000;
+      const segs = 4;
+      const hSeg = dtAscent / segs;
 
-      for (let i = 0; i < sub; i++) {
-        const altM = Math.max(0, altKm * 1000);
+      for (let i = 0; i < segs; i++) {
+        const inStage1 = stage === 1;
+        const maxFuelKg = inStage1 ? 395_000 : 96_000;
+        const dryMassKg = inStage1 ? 138_000 : 14_500;
+        const baseThrustN = inStage1 ? cfg.thrustKn * 1000 : cfg.thrustKn * 210;
+        const effIsp = inStage1 ? cfg.ispS : cfg.ispS * 1.12;
+
+        const deriv = (_tt: number, s: readonly number[]): number[] => {
+          const vx = Math.max(0, s[0]);
+          const vy = s[1];
+          const altM = Math.max(0, s[2]);
+          const fuel = Math.max(0, s[3]);
+          const pitch = s[4];
+          const altCurKm = altM / 1000;
+
+          const rho = 1.225 * Math.exp(-altM / 7600);
+          const vTot = Math.hypot(vx, vy);
+          const qKpa = (0.5 * rho * vTot * vTot) / 1000;
+          const throttle = cfg.throttleMaxQ && qKpa > 24 && inStage1 ? 0.72 : 1.0;
+          const massKg = dryMassKg + fuel * maxFuelKg;
+          const thrustN = fuel > 0.001 ? baseThrustN * throttle : 0;
+          const mDot = thrustN / (effIsp * CONST.g);
+          const dFuel = -mDot / maxFuelKg;
+
+          let dPitch = 0;
+          if (altCurKm > 1.2) {
+            const targetPitch =
+              altCurKm > 205
+                ? Math.max(-2, Math.min(8, -vy * 0.015))
+                : Math.max(0, 90 * Math.exp(-(altCurKm / (54 / cfg.turnRate))));
+            dPitch = (targetPitch - pitch) * 0.11;
+          }
+          const pRad = (pitch * Math.PI) / 180;
+          const fDragN = 0.5 * rho * 0.34 * 12 * vTot * vTot;
+          const dragX = vTot > 1 ? (fDragN * vx) / vTot : 0;
+          const dragY = vTot > 1 ? (fDragN * vy) / vTot : 0;
+          const gLocal = CONST.g * Math.pow(rE / (rE + altM), 2);
+          const aCent = (vx * vx) / (rE + altM);
+
+          const ax = (thrustN * Math.cos(pRad) - dragX) / massKg - (vx * vy) / (rE + altM);
+          const ay = (thrustN * Math.sin(pRad) - dragY) / massKg - (gLocal - aCent);
+          return [ax, ay, vy, dFuel, dPitch];
+        };
+
+        const res = rk45Integrate(deriv, t, [vxMs, vyMs, altKm * 1000, fuelFrac, pitchDeg], hSeg, {
+          rtol: 1e-5,
+          atol: 1e-4,
+          minH: 0.01,
+          maxH: hSeg,
+        });
+        t = res.t;
+        vxMs = Math.max(0, res.y[0]);
+        vyMs = res.y[1];
+        altKm = Math.max(0, res.y[2] / 1000);
+        fuelFrac = Math.max(0, res.y[3]);
+        pitchDeg = Math.max(-10, Math.min(90, res.y[4]));
+
+        const altM = altKm * 1000;
         const rho = 1.225 * Math.exp(-altM / 7600);
         const vTot = Math.hypot(vxMs, vyMs);
         qDynKpa = (0.5 * rho * vTot * vTot) / 1000;
         maxQKpa = Math.max(maxQKpa, qDynKpa);
-
-        // Stage 1 (0..160s): heavy booster (533 t liftoff); Stage 2: vacuum upper stage (higher vac I_sp = 1.12 * I_sp!)
-        const inStage1 = stage === 1;
-        const throttle = cfg.throttleMaxQ && qDynKpa > 24 && inStage1 ? 0.72 : 1.0;
-        const massKg = inStage1
-          ? 138_000 + fuelFrac * 395_000
-          : 14_500 + fuelFrac * 96_000;
-        const thrustN = (inStage1 ? cfg.thrustKn * 1000 : cfg.thrustKn * 210) * throttle;
-        const effIsp = inStage1 ? cfg.ispS : cfg.ispS * 1.12;
-        const mDot = thrustN / (effIsp * CONST.g);
-        const maxFuelKg = inStage1 ? 395_000 : 96_000;
-        fuelFrac = Math.max(0, fuelFrac - (mDot * h) / maxFuelKg);
-
-        // Smooth Gravity Turn from 90° vertical down to 0° horizontal circularization near 220 km!
-        if (altKm > 1.2) {
-          const targetPitch =
-            altKm > 205
-              ? Math.max(-2, Math.min(8, -vyMs * 0.015))
-              : Math.max(0, 90 * Math.exp(-(altKm / (54 / cfg.turnRate))));
-          pitchDeg += (targetPitch - pitchDeg) * Math.min(1, h * 0.11);
-        }
+        const throttleNow = cfg.throttleMaxQ && qDynKpa > 24 && inStage1 ? 0.72 : 1.0;
+        const massNow = dryMassKg + fuelFrac * maxFuelKg;
+        const thrustNow = baseThrustN * throttleNow;
         const pRad = (pitchDeg * Math.PI) / 180;
-
-        // Aerodynamic drag + centrifugal relief v_x^2 / (R_E + h)!
-        const fDragN = 0.5 * rho * 0.34 * 12 * vTot * vTot;
-        const dragX = vTot > 1 ? (fDragN * vxMs) / vTot : 0;
-        const dragY = vTot > 1 ? (fDragN * vyMs) / vTot : 0;
-        const gLocal = CONST.g * Math.pow(rE / (rE + altM), 2);
-        const aCent = (vxMs * vxMs) / (rE + altM);
-
-        // Include spherical Coriolis/angular-momentum conservation term (-vx*vy / r)
-        const ax = (thrustN * Math.cos(pRad) - dragX) / massKg - (vxMs * vyMs) / (rE + altM);
-        const ay = (thrustN * Math.sin(pRad) - dragY) / massKg - (gLocal - aCent);
-        gLoad = Math.hypot(thrustN * Math.cos(pRad) - dragX, thrustN * Math.sin(pRad) - dragY) / (massKg * CONST.g);
-
-        vxMs = Math.max(0, vxMs + ax * h);
-        vyMs = vyMs + ay * h;
-        altKm = Math.max(0, altKm + (vyMs * h) / 1000);
-        t += h;
+        const fDragNow = 0.5 * rho * 0.34 * 12 * vTot * vTot;
+        const dX = vTot > 1 ? (fDragNow * vxMs) / vTot : 0;
+        const dY = vTot > 1 ? (fDragNow * vyMs) / vTot : 0;
+        gLoad = Math.hypot(thrustNow * Math.cos(pRad) - dX, thrustNow * Math.sin(pRad) - dY) / (massNow * CONST.g);
 
         if (altKm <= 0 && t > 8) {
           failed = true;
           vyMs = 0;
           break;
         }
-        // True MECO & Stage Separation when Stage 1 booster depletes!
         if (stage === 1 && fuelFrac <= 0.015) {
           stage = 2;
           fuelFrac = 1.0;
         }
-        // SECO: Circular LEO achieved (~7.75 km/s at >= 150 km) vs suborbital burnout!
         const vCirc = Math.sqrt((CONST.G * 5.972e24) / (rE + Math.max(160_000, altM)));
         if (stage === 2 && vxMs >= vCirc * 0.995 && altKm >= 150) {
           stage = 'orbit';
@@ -541,26 +566,61 @@ export function createCapClimateAlbedoRuntime(): ExperimentRuntime {
   let tempC = 13.8; // pre-industrial baseline
   let tempHist: Array<[number, number]> = [[1850, 13.8]];
 
+  const SIGMA_SB = 5.670374419e-8;
+  const T0_K = 286.95; // 13.8 °C pre-industrial baseline
+  const EPS_BASE = ((1 - 0.301) * (1361 / 4)) / (SIGMA_SB * Math.pow(T0_K, 4));
+
+  const evalAlbedo = (tC: number, iceFeedback: boolean) => {
+    const iceFrac = iceFeedback
+      ? Math.max(0.02, Math.min(0.45, 0.14 - (tC - 13.8) * 0.014))
+      : 0.14;
+    const albedo = 0.28 + iceFrac * 0.15;
+    return { iceFrac, albedo };
+  };
+
+  const evalRadiativeFlux = (tK: number, co2Ppm: number, iceFeedback: boolean, solarMul: number) => {
+    const tC = tK - 273.15;
+    const { iceFrac, albedo } = evalAlbedo(tC, iceFeedback);
+    const permafrostTip = tC > 16.3 ? Math.min(1.6, (tC - 16.3) * 0.28) : 0;
+    const forcingWm2 = 5.35 * Math.log(co2Ppm / 280) + permafrostTip;
+    const sIn = (1361 * solarMul) / 4;
+    const absorbedWm2 = (1 - albedo) * sIn;
+    const wvFeedback = Math.max(-0.08, Math.min(0.10, (tC - 13.8) * 0.0085));
+    const epsEff = Math.max(0.28, Math.min(0.98, EPS_BASE - forcingWm2 / (SIGMA_SB * Math.pow(T0_K, 4)) - wvFeedback));
+    const emittedWm2 = epsEff * SIGMA_SB * Math.pow(tK, 4);
+    return { iceFrac, albedo, forcingWm2, absorbedWm2, emittedWm2, epsEff, netWm2: absorbedWm2 - emittedWm2 };
+  };
+
   const calcEq = (params: ParamValues, curTempC: number) => {
     const co2Ppm = Math.max(200, Math.min(1200, num(params, 'co2Ppm', 425)));
     const iceFeedback = bool(params, 'iceFeedback', true);
     const solarMul = Math.max(0.96, Math.min(1.04, num(params, 'solarMul', 1.0)));
 
-    // Calibrated IPCC physical Ice-Albedo Feedback (~0.38 W/(m²·K) gain << 1.35 W/(m²·K) Planck damping -> stable ECS ≈ 3.1 °C!)
-    const iceFrac = iceFeedback
-      ? Math.max(0.02, Math.min(0.45, 0.14 - (curTempC - 13.8) * 0.011))
-      : 0.14;
-    const albedo = 0.28 + iceFrac * 0.15; // pre-industrial (iceFrac=0.14) => exact α = 0.301!
-    // IPCC logarithmic CO2 radiative forcing ΔF = 5.35 * ln(C / 280) + gentle permafrost tipping above +2.5 °C
-    const permafrostTip = curTempC > 16.3 ? Math.min(1.6, (curTempC - 16.3) * 0.28) : 0;
-    const forcingWm2 = 5.35 * Math.log(co2Ppm / 280) + permafrostTip;
-    const sIn = (1361 * solarMul) / 4; // 340.25 W/m²
-    const baselineAbs = (1361 / 4) * (1 - 0.301); // exact 280 ppm / 13.8 °C equilibrium!
-    const absorbed = sIn * (1 - albedo);
-    // Effective climate feedback parameter λ ≈ 1.45 W/(m²·K) -> 2x CO2 (3.71 W/m²) gives ~2.6°C without ice feedback & ~3.6°C with ice feedback!
-    const tEqC = 13.8 + (absorbed - baselineAbs + forcingWm2) / 1.45;
-    const tippingActive = curTempC > 16.3 || iceFrac < 0.04;
-    return { co2Ppm, iceFeedback, solarMul, iceFrac, albedo, forcingWm2, tEqC, tippingActive };
+    const live = evalRadiativeFlux(curTempC + 273.15, co2Ppm, iceFeedback, solarMul);
+    let tEqK = curTempC + 273.15;
+    for (let it = 0; it < 10; it++) {
+      const f0 = evalRadiativeFlux(tEqK, co2Ppm, iceFeedback, solarMul).netWm2;
+      if (Math.abs(f0) < 1e-4) break;
+      const dT = 0.05;
+      const f1 = evalRadiativeFlux(tEqK + dT, co2Ppm, iceFeedback, solarMul).netWm2;
+      const dfdT = (f1 - f0) / dT;
+      if (Math.abs(dfdT) < 1e-5) break;
+      tEqK = Math.max(220, Math.min(340, tEqK + Math.max(-6, Math.min(6, -f0 / dfdT))));
+    }
+    const tEqC = tEqK - 273.15;
+    const tippingActive = curTempC > 16.3 || live.iceFrac < 0.04;
+    return {
+      co2Ppm,
+      iceFeedback,
+      solarMul,
+      iceFrac: live.iceFrac,
+      albedo: live.albedo,
+      forcingWm2: live.forcingWm2,
+      epsEff: live.epsEff,
+      netWm2: live.netWm2,
+      tEqC,
+      tippingActive,
+    };
   };
 
   return {
@@ -575,8 +635,8 @@ export function createCapClimateAlbedoRuntime(): ExperimentRuntime {
       t += h;
       const dYears = h * 18;
       const eq = calcEq(params, tempC);
-      // Always relax smoothly toward equilibrium even after year 2150 so live slider changes ALWAYS respond!
-      tempC += ((eq.tEqC - tempC) / 18) * dYears;
+      const dT = (eq.netWm2 / 26.0) * dYears;
+      tempC = Math.max(-35, Math.min(55, tempC + dT));
       if (year < 2150) {
         year = Math.min(2150, year + dYears);
         if (tempHist.length === 0 || year - tempHist[tempHist.length - 1][0] >= 3) {

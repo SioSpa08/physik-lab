@@ -1,0 +1,122 @@
+/* ============================================================================
+ * PHYSIK LAB — DIN-1301 A4 Print Stylesheet (1-Click Versuchsprotokoll PDF)
+ * Clean white paper sheet with 1px rules, canvas snapshots, measurement tables & KaTeX.
+ * ============================================================================ */
+
+@page {
+  size: A4 portrait;
+  margin: 14mm 15mm;
+}
+
+@media print {
+  html,
+  body {
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+    color: #111317 !important;
+    font-size: 10.5pt !important;
+  }
+
+  #app > *:not(#print-protocol-root) {
+    display: none !important;
+  }
+
+  #print-protocol-root {
+    display: block !important;
+    width: 100%;
+    color: #111317;
+    font-family: 'IBM Plex Sans', sans-serif;
+  }
+
+  .proto-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    border-bottom: 1.5pt solid #111317;
+    padding-bottom: 6pt;
+    margin-bottom: 12pt;
+  }
+
+  .proto-title {
+    font-size: 15pt;
+    font-weight: 600;
+    margin: 0;
+  }
+
+  .proto-meta {
+    font-family: 'JetBrains Mono', monospace;
+    font-size: 8.5pt;
+    color: #495057;
+  }
+
+  .proto-section {
+    margin-bottom: 12pt;
+    page-break-inside: avoid;
+  }
+
+  .proto-section h2 {
+    font-size: 10.5pt;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 0.75pt solid #868e96;
+    padding-bottom: 3pt;
+    margin-bottom: 6pt;
+  }
+
+  .proto-visuals {
+    display: grid;
+    grid-template-columns: 1.35fr 1fr;
+    gap: 8pt;
+    align-items: start;
+  }
+
+  .proto-visuals img {
+    width: 100%;
+    height: auto;
+    border: 0.75pt solid #adb5bd;
+    display: block;
+  }
+
+  .proto-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9pt;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .proto-table th,
+  .proto-table td {
+    border: 0.5pt solid #adb5bd;
+    padding: 3.5pt 6pt;
+    text-align: left;
+  }
+
+  .proto-table th {
+    background: #f1f3f5;
+    font-weight: 600;
+  }
+
+  .proto-formula-list {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8pt;
+  }
+
+  .proto-formula-item {
+    border: 0.5pt solid #ced4da;
+    padding: 6pt 8pt;
+  }
+
+  .proto-footer {
+    margin-top: 14pt;
+    padding-top: 6pt;
+    border-top: 0.5pt solid #adb5bd;
+    font-size: 8pt;
+    color: #495057;
+    display: flex;
+    justify-content: space-between;
+  }
+}

@@ -1,12 +1,14 @@
 import {
   defaultValueForPart,
+  parseSandboxJson,
   SANDBOX_PRESETS,
   type BreadboardPartKind,
   type BreadboardSlotSpec,
   type CircuitTopology,
   type OpticElementKind,
   type SandboxBenchMode,
-} from '../physics/sandbox/sandboxEngine';
+  type SourceWaveform,
+} from '../physics/sandbox/sandboxTypes';
 import type { ExperimentSnapshot } from '../physics/simulations/types';
 import { store } from '../state/store';
 import { setSafeHtml } from './domSafe';
@@ -17,8 +19,18 @@ const PART_OPTIONS: Array<{ value: BreadboardPartKind; label: string }> = [
   { value: 'capacitor', label: 'Kondensator C (mF)' },
   { value: 'inductor', label: 'Spule L (H)' },
   { value: 'lamp', label: 'Glühlampe (Ω)' },
+  { value: 'diode', label: 'Si-Diode (U_F)' },
+  { value: 'led', label: 'Leuchtdiode LED (U_F)' },
   { value: 'wire', label: 'Drahtbrücke' },
   { value: 'open', label: 'Leer / Offen' },
+];
+
+const NODE_OPTIONS: Array<{ val: number; label: string }> = [
+  { val: 0, label: 'K0 (GND −)' },
+  { val: 1, label: 'K1 (Quelle +)' },
+  { val: 2, label: 'K2 (nach Schalter)' },
+  { val: 3, label: 'K3 (nach A / R₁)' },
+  { val: 4, label: 'K4 (Last / C)' },
 ];
 
 export function renderSandboxControls(container: HTMLElement, onReset: () => void): void {
@@ -34,6 +46,22 @@ export function renderSandboxControls(container: HTMLElement, onReset: () => voi
         <div class="param-head"><span>${renderRichMath('Quellenspannung $U_0$')}</span><span class="param-value" data-sb-val="voltageV">${sb.voltageV} V</span></div>
         <input type="range" data-sb-range="voltageV" min="2" max="24" step="1" value="${sb.voltageV}" />
       </div>
+      <div class="param-control">
+        <div class="param-head"><span>${renderRichMath('Frequenz $f$ (0 = DC)')}</span><span class="param-value" data-sb-val="sourceFreqHz">${sb.sourceFreqHz > 0 ? `${sb.sourceFreqHz.toFixed(1).replace('.', ',')} Hz` : 'DC'}</span></div>
+        <input type="range" data-sb-range="sourceFreqHz" min="0" max="3" step="0.2" value="${sb.sourceFreqHz}" />
+      </div>
+      ${
+        sb.sourceFreqHz > 0
+          ? `<div class="param-control">
+              <div class="param-head"><span>AC-Kurvenform</span></div>
+              <select class="lab-select" id="sb-waveform-sel">
+                <option value="sine" ${sb.sourceWaveform === 'sine' ? 'selected' : ''}>Sinus (AC)</option>
+                <option value="square" ${sb.sourceWaveform === 'square' ? 'selected' : ''}>Rechteck (Takt)</option>
+                <option value="triangle" ${sb.sourceWaveform === 'triangle' ? 'selected' : ''}>Dreieck (Rampe)</option>
+              </select>
+            </div>`
+          : ''
+      }
       ${
         isCustom
           ? `<div class="param-control">
@@ -149,17 +177,30 @@ export function renderSandboxControls(container: HTMLElement, onReset: () => voi
       const val = Number(inp.value);
       store.updateSandbox({ [key]: val });
       const el = container.querySelector(`[data-sb-val="${key}"]`);
-      if (el) el.textContent = `${val}`;
+      if (el) {
+        el.textContent =
+          key === 'sourceFreqHz'
+            ? val > 0
+              ? `${val.toFixed(1).replace('.', ',')} Hz`
+              : 'DC'
+            : `${val}`;
+      }
     });
+  });
+
+  container.querySelector<HTMLSelectElement>('#sb-waveform-sel')?.addEventListener('change', (e) => {
+    store.updateSandbox({ sourceWaveform: (e.target as HTMLSelectElement).value as SourceWaveform });
   });
 }
 
 function renderSlotRow(slot: BreadboardSlotSpec, title: string, key: string): string {
   const needsValue = slot.kind !== 'wire' && slot.kind !== 'open';
-  const unit = slot.kind === 'capacitor' ? 'mF' : slot.kind === 'inductor' ? 'H' : 'Ω';
-  const min = slot.kind === 'inductor' ? 0.2 : slot.kind === 'capacitor' ? 2 : 10;
-  const max = slot.kind === 'inductor' ? 5 : slot.kind === 'capacitor' ? 40 : 300;
-  const step = slot.kind === 'inductor' ? 0.2 : slot.kind === 'capacitor' ? 1 : 5;
+  const isSemi = slot.kind === 'diode' || slot.kind === 'led';
+  const unit = slot.kind === 'capacitor' ? 'mF' : slot.kind === 'inductor' ? 'H' : isSemi ? 'V' : 'Ω';
+  const min = slot.kind === 'inductor' ? 0.2 : slot.kind === 'capacitor' ? 2 : slot.kind === 'diode' ? 0.4 : slot.kind === 'led' ? 1.6 : 10;
+  const max = slot.kind === 'inductor' ? 5 : slot.kind === 'capacitor' ? 40 : slot.kind === 'diode' ? 1.0 : slot.kind === 'led' ? 3.4 : 300;
+  const step = slot.kind === 'inductor' ? 0.2 : slot.kind === 'capacitor' ? 1 : isSemi ? 0.1 : 5;
+  const fmtVal = slot.kind === 'inductor' || isSemi ? slot.value.toFixed(1).replace('.', ',') : String(Math.round(slot.value));
 
   return `
     <div class="slot-editor-row">
@@ -175,7 +216,7 @@ function renderSlotRow(slot: BreadboardSlotSpec, title: string, key: string): st
         needsValue
           ? `<div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
               <input type="range" data-slot-val="${key}" min="${min}" max="${max}" step="${step}" value="${slot.value}" />
-              <span class="mono" style="font-size:11px;min-width:48px;text-align:right;" data-slot-disp="${key}">${slot.kind === 'inductor' ? slot.value.toFixed(1) : Math.round(slot.value)} ${unit}</span>
+              <span class="mono" style="font-size:11px;min-width:48px;text-align:right;" data-slot-disp="${key}">${fmtVal} ${unit}</span>
             </div>`
           : ''
       }
@@ -235,9 +276,16 @@ export function renderSandboxRightPanel(
           <div class="card-label">Messgeräte</div>
           <div class="meter-rack" id="sb-meter-rack">
             <div class="meter-unit">
-              <div class="meter-unit-head"><span>Voltmeter (parallel)</span><span style="color:var(--accent-electric);">V</span></div>
-              <div class="meter-unit-readout" data-meter="volt"><span>${(m.uCapNow ?? 0).toFixed(2).replace('.', ',')}</span><span class="telemetry-unit">V</span></div>
-              <div class="meter-unit-sub">${renderRichMath(sb.circuitTopology === 'seriesR' ? 'Spannung $U_2$ an $R_2$' : sb.circuitTopology === 'parallelR' ? 'Zweigspannung $U_1 = U_2$' : 'Lastspannung $U_{\\text{C}}$')}</div>
+              <div class="meter-unit-head"><span>Freies Voltmeter (2-Knoten)</span><span style="color:var(--accent-electric);">V</span></div>
+              <div class="meter-unit-readout" data-meter="volt"><span>${(m.uProbeNow ?? m.uCapNow ?? 0).toFixed(2).replace('.', ',')}</span><span class="telemetry-unit">V</span></div>
+              <div style="display:flex;gap:4px;margin-top:4px;">
+                <select class="lab-select" id="sb-vnode-a" aria-label="Messspitze Plus" style="padding:1px 4px;font-size:10px;flex:1;">
+                  ${NODE_OPTIONS.map((n) => `<option value="${n.val}" ${sb.voltNodeA === n.val ? 'selected' : ''}>+ ${n.label}</option>`).join('')}
+                </select>
+                <select class="lab-select" id="sb-vnode-b" aria-label="Messspitze Minus" style="padding:1px 4px;font-size:10px;flex:1;">
+                  ${NODE_OPTIONS.map((n) => `<option value="${n.val}" ${sb.voltNodeB === n.val ? 'selected' : ''}>− ${n.label}</option>`).join('')}
+                </select>
+              </div>
             </div>
             <div class="meter-unit">
               <div class="meter-unit-head"><span>Amperemeter (Reihe)</span><span style="color:var(--accent-motion);">A</span></div>
@@ -357,6 +405,17 @@ export function renderSandboxRightPanel(
     }
 
     <div class="card">
+      <div class="card-label">Schaltung speichern &amp; laden (JSON)</div>
+      <div class="measure-actions-row">
+        <button class="icon-btn" id="sb-json-export">JSON Export</button>
+        <label class="icon-btn measure-import-lbl">
+          JSON Import
+          <input type="file" id="sb-json-import" accept=".json" style="display:none;" />
+        </label>
+      </div>
+    </div>
+
+    <div class="card">
       <div class="card-label">Vorlagen</div>
       <div style="display:flex;flex-direction:column;gap:4px;">
         ${SANDBOX_PRESETS.map(
@@ -399,8 +458,9 @@ export function renderSandboxRightPanel(
       if (key === 'parallel') {
         const sl = { ...cur.parallelSlot, value: val };
         if (disp) {
-          const u = sl.kind === 'capacitor' ? 'mF' : sl.kind === 'inductor' ? 'H' : 'Ω';
-          disp.textContent = `${sl.kind === 'inductor' ? val.toFixed(1) : Math.round(val)} ${u}`;
+          const isSemi = sl.kind === 'diode' || sl.kind === 'led';
+          const u = sl.kind === 'capacitor' ? 'mF' : sl.kind === 'inductor' ? 'H' : isSemi ? 'V' : 'Ω';
+          disp.textContent = `${sl.kind === 'inductor' || isSemi ? val.toFixed(1).replace('.', ',') : Math.round(val)} ${u}`;
         }
         store.updateSandbox({ parallelSlot: sl });
       } else {
@@ -412,8 +472,9 @@ export function renderSandboxRightPanel(
         ];
         const target = nextSlots[idx];
         if (disp && target) {
-          const u = target.kind === 'capacitor' ? 'mF' : target.kind === 'inductor' ? 'H' : 'Ω';
-          disp.textContent = `${target.kind === 'inductor' ? val.toFixed(1) : Math.round(val)} ${u}`;
+          const isSemi = target.kind === 'diode' || target.kind === 'led';
+          const u = target.kind === 'capacitor' ? 'mF' : target.kind === 'inductor' ? 'H' : isSemi ? 'V' : 'Ω';
+          disp.textContent = `${target.kind === 'inductor' || isSemi ? val.toFixed(1).replace('.', ',') : Math.round(val)} ${u}`;
         }
         store.updateSandbox({ slots: nextSlots });
       }
@@ -458,6 +519,37 @@ export function renderSandboxRightPanel(
     store.update({ stageView: store.get().stageView === '2d' ? '3d' : '2d' });
   });
 
+  body.querySelector<HTMLSelectElement>('#sb-vnode-a')?.addEventListener('change', (e) => {
+    store.updateSandbox({ voltNodeA: Number((e.target as HTMLSelectElement).value) || 0 });
+  });
+  body.querySelector<HTMLSelectElement>('#sb-vnode-b')?.addEventListener('change', (e) => {
+    store.updateSandbox({ voltNodeB: Number((e.target as HTMLSelectElement).value) || 0 });
+  });
+
+  body.querySelector('#sb-json-export')?.addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(store.get().sandbox, null, 2)], { type: 'application/json;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `physik-lab-werkbank-${store.get().sandbox.circuitTopology}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+  });
+
+  body.querySelector<HTMLInputElement>('#sb-json-import')?.addEventListener('change', (ev) => {
+    const file = (ev.target as HTMLInputElement).files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseSandboxJson(String(reader.result ?? ''));
+      if (parsed) {
+        store.updateSandbox(parsed);
+        onReset();
+      }
+    };
+    reader.readAsText(file);
+  });
+
   body.querySelectorAll<HTMLInputElement>('[data-sb-chk]').forEach((chk) => {
     const key = chk.dataset.sbChk as keyof typeof sb;
     chk.addEventListener('change', () => {
@@ -476,7 +568,7 @@ export function updateLiveSandboxMeters(body: HTMLElement, snap: ExperimentSnaps
   const aux1El = rack.querySelector('[data-meter="aux1"] span:first-child');
   const hEl = rack.querySelector('[data-meter="hall"] span:first-child');
 
-  if (vEl) vEl.textContent = (m.uCapNow ?? 0).toFixed(2).replace('.', ',');
+  if (vEl) vEl.textContent = (m.uProbeNow ?? m.uCapNow ?? 0).toFixed(2).replace('.', ',');
   if (aEl) aEl.textContent = ((m.iLoopNow ?? 0) * 1000).toFixed(1).replace('.', ',');
   if (aux1El) {
     aux1El.textContent =

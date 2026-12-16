@@ -28,6 +28,8 @@ let dragStartY = 0;
 let dragOrigTx = 0;
 let dragOrigTy = 0;
 let mmSearch = '';
+let detachWindowDrag: (() => void) | null = null;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 
 const NODE_W = 192;
 const NODE_H = 48;
@@ -138,6 +140,28 @@ export function renderMindmapView(container: HTMLElement): void {
   const selectedLinks = getConnectorsForExperiment(selectedId);
   for (const l of selectedLinks) connectedToSelected.add(l.targetId);
 
+  const completedSet = new Set<string>([...s.completedTeachIds, ...s.completedAbiIds]);
+
+  // Transitive prerequisite trace (BFS backwards along incoming PHYSICS_CONNECTORS)
+  const prereqTrace = s.mindmapPrereqTrace;
+  const prereqNodes = new Set<string>([selectedId]);
+  const prereqEdgeKeys = new Set<string>();
+  if (prereqTrace) {
+    const queue: string[] = [selectedId];
+    while (queue.length > 0) {
+      const cur = queue.shift()!;
+      for (const c of PHYSICS_CONNECTORS) {
+        if (c.to === cur) {
+          prereqEdgeKeys.add(`${c.from}->${c.to}`);
+          if (!prereqNodes.has(c.from)) {
+            prereqNodes.add(c.from);
+            queue.push(c.from);
+          }
+        }
+      }
+    }
+  }
+
   const visibleConnectors =
     pathway === 'all'
       ? PHYSICS_CONNECTORS
@@ -163,6 +187,202 @@ export function renderMindmapView(container: HTMLElement): void {
     : null;
 
   const selExp = EXPERIMENT_BY_ID[selectedId];
+
+  const renderInspectorContent = (inspectorEl: HTMLElement): void => {
+    setSafeHtml(
+      inspectorEl,
+      `
+      <div class="iso-plate mm-inspector-plate" id="mm-inspector-plate" tabindex="0" role="button" aria-label="${escapeAttr(selExp.shortTitle)} in Simulation öffnen">
+        <div class="iso-plate-corners" aria-hidden="true">
+          <span class="iso-plate-corner" data-corner="hint">${escapeAttr(DOMAINS.find((d) => d.id === selExp.domain)?.title ?? '')}</span>
+        </div>
+        ${renderDomainAnatomySvg(selExp.domain, 'mm-inspector-anatomy-svg')}
+      </div>
+
+      <div>
+        <div class="badge-row" style="margin-bottom:6px;">
+          <span class="badge">${DOMAINS.find((d) => d.id === selExp.domain)?.title ?? ''}</span>
+          <span class="badge">${cleanTopicGroupLabel(selExp.topicGroup)}</span>
+          ${
+            isCapstone(selExp)
+              ? '<span class="badge badge-capstone">Komplettsimulation</span>'
+              : isCareer(selExp)
+                ? '<span class="badge badge-career">Beruf / Praxis</span>'
+              : isFoundation(selExp)
+                ? '<span class="badge badge-found">Grundprinzip</span>'
+                : isApplication(selExp)
+                  ? '<span class="badge badge-app"><span class="app-dot"></span> Anwendungsbeispiel</span>'
+                  : isAbiturRelevant(selExp)
+                    ? '<span class="badge badge-abi"><span class="abi-dot"></span> Abiturrelevant</span>'
+                    : '<span class="badge badge-ext"><span class="ext-dot"></span> Vertiefung</span>'
+          }
+        </div>
+        <h2 style="font-size:15px;font-weight:600;line-height:1.3;">${renderRichMath(selExp.title)}</h2>
+        <p style="font-size:12px;color:var(--text-secondary);margin-top:6px;">
+          ${renderRichMath(selExp.understand.summary)}
+        </p>
+        <div style="margin-top:10px;display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="icon-btn primary" id="mm-open-exp">Simulation öffnen</button>
+          <button class="icon-btn" id="mm-open-formula">Formeln</button>
+          <button class="icon-btn ${prereqTrace ? 'active-subtle' : ''}" id="mm-prereq-btn" title="Alle transitiven Voraussetzungen bis zu diesem Knoten markieren">Voraussetzungspfad${prereqTrace ? ` (${Math.max(0, prereqNodes.size - 1)})` : ''}</button>
+        </div>
+        ${completedSet.has(selectedId) ? '<div style="margin-top:6px;font-size:11px;color:var(--accent-forceEl);">Bereits im Lehrmodus oder Klausur-Trainer abgeschlossen</div>' : ''}
+      </div>
+
+      <div class="card">
+        <div class="card-label">Formeln</div>
+        ${selExp.formulas
+          .slice(0, 3)
+          .map(
+            (f) => `<div class="formula-box">
+            <div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:3px;">${f.name}</div>
+            ${katexToHtml(f.latex, true)}
+          </div>`
+          )
+          .join('')}
+      </div>
+
+      <div class="card">
+        <div class="card-label">Verbindungen (${selectedLinks.length})</div>
+        ${
+          selectedLinks.length === 0
+            ? '<p style="font-size:12px;color:var(--text-muted);">Keine direkten Querverbindungen hinterlegt.</p>'
+            : `<div class="connector-list">
+                ${selectedLinks
+                  .map((lnk) => {
+                    const target = EXPERIMENT_BY_ID[lnk.targetId];
+                    return `<button class="connector-link" data-mm-jump="${lnk.targetId}">
+                      <div class="connector-link-top">
+                        <span>${lnk.direction === 'out' ? '→' : '←'} ${target?.shortTitle ?? lnk.targetId}</span>
+                      </div>
+                      <div style="font-size:11.5px;color:var(--text-primary);">${renderRichMath(lnk.connector.relation)}</div>
+                      <div class="connector-link-sub">${renderRichMath(lnk.connector.detail)}</div>
+                    </button>`;
+                  })
+                  .join('')}
+              </div>`
+        }
+      </div>
+      ${renderLegalFooterHtml(true)}
+    `
+    );
+
+    inspectorEl.querySelectorAll<HTMLButtonElement>('[data-mm-jump]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        store.update({ mindmapSelectedId: btn.dataset.mmJump! });
+      });
+    });
+
+    const openSelectedLab = () => {
+      store.selectExperiment(selectedId, undefined, 'lab');
+    };
+    inspectorEl.querySelector('#mm-open-exp')?.addEventListener('click', openSelectedLab);
+    const mmPlate = inspectorEl.querySelector('#mm-inspector-plate') as HTMLElement | null;
+    mmPlate?.addEventListener('click', openSelectedLab);
+    mmPlate?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openSelectedLab();
+      }
+    });
+
+    inspectorEl.querySelector('#mm-open-formula')?.addEventListener('click', () => {
+      const f = selExp.formulas[0];
+      if (f) {
+        store.update({
+          mode: 'formula',
+          selectedFormulaId: f.id,
+          selectedSolveVar: f.variables[1]?.symbol ?? f.variables[0]?.symbol ?? '',
+        });
+      }
+    });
+
+    inspectorEl.querySelector('#mm-prereq-btn')?.addEventListener('click', () => {
+      store.update({ mindmapPrereqTrace: !store.get().mindmapPrereqTrace });
+    });
+  };
+
+  const patchExistingGraph = (): boolean => {
+    const graphSig = `${s.theme}|${pathway}|${completedSet.size}`;
+    const existingSvg = container.querySelector('#mm-svg');
+    const existingInspector = container.querySelector<HTMLElement>('#mm-inspector-aside');
+    const fgGroup = container.querySelector<SVGGElement>('#mm-fg-edges');
+    if (!existingSvg || !existingInspector || !fgGroup || container.dataset.mmGraphSig !== graphSig) {
+      return false;
+    }
+
+    const prereqToolbarBtn = container.querySelector<HTMLButtonElement>('#mm-prereq-toolbar');
+    if (prereqToolbarBtn) prereqToolbarBtn.classList.toggle('active', prereqTrace);
+
+    // In-place patch of node opacity & selection highlight (ZERO DOMParser rebuild of 133 SVG nodes!)
+    container.querySelectorAll<SVGGElement>('[data-mm-node]').forEach((g) => {
+      const id = g.dataset.mmNode!;
+      const exp = EXPERIMENT_BY_ID[id];
+      if (!exp) return;
+      const isSel = id === selectedId;
+      const isConn = prereqTrace ? prereqNodes.has(id) : connectedToSelected.has(id);
+      const inPathway = pathway === 'all' || activePathwayNodes.has(id);
+      const matchesSearch = !searchMatches || searchMatches.has(id);
+      const acc = ACCENTS[DOMAIN_ACCENTS[exp.domain]].hex;
+
+      let opacity = 1;
+      if (!matchesSearch) opacity = 0.2;
+      else if (prereqTrace && !prereqNodes.has(id)) opacity = 0.18;
+      else if (!inPathway) opacity = 0.22;
+      else if (!isSel && !isConn && pathway === 'all') opacity = 0.72;
+      g.style.opacity = String(opacity);
+
+      const box = g.querySelector('.mm-node-box');
+      if (box) {
+        box.setAttribute('fill', isSel ? theme.bgElevated : theme.bgSurface);
+        box.setAttribute('stroke', isSel ? acc : prereqTrace && isConn ? ACCENTS.electric.hex : isConn ? theme.borderStrong : theme.borderHairline);
+        box.setAttribute('stroke-width', isSel ? '1.8' : prereqTrace && isConn ? '1.4' : '1');
+      }
+      const topLine = g.querySelector('.mm-node-top');
+      if (topLine) {
+        topLine.setAttribute('stroke', isSel ? acc : theme.borderStrong);
+        topLine.setAttribute('stroke-opacity', isSel ? '0.55' : '0.25');
+      }
+      const titleEl = g.querySelector('.mm-node-title');
+      if (titleEl) {
+        titleEl.setAttribute('font-weight', isSel ? '600' : '500');
+      }
+    });
+
+    // Replace only highlighted foreground edges via native SVG DOM
+    fgGroup.replaceChildren();
+    const edgePool = prereqTrace ? PHYSICS_CONNECTORS : visibleConnectors;
+    for (const c of edgePool) {
+      const active = prereqTrace ? prereqEdgeKeys.has(`${c.from}->${c.to}`) : c.from === selectedId || c.to === selectedId;
+      if (!active) continue;
+      const p1 = MINDMAP_LAYOUT[c.from];
+      const p2 = MINDMAP_LAYOUT[c.to];
+      if (!p1 || !p2) continue;
+      const pMeta = MINDMAP_PATHWAYS.find((p) => p.id === c.pathway);
+      const accentKey = prereqTrace ? 'electric' : pMeta?.accent ?? 'electric';
+      const { d } = routeConnectorEdge(p1, p2);
+      const pathEl = document.createElementNS(SVG_NS, 'path');
+      pathEl.setAttribute('d', d);
+      pathEl.setAttribute('fill', 'none');
+      pathEl.setAttribute('stroke', ACCENTS[accentKey].hex);
+      pathEl.setAttribute('stroke-opacity', '0.92');
+      pathEl.setAttribute('stroke-width', '2.1');
+      pathEl.setAttribute('marker-end', `url(#mm-arr-${accentKey})`);
+      const titleNode = document.createElementNS(SVG_NS, 'title');
+      titleNode.textContent = relationToPlainSvg(c.relation);
+      pathEl.appendChild(titleNode);
+      fgGroup.appendChild(pathEl);
+    }
+
+    renderInspectorContent(existingInspector);
+    return true;
+  };
+
+  if (patchExistingGraph()) {
+    return;
+  }
+
+  container.dataset.mmGraphSig = `${s.theme}|${pathway}|${completedSet.size}`;
 
   // Continuous architectural progression rail & subtle column rails connecting all 9 disciplines
   const clusterHeadersSvg = `
@@ -246,16 +466,18 @@ export function renderMindmapView(container: HTMLElement): void {
     const pos = MINDMAP_LAYOUT[exp.id];
     if (!pos) return '';
     const isSel = exp.id === selectedId;
-    const isConn = connectedToSelected.has(exp.id);
+    const isConn = prereqTrace ? prereqNodes.has(exp.id) : connectedToSelected.has(exp.id);
     const inPathway = pathway === 'all' || activePathwayNodes.has(exp.id);
     const matchesSearch = !searchMatches || searchMatches.has(exp.id);
     const acc = ACCENTS[DOMAIN_ACCENTS[exp.domain]].hex;
     const app = isApplication(exp);
     const capstone = isCapstone(exp);
     const abi = isAbiturRelevant(exp);
+    const done = completedSet.has(exp.id);
 
     let opacity = 1;
     if (!matchesSearch) opacity = 0.2;
+    else if (prereqTrace && !prereqNodes.has(exp.id)) opacity = 0.18;
     else if (!inPathway) opacity = 0.22;
     else if (!isSel && !isConn && pathway === 'all') opacity = 0.72;
 
@@ -266,15 +488,20 @@ export function renderMindmapView(container: HTMLElement): void {
 
     return `
       <g class="mm-node" data-mm-node="${exp.id}" transform="translate(${pos.x - NODE_W / 2}, ${pos.y - NODE_H / 2})" style="cursor:pointer;opacity:${opacity};">
-        <rect width="${NODE_W}" height="${NODE_H}" rx="4"
+        <rect class="mm-node-box" width="${NODE_W}" height="${NODE_H}" rx="4"
           fill="${isSel ? theme.bgElevated : theme.bgSurface}"
           stroke="${isSel ? acc : isConn ? theme.borderStrong : theme.borderHairline}"
           stroke-width="${isSel ? 1.8 : 1}" />
-        <line x1="4" y1="0.8" x2="${NODE_W - 4}" y2="0.8" stroke="${isSel ? acc : theme.borderStrong}" stroke-opacity="${isSel ? 0.55 : 0.25}" stroke-width="0.9" />
+        <line class="mm-node-top" x1="4" y1="0.8" x2="${NODE_W - 4}" y2="0.8" stroke="${isSel ? acc : theme.borderStrong}" stroke-opacity="${isSel ? 0.55 : 0.25}" stroke-width="0.9" />
         <rect x="0" y="0" width="3.5" height="${NODE_H}" rx="1.5" fill="${acc}" />
-        <text x="13" y="20" fill="${theme.textPrimary}" font-family="'IBM Plex Sans', sans-serif" font-size="12" font-weight="${isSel ? 600 : 500}">
+        <text class="mm-node-title" x="13" y="20" fill="${theme.textPrimary}" font-family="'IBM Plex Sans', sans-serif" font-size="12" font-weight="${isSel ? 600 : 500}">
           ${escapeAttr(titleText)}
         </text>
+        ${
+          done
+            ? `<g transform="translate(${NODE_W - 18}, 9)" aria-label="Abgeschlossen"><circle cx="5" cy="5" r="5" fill="${ACCENTS.forceEl.hex}" fill-opacity="0.18" stroke="${ACCENTS.forceEl.hex}" stroke-width="1"/><path d="M2.6 5.2L4.3 6.8L7.4 3.4" fill="none" stroke="${ACCENTS.forceEl.hex}" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></g>`
+            : ''
+        }
         <text x="13" y="37" fill="${theme.textMuted}" font-family="'IBM Plex Sans', sans-serif" font-size="10">
           ${escapeAttr(subText)}
         </text>
@@ -306,6 +533,8 @@ export function renderMindmapView(container: HTMLElement): void {
             (p) =>
               `<button class="chip ${pathway === p.id ? 'active' : ''}" data-mm-pathway="${p.id}">${p.label}</button>`
           ).join('')}
+          <button class="chip ${prereqTrace ? 'active' : ''}" id="mm-prereq-toolbar" title="Voraussetzungspfad bis zum gewählten Thema hervorheben">Voraussetzungspfad</button>
+          ${completedSet.size > 0 ? `<span class="badge" title="Abgeschlossene Themen (Lehrmodus / Klausur)">${completedSet.size}/${EXPERIMENTS.length}</span>` : ''}
         </div>
         <div class="tool-segment" style="flex-shrink:0;">
           <button class="seg-btn" id="mm-zoom-out" aria-label="Rauszoomen">−</button>
@@ -321,89 +550,23 @@ export function renderMindmapView(container: HTMLElement): void {
           <rect x="0" y="0" width="3020" height="1260" fill="url(#mm-dotgrid)" />
           <g id="mm-viewport-g" transform="translate(${pz.tx}, ${pz.ty}) scale(${pz.scale})">
             ${clusterHeadersSvg}
-            ${bgEdges.join('')}
+            <g id="mm-bg-edges">${bgEdges.join('')}</g>
             ${nodesSvg}
-            ${fgEdges.join('')}
+            <g id="mm-fg-edges">${fgEdges.join('')}</g>
             ${fgEdgeLabels.join('')}
           </g>
         </svg>
       </div>
     </div>
 
-    <aside class="mindmap-inspector iso">
-      <div class="iso-plate mm-inspector-plate" id="mm-inspector-plate" tabindex="0" role="button" aria-label="${escapeAttr(selExp.shortTitle)} in Simulation öffnen">
-        <div class="iso-plate-corners" aria-hidden="true">
-          <span class="iso-plate-corner" data-corner="hint">${escapeAttr(DOMAINS.find((d) => d.id === selExp.domain)?.title ?? '')}</span>
-        </div>
-        ${renderDomainAnatomySvg(selExp.domain, 'mm-inspector-anatomy-svg')}
-      </div>
-
-      <div>
-        <div class="badge-row" style="margin-bottom:6px;">
-          <span class="badge">${DOMAINS.find((d) => d.id === selExp.domain)?.title ?? ''}</span>
-          <span class="badge">${cleanTopicGroupLabel(selExp.topicGroup)}</span>
-          ${
-            isCapstone(selExp)
-              ? '<span class="badge badge-capstone">Komplettsimulation</span>'
-              : isCareer(selExp)
-                ? '<span class="badge badge-career">Beruf / Praxis</span>'
-              : isFoundation(selExp)
-                ? '<span class="badge badge-found">Grundprinzip</span>'
-                : isApplication(selExp)
-                  ? '<span class="badge badge-app"><span class="app-dot"></span> Anwendungsbeispiel</span>'
-                  : isAbiturRelevant(selExp)
-                    ? '<span class="badge badge-abi"><span class="abi-dot"></span> Abiturrelevant</span>'
-                    : '<span class="badge badge-ext"><span class="ext-dot"></span> Vertiefung</span>'
-          }
-        </div>
-        <h2 style="font-size:15px;font-weight:600;line-height:1.3;">${renderRichMath(selExp.title)}</h2>
-        <p style="font-size:12px;color:var(--text-secondary);margin-top:6px;">
-          ${renderRichMath(selExp.understand.summary)}
-        </p>
-        <div style="margin-top:10px;display:flex;gap:6px;">
-          <button class="icon-btn primary" id="mm-open-exp">Simulation öffnen</button>
-          <button class="icon-btn" id="mm-open-formula">Formeln</button>
-        </div>
-      </div>
-
-      <div class="card">
-        <div class="card-label">Formeln</div>
-        ${selExp.formulas
-          .slice(0, 3)
-          .map(
-            (f) => `<div class="formula-box">
-            <div style="font-size:10.5px;color:var(--text-secondary);margin-bottom:3px;">${f.name}</div>
-            ${katexToHtml(f.latex, true)}
-          </div>`
-          )
-          .join('')}
-      </div>
-
-      <div class="card">
-        <div class="card-label">Verbindungen (${selectedLinks.length})</div>
-        ${
-          selectedLinks.length === 0
-            ? '<p style="font-size:12px;color:var(--text-muted);">Keine direkten Querverbindungen hinterlegt.</p>'
-            : `<div class="connector-list">
-                ${selectedLinks
-                  .map((lnk) => {
-                    const target = EXPERIMENT_BY_ID[lnk.targetId];
-                    return `<button class="connector-link" data-mm-jump="${lnk.targetId}">
-                      <div class="connector-link-top">
-                        <span>${lnk.direction === 'out' ? '→' : '←'} ${target?.shortTitle ?? lnk.targetId}</span>
-                      </div>
-                      <div style="font-size:11.5px;color:var(--text-primary);">${renderRichMath(lnk.connector.relation)}</div>
-                      <div class="connector-link-sub">${renderRichMath(lnk.connector.detail)}</div>
-                    </button>`;
-                  })
-                  .join('')}
-              </div>`
-        }
-      </div>
-      ${renderLegalFooterHtml(true)}
-    </aside>
+    <aside class="mindmap-inspector iso" id="mm-inspector-aside"></aside>
   `
   );
+
+  const inspectorAside = container.querySelector<HTMLElement>('#mm-inspector-aside');
+  if (inspectorAside) {
+    renderInspectorContent(inspectorAside);
+  }
 
   const searchInp = container.querySelector('#mm-search-input') as HTMLInputElement | null;
   searchInp?.addEventListener('input', () => {
@@ -445,6 +608,10 @@ export function renderMindmapView(container: HTMLElement): void {
     btn.addEventListener('click', () => {
       store.update({ mindmapPathway: btn.dataset.mmPathway as PathwayId });
     });
+  });
+
+  container.querySelector('#mm-prereq-toolbar')?.addEventListener('click', () => {
+    store.update({ mindmapPrereqTrace: !store.get().mindmapPrereqTrace });
   });
 
   container.querySelector('#mm-zoom-in')?.addEventListener('click', () => {
@@ -491,9 +658,15 @@ export function renderMindmapView(container: HTMLElement): void {
     const onUp = () => {
       isDragging = false;
     };
-    wrap.addEventListener('mousemove', onMove);
-    wrap.addEventListener('mouseup', onUp);
-    wrap.addEventListener('mouseleave', onUp);
+    detachWindowDrag?.();
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    window.addEventListener('blur', onUp);
+    detachWindowDrag = () => {
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('blur', onUp);
+    };
 
     // iPad / Touch: 1-finger pan + 2-finger pinch-to-zoom (preserving node tap)
     let touchPanning = false;
@@ -552,35 +725,5 @@ export function renderMindmapView(container: HTMLElement): void {
       const id = g.dataset.mmNode!;
       store.selectExperiment(id, undefined, 'lab');
     });
-  });
-
-  container.querySelectorAll<HTMLButtonElement>('[data-mm-jump]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      store.update({ mindmapSelectedId: btn.dataset.mmJump! });
-    });
-  });
-
-  const openSelectedLab = () => {
-    store.selectExperiment(selectedId, undefined, 'lab');
-  };
-  container.querySelector('#mm-open-exp')?.addEventListener('click', openSelectedLab);
-  const mmPlate = container.querySelector('#mm-inspector-plate') as HTMLElement | null;
-  mmPlate?.addEventListener('click', openSelectedLab);
-  mmPlate?.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      openSelectedLab();
-    }
-  });
-
-  container.querySelector('#mm-open-formula')?.addEventListener('click', () => {
-    const f = selExp.formulas[0];
-    if (f) {
-      store.update({
-        mode: 'formula',
-        selectedFormulaId: f.id,
-        selectedSolveVar: f.variables[1]?.symbol ?? f.variables[0]?.symbol ?? '',
-      });
-    }
   });
 }

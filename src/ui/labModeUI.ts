@@ -1,13 +1,16 @@
-import { ACCENTS } from '../design/tokens';
+import { ACCENTS, getAccentHex } from '../design/tokens';
 import { NATURAL_CONSTANTS } from '../physics/constants';
 import { DOMAINS, EXPERIMENT_BY_ID, EXPERIMENTS } from '../physics/curriculum/catalog';
 import { cleanTopicGroupLabel, isAbiturRelevant, isApplication, isCapstone, type DomainId } from '../physics/curriculum/catalogTypes';
 import { getConnectorsForExperiment } from '../physics/curriculum/connectors';
 import { getDidacticJourney } from '../physics/curriculum/teachCurriculum';
+import { hasMysteryChallenge, MYSTERY_CHALLENGES } from '../physics/mysteryChallenges';
 import {
   collectDerivedUnitsForExperiment,
+  convertReadoutUnitSystem,
   formatUnitLatex,
   getDerivedUnitBreakdown,
+  parseSiNumberInput,
 } from '../physics/siUnits';
 import type { ExperimentSnapshot } from '../physics/simulations/types';
 import { store, type CutawayMode, type DetailLevel, type RightTab } from '../state/store';
@@ -603,14 +606,43 @@ export function renderVectorInspectorPopover(container: HTMLElement, snap: Exper
   });
 }
 
+function parseReadoutNum(raw?: string): number | null {
+  if (!raw) return null;
+  const cleaned = raw.replace(/\$/g, '').replace(/,/g, '.');
+  const m = cleaned.match(/[+-]?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/);
+  if (!m) return null;
+  const n = Number(m[0]);
+  return Number.isFinite(n) ? n : null;
+}
+
 export function renderLabControls(
   container: HTMLElement,
   onReset: () => void,
-  onExportCsv: () => void
+  onExportCsv: () => void,
+  onOpenExport?: () => void,
+  onCaptureGhost?: () => void,
+  liveSnap?: ExperimentSnapshot
 ): void {
   const s = store.get();
   const spec = EXPERIMENT_BY_ID[s.experimentId];
   const params = store.getCurrentParams();
+  const hasMystery = hasMysteryChallenge(spec.id);
+  const activeMystery = s.mystery && s.mystery.expId === spec.id ? s.mystery : null;
+  const mysteryDef = activeMystery ? MYSTERY_CHALLENGES[spec.id] : null;
+  const activeGhost = s.ghost && s.ghost.expId === spec.id ? s.ghost : null;
+
+  let ghostDeltaHtml = '';
+  if (activeGhost && liveSnap) {
+    const liveR = liveSnap.readouts[0];
+    const ghostR = activeGhost.readouts[0];
+    const liveN = parseReadoutNum(liveR?.value);
+    const ghostN = parseReadoutNum(ghostR?.value);
+    if (liveN !== null && ghostN !== null && liveR) {
+      const diff = liveN - ghostN;
+      const sign = diff >= 0 ? '+' : '';
+      ghostDeltaHtml = ` · Δ = ${sign}${diff.toFixed(2).replace('.', ',')} ${liveR.unit}`;
+    }
+  }
 
   const speeds = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0];
   const presets = spec.presets ?? [];
@@ -630,9 +662,44 @@ export function renderLabControls(
           .join('')}
       </div>
       <div class="transport-group">
-        <button class="icon-btn" id="btn-export-csv">Messdaten (CSV)</button>
+        ${onCaptureGhost ? `<button class="icon-btn ${activeGhost ? 'active-subtle' : ''}" id="btn-ghost-capture" title="Aktuellen Zustand als Referenzkurve (A vs. B) einfrieren">${activeGhost ? 'Referenz neu' : 'Referenz (A/B)'}</button>` : ''}
+        ${hasMystery ? `<button class="icon-btn ${activeMystery ? 'active-subtle' : ''}" id="btn-mystery-toggle" title="Unbekannten Parameter durch Messung bestimmen">${activeMystery ? 'Prüfung aktiv' : 'Laborprüfung'}</button>` : ''}
+        <button class="icon-btn" id="btn-export-csv">CSV</button>
+        ${onOpenExport ? '<button class="icon-btn" id="btn-open-protocol">Protokoll</button>' : ''}
       </div>
     </div>
+    ${
+      activeGhost
+        ? `<div class="ghost-banner">
+            <span><strong>Referenz (Ghost):</strong> ${escapeAttr(activeGhost.label)}${escapeAttr(ghostDeltaHtml)}</span>
+            <button class="icon-btn" id="btn-ghost-clear" style="padding:2px 7px;font-size:10.5px;">Löschen</button>
+          </div>`
+        : ''
+    }
+    ${
+      activeMystery && mysteryDef
+        ? `<div class="mystery-banner" style="flex-direction:column;align-items:stretch;">
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+              <strong>Laborprüfung: ${escapeAttr(mysteryDef.targetLabel)} (${katexToHtml(mysteryDef.targetSymbolLatex, false)})</strong>
+              <div style="display:flex;gap:4px;">
+                <button class="icon-btn" id="btn-mystery-reroll" style="padding:2px 6px;font-size:10.5px;">Neu</button>
+                <button class="icon-btn" id="btn-mystery-stop" style="padding:2px 6px;font-size:10.5px;">Beenden</button>
+              </div>
+            </div>
+            <div style="font-size:11px;color:var(--text-secondary);line-height:1.45;">${renderRichMath(mysteryDef.instruction)}</div>
+            <form class="mystery-check-row" id="mystery-check-form">
+              <input type="text" class="mystery-input" id="inp-mystery-est" placeholder="Messwert (${escapeAttr(mysteryDef.unit)})" autocomplete="off" />
+              <input type="text" class="mystery-input" id="inp-mystery-unc" placeholder="± Δ (opt.)" autocomplete="off" />
+              <button type="submit" class="icon-btn primary">Prüfen</button>
+            </form>
+            ${
+              activeMystery.lastFeedback
+                ? `<div style="font-size:11px;margin-top:4px;color:${activeMystery.lastOk ? 'var(--accent-forceEl)' : 'var(--accent-electric)'};">${renderRichMath(activeMystery.lastFeedback)}</div>`
+                : ''
+            }
+          </div>`
+        : ''
+    }
     ${
       presets.length > 0
         ? `<div class="preset-strip">
@@ -648,7 +715,7 @@ export function renderLabControls(
     }
     <div class="param-grid">
       ${spec.params
-        .filter((p) => isParamVisible(p, params))
+        .filter((p) => isParamVisible(p, params) && (!activeMystery || p.key !== activeMystery.hiddenParamKey))
         .map((p) => {
           const val = params[p.key] ?? p.defaultValue;
           if (p.kind === 'range') {
@@ -658,7 +725,7 @@ export function renderLabControls(
             return `<div class="param-control">
               <div class="param-head">
                 <span>${renderRichMath(p.label)}</span>
-                <span class="param-value" ${siTip ? `title="${escapeAttr(siTip)}"` : ''}><span data-val-for="${p.key}">${Number(val).toFixed(dec).replace('.', ',')}</span>${unitTex ? ` <span class="unit-katex">${katexToHtml(unitTex, false)}</span>` : ''}</span>
+                <span class="param-value" ${siTip ? `title="${escapeAttr(siTip)}"` : ''}><button type="button" class="param-val-btn" data-val-for="${p.key}" title="Klicken für direkte Zahleneingabe (z. B. 2,5k, 150m, 12u)">${Number(val).toFixed(dec).replace('.', ',')}</button>${unitTex ? ` <span class="unit-katex">${katexToHtml(unitTex, false)}</span>` : ''}</span>
               </div>
               <input type="range" data-param="${p.key}" min="${p.min}" max="${p.max}" step="${p.step}" value="${val}" />
             </div>`;
@@ -684,15 +751,53 @@ export function renderLabControls(
           </div>`;
         })
         .join('')}
+      ${
+        spec.id === 'nuc-decay'
+          ? '<div class="param-group"><button class="icon-btn" id="btn-decay-reroll" style="width:100%;">Neuer Zufallslauf (Monte-Carlo)</button></div>'
+          : ''
+      }
     </div>
   `
   );
+
+  container.querySelector('#btn-decay-reroll')?.addEventListener('click', () => {
+    const curSeed = Number(store.getCurrentParams().runSeed ?? 1);
+    const nextSeed = (curSeed % 30) + 1;
+    store.setParam('runSeed', nextSeed);
+    onReset();
+    renderLabControls(container, onReset, onExportCsv, onOpenExport, onCaptureGhost, liveSnap);
+  });
 
   container.querySelector('#btn-play-toggle')?.addEventListener('click', () => {
     store.update({ playing: !store.get().playing });
   });
   container.querySelector('#btn-reset-sim')?.addEventListener('click', onReset);
   container.querySelector('#btn-export-csv')?.addEventListener('click', onExportCsv);
+  container.querySelector('#btn-open-protocol')?.addEventListener('click', () => onOpenExport?.());
+  container.querySelector('#btn-ghost-capture')?.addEventListener('click', () => onCaptureGhost?.());
+  container.querySelector('#btn-ghost-clear')?.addEventListener('click', () => store.update({ ghost: null }));
+  container.querySelector('#btn-mystery-toggle')?.addEventListener('click', () => {
+    if (activeMystery) {
+      store.stopMystery();
+    } else {
+      store.startMystery(spec.id);
+    }
+    onReset();
+  });
+  container.querySelector('#btn-mystery-reroll')?.addEventListener('click', () => {
+    store.startMystery(spec.id, Date.now() + 31);
+    onReset();
+  });
+  container.querySelector('#btn-mystery-stop')?.addEventListener('click', () => {
+    store.stopMystery();
+    onReset();
+  });
+  container.querySelector('#mystery-check-form')?.addEventListener('submit', (ev) => {
+    ev.preventDefault();
+    const estEl = container.querySelector<HTMLInputElement>('#inp-mystery-est');
+    const uncEl = container.querySelector<HTMLInputElement>('#inp-mystery-unc');
+    store.submitMysteryEstimate(estEl?.value ?? '', uncEl?.value ?? '');
+  });
 
   container.querySelectorAll<HTMLButtonElement>('[data-speed]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -706,7 +811,7 @@ export function renderLabControls(
       if (pr) {
         store.applyParams(pr.params);
         onReset();
-        renderLabControls(container, onReset, onExportCsv);
+        renderLabControls(container, onReset, onExportCsv, onOpenExport, onCaptureGhost, liveSnap);
       }
     });
   });
@@ -725,11 +830,63 @@ export function renderLabControls(
     });
   });
 
+  // Inline numeric entry on EVERY parameter slider (German commas & SI prefixes like 2,5k, 150m, 12u)
+  container.querySelectorAll<HTMLButtonElement>('[data-val-for]').forEach((valBtn) => {
+    const key = valBtn.dataset.valFor!;
+    const pDef = spec.params.find((x) => x.key === key);
+    if (!pDef || pDef.kind !== 'range') return;
+    valBtn.addEventListener('click', () => {
+      const parent = valBtn.parentElement;
+      if (!parent || parent.querySelector('.param-inline-input')) return;
+      const curVal = Number(store.getCurrentParams()[key] ?? pDef.defaultValue);
+      const dec = pDef.step && pDef.step < 1 ? (pDef.step < 0.1 ? 2 : 1) : 0;
+      const edit = document.createElement('input');
+      edit.type = 'text';
+      edit.className = 'param-inline-input';
+      edit.value = curVal.toFixed(dec).replace('.', ',');
+      edit.setAttribute('aria-label', `${pDef.label} direkt eingeben`);
+      valBtn.replaceWith(edit);
+      edit.focus();
+      edit.select();
+
+      let closed = false;
+      const finish = (commit: boolean) => {
+        if (closed) return;
+        closed = true;
+        let finalVal = curVal;
+        if (commit) {
+          const parsed = parseSiNumberInput(edit.value);
+          if (parsed !== null) {
+            const lo = typeof pDef.min === 'number' ? pDef.min : -Infinity;
+            const hi = typeof pDef.max === 'number' ? pDef.max : Infinity;
+            finalVal = Math.max(lo, Math.min(hi, parsed));
+            store.setParam(key, finalVal);
+            const slider = container.querySelector<HTMLInputElement>(`[data-param="${key}"]`);
+            if (slider) slider.value = String(finalVal);
+          }
+        }
+        valBtn.textContent = finalVal.toFixed(dec).replace('.', ',');
+        edit.replaceWith(valBtn);
+      };
+
+      edit.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter') {
+          ev.preventDefault();
+          finish(true);
+        } else if (ev.key === 'Escape') {
+          ev.preventDefault();
+          finish(false);
+        }
+      });
+      edit.addEventListener('blur', () => finish(true));
+    });
+  });
+
   container.querySelectorAll<HTMLSelectElement>('[data-param-select]').forEach((sel) => {
     const key = sel.dataset.paramSelect!;
     sel.addEventListener('change', () => {
       store.setParam(key, sel.value);
-      renderLabControls(container, onReset, onExportCsv);
+      renderLabControls(container, onReset, onExportCsv, onOpenExport, onCaptureGhost, liveSnap);
     });
   });
 
@@ -737,7 +894,7 @@ export function renderLabControls(
     const key = chk.dataset.paramToggle!;
     chk.addEventListener('change', () => {
       store.setParam(key, chk.checked);
-      renderLabControls(container, onReset, onExportCsv);
+      renderLabControls(container, onReset, onExportCsv, onOpenExport, onCaptureGhost, liveSnap);
     });
   });
 }
@@ -1050,30 +1207,53 @@ export function renderFocusEvaluationStrip(container: HTMLElement, snap: Experim
   );
 }
 
+/**
+ * Zero-GC in-place telemetry strip updater.
+ * Rebuilds DOM structure only when the readout schema (experiment/labels/units) changes;
+ * during simulation playback updates strictly the 4 value nodes in-place without DOMParser churn.
+ */
 export function renderTelemetryStrip(container: HTMLElement, snap: ExperimentSnapshot): void {
-  setSafeHtml(
-    container,
-    snap.readouts
-      .slice(0, 4)
-      .map((r) => {
-        const dotColor = r.accent ? ACCENTS[r.accent].hex : 'var(--text-muted)';
-        const unitTex = formatUnitLatex(r.unit);
-        const derived = getDerivedUnitBreakdown(r.unit);
-        return `<div class="telemetry-cell">
-        <div class="telemetry-label">${renderRichMath(r.label)}</div>
-        <div class="telemetry-val">
-          <span class="telemetry-dot" style="background:${dotColor}"></span>
-          <span>${r.value.includes('$') ? renderRichMath(r.value) : formatBadgeHtml(r.value)}</span>
-          ${
-            unitTex
-              ? `<span class="telemetry-unit ${derived ? 'has-si-tip' : ''}" ${derived ? `title="${escapeAttr(derived.plainTooltip)}"` : ''}>${katexToHtml(unitTex, false)}</span>`
-              : ''
-          }
-        </div>
-      </div>`;
-      })
-      .join('')
-  );
+  const st = store.get();
+  const items = snap.readouts.slice(0, 4).map((r) => convertReadoutUnitSystem(r, st.unitSystem));
+  const sig = `${snap.experimentId}|${st.theme}|${st.unitSystem}|${items.map((r) => `${r.label}:${r.unit}:${r.accent ?? ''}`).join('|')}`;
+  if (container.dataset.telemSig !== sig) {
+    container.dataset.telemSig = sig;
+    setSafeHtml(
+      container,
+      items
+        .map((r, idx) => {
+          const dotColor = r.accent ? getAccentHex(r.accent, st.theme) : 'var(--text-muted)';
+          const unitTex = formatUnitLatex(r.unit);
+          const derived = getDerivedUnitBreakdown(r.unit);
+          return `<div class="telemetry-cell">
+          <div class="telemetry-label">${renderRichMath(r.label)}</div>
+          <div class="telemetry-val">
+            <span class="telemetry-dot" style="background:${dotColor}"></span>
+            <span class="telemetry-val-text" data-telem-idx="${idx}"></span>
+            ${
+              unitTex
+                ? `<span class="telemetry-unit ${derived ? 'has-si-tip' : ''}" ${derived ? `title="${escapeAttr(derived.plainTooltip)}"` : ''}>${katexToHtml(unitTex, false)}</span>`
+                : ''
+            }
+          </div>
+        </div>`;
+        })
+        .join('')
+    );
+  }
+
+  for (let i = 0; i < items.length; i++) {
+    const valEl = container.querySelector<HTMLElement>(`[data-telem-idx="${i}"]`);
+    if (!valEl) continue;
+    const raw = items[i].value;
+    if (valEl.dataset.lastVal === raw) continue;
+    valEl.dataset.lastVal = raw;
+    if (raw.includes('$') || raw.includes('^') || raw.includes('_') || raw.includes('·10')) {
+      setSafeHtml(valEl, raw.includes('$') ? renderRichMath(raw) : formatBadgeHtml(raw));
+    } else {
+      valEl.textContent = raw;
+    }
+  }
 }
 
 /** Compact live summary of all currently active parameters directly under the experiment stage. */
@@ -1129,7 +1309,10 @@ export function renderActiveConfigStrip(container: HTMLElement): void {
 
   const spec = EXPERIMENT_BY_ID[s.experimentId];
   const params = store.getCurrentParams();
-  const items = spec.params.map((p) => {
+  const activeMystery = s.mystery && s.mystery.expId === s.experimentId ? s.mystery : null;
+  const items = spec.params
+    .filter((p) => !activeMystery || p.key !== activeMystery.hiddenParamKey)
+    .map((p) => {
     const raw = params[p.key] ?? p.defaultValue;
     let formatted = '';
     if (p.kind === 'range') {
@@ -1167,7 +1350,8 @@ export function renderActiveConfigStrip(container: HTMLElement): void {
 export function renderLabRightPanel(
   tabBar: HTMLElement,
   body: HTMLElement,
-  snap: ExperimentSnapshot
+  snap: ExperimentSnapshot,
+  onOpenExport?: () => void
 ): void {
   const s = store.get();
   const spec = EXPERIMENT_BY_ID[s.experimentId];
@@ -1202,7 +1386,7 @@ export function renderLabRightPanel(
   }
 
   if (s.rightTab === 'measure') {
-    renderMeasurementLabPanel(body, snap, () => renderLabRightPanel(tabBar, body, snap));
+    renderMeasurementLabPanel(body, snap, () => renderLabRightPanel(tabBar, body, snap, onOpenExport), onOpenExport);
     return;
   }
 

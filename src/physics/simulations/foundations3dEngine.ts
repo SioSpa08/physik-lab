@@ -1,5 +1,6 @@
 import { CONST } from '../constants';
 import { rk4Step } from '../integrators/rk4';
+import { yoshidaStep } from '../integrators/symplectic';
 import type {
   ExperimentRuntime,
   ExperimentSnapshot,
@@ -368,32 +369,68 @@ export function createFoundEnergySkateRuntime(): ExperimentRuntime {
       }
       const sub = 6;
       const h = Math.min(0.05, dt) / sub;
-      const deriv = (_t: number, st: readonly number[]): number[] => {
-        const x = st[0];
-        const v = st[1];
-        const slope = 2 * A_CURVE * x;
-        const invDen = 1 / (1 + slope * slope);
-        const speed = Math.abs(v) * Math.sqrt(1 + slope * slope);
-        const fDir = v >= 0 ? 1 : -1;
-        // Full normal acceleration includes g*cos(theta) + centripetal 2*A*v^2/(1+slope^2)!
-        const nAcc = (cfg.gravity + 2 * A_CURVE * v * v) * invDen;
-        const ax =
-          (-cfg.gravity * slope - 2 * A_CURVE * slope * v * v) * invDen -
-          (speed > 0.01 ? cfg.friction * nAcc * fDir * Math.sqrt(invDen) : 0);
-        return [v, ax];
-      };
-      for (let i = 0; i < sub; i++) {
-        const next = rk4Step(deriv, t, [xPos, vx], h);
-        xPos = Math.max(-2.5, Math.min(2.5, next[0]));
-        vx = next[1];
-        if (Math.abs(xPos) < 0.02 && Math.abs(vx) < 0.02 && cfg.friction > 0) {
-          vx = 0;
+
+      if (cfg.friction <= 1e-9) {
+        // Frictionless branch: exact separable Hamiltonian in arc-length coordinate s(x)
+        // H(s, v_s) = 0.5 * v_s^2 + g * A * x(s)^2 -> 4th-order symplectic Yoshida step!
+        const arcFromX = (x: number) => {
+          const u = 2 * A_CURVE * x;
+          return 0.5 * x * Math.sqrt(1 + u * u) + Math.asinh(u) / (4 * A_CURVE);
+        };
+        const xFromArc = (sTarget: number, xGuess: number) => {
+          let xg = xGuess;
+          for (let it = 0; it < 5; it++) {
+            const u = 2 * A_CURVE * xg;
+            const f = arcFromX(xg) - sTarget;
+            const df = Math.sqrt(1 + u * u);
+            xg -= f / df;
+          }
+          return xg;
+        };
+        let sCur = arcFromX(xPos);
+        let vsCur = vx * Math.sqrt(1 + Math.pow(2 * A_CURVE * xPos, 2));
+        let lastX = xPos;
+        const accelS = (q: number[]): number[] => {
+          const xk = xFromArc(q[0], lastX);
+          lastX = xk;
+          const slope = 2 * A_CURVE * xk;
+          return [(-cfg.gravity * slope) / Math.sqrt(1 + slope * slope)];
+        };
+        const res = yoshidaStep([sCur], [vsCur], accelS, h * sub, sub);
+        sCur = res.q[0];
+        vsCur = res.v[0];
+        xPos = Math.max(-2.5, Math.min(2.5, xFromArc(sCur, xPos)));
+        const slopeEnd = 2 * A_CURVE * xPos;
+        vx = vsCur / Math.sqrt(1 + slopeEnd * slopeEnd);
+        eThermJ = 0;
+        t += h * sub;
+      } else {
+        const deriv = (_t: number, st: readonly number[]): number[] => {
+          const x = st[0];
+          const v = st[1];
+          const slope = 2 * A_CURVE * x;
+          const invDen = 1 / (1 + slope * slope);
+          const speed = Math.abs(v) * Math.sqrt(1 + slope * slope);
+          const fDir = v >= 0 ? 1 : -1;
+          const nAcc = (cfg.gravity + 2 * A_CURVE * v * v) * invDen;
+          const ax =
+            (-cfg.gravity * slope - 2 * A_CURVE * slope * v * v) * invDen -
+            (speed > 0.01 ? cfg.friction * nAcc * fDir * Math.sqrt(invDen) : 0);
+          return [v, ax];
+        };
+        for (let i = 0; i < sub; i++) {
+          const next = rk4Step(deriv, t, [xPos, vx], h);
+          xPos = Math.max(-2.5, Math.min(2.5, next[0]));
+          vx = next[1];
+          if (Math.abs(xPos) < 0.02 && Math.abs(vx) < 0.02) {
+            vx = 0;
+          }
+          const yNow = A_CURVE * xPos * xPos;
+          const vNow = Math.abs(vx) * Math.sqrt(1 + Math.pow(2 * A_CURVE * xPos, 2));
+          const eMech = cfg.massKg * cfg.gravity * yNow + 0.5 * cfg.massKg * vNow * vNow;
+          eThermJ = Math.max(0, cfg.eTotJ - eMech);
+          t += h;
         }
-        const yNow = A_CURVE * xPos * xPos;
-        const vNow = Math.abs(vx) * Math.sqrt(1 + Math.pow(2 * A_CURVE * xPos, 2));
-        const eMech = cfg.massKg * cfg.gravity * yNow + 0.5 * cfg.massKg * vNow * vNow;
-        eThermJ = cfg.friction > 0 ? Math.max(0, cfg.eTotJ - eMech) : 0;
-        t += h;
       }
       const yNow = A_CURVE * xPos * xPos;
       const vNow = Math.abs(vx) * Math.sqrt(1 + Math.pow(2 * A_CURVE * xPos, 2));

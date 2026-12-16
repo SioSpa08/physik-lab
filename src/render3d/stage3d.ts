@@ -4,7 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { THEMES, type ThemeId } from '../design/tokens';
+import { isLightTheme, THEMES, type ThemeId } from '../design/tokens';
 import type { Vec3 } from '../physics/simulations/types';
 import { MaterialRegistry } from './materials';
 
@@ -39,10 +39,31 @@ export class Stage3D {
   private theme: ThemeId;
   private dirty = true;
   private slowFrameStreak = 0;
+  private contextLost = false;
+  private onContextStatus?: (status: 'lost' | 'restored') => void;
+  private readonly onWebglLost = (e: Event) => {
+    e.preventDefault();
+    this.contextLost = true;
+    this.onContextStatus?.('lost');
+  };
+  private readonly onWebglRestored = () => {
+    this.contextLost = false;
+    this.envRT.dispose();
+    this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    this.scene.environment = this.envRT.texture;
+    this.dirty = true;
+    this.resize();
+    this.onContextStatus?.('restored');
+  };
 
-  constructor(container: HTMLElement, initialTheme: ThemeId = 'obsidian') {
+  constructor(
+    container: HTMLElement,
+    initialTheme: ThemeId = 'obsidian',
+    onContextStatus?: (status: 'lost' | 'restored') => void
+  ) {
     this.container = container;
     this.theme = initialTheme;
+    this.onContextStatus = onContextStatus;
     this.isLiteGpu =
       (typeof window !== 'undefined' &&
         ((window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
@@ -72,6 +93,8 @@ export class Stage3D {
     this.renderer.shadowMap.type = this.isLiteGpu ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglRestored, false);
     container.appendChild(this.renderer.domElement);
 
     // Studio PMREM lighting for authentic brushed aluminum, copper, brass & glass
@@ -159,7 +182,7 @@ export class Stage3D {
     const t = THEMES[theme];
     this.scene.background = new THREE.Color(t.bgCanvas);
     this.scene.fog = new THREE.Fog(t.bgCanvas, 15, 36);
-    this.scene.environmentIntensity = theme === 'obsidian' ? 0.88 : 0.78;
+    this.scene.environmentIntensity = isLightTheme(theme) ? 0.78 : 0.88;
     this.materials.setTheme(theme);
 
     this.scene.remove(this.gridHelper);
@@ -169,7 +192,7 @@ export class Stage3D {
     this.scene.add(this.gridHelper);
 
     if (this.bloomPass) {
-      this.bloomPass.strength = theme === 'obsidian' ? 0.18 : 0.08;
+      this.bloomPass.strength = isLightTheme(theme) ? 0.06 : 0.18;
     }
     this.dirty = true;
   }
@@ -252,6 +275,7 @@ export class Stage3D {
   }
 
   private drawFrame(): void {
+    if (this.contextLost) return;
     if (this.useBloom && this.composer) {
       this.composer.render();
     } else {
@@ -297,11 +321,26 @@ export class Stage3D {
     return this.theme;
   }
 
+  /** Renders a fresh WebGL frame synchronously and captures a lossless PNG DataURL. */
+  public capturePng(): string | null {
+    if (this.contextLost) return null;
+    this.drawFrame();
+    try {
+      return this.renderer.domElement.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }
+
   public dispose(): void {
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onWebglLost, false);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onWebglRestored, false);
     this.controls.dispose();
     this.materials.dispose();
     this.envRT.dispose();
     this.pmremGenerator.dispose();
+    this.bloomPass?.dispose();
+    this.composer?.dispose();
     this.floorMesh.geometry.dispose();
     this.gridHelper.geometry.dispose();
     this.renderer.dispose();

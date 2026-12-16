@@ -24,10 +24,23 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
           { value: 'string', label: 'Fadenpendel (l, g)' },
         ],
       },
+      {
+        key: 'pendulumModel',
+        label: 'DGL-Modell (Faden)',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'exact',
+        visibleWhen: { pendulumKind: 'string' },
+        options: [
+          { value: 'exact', label: 'Exakt (φ̈ = −(g/l)·sin φ)' },
+          { value: 'smallAngle', label: 'Kleinwinkel (sin φ ≈ φ)' },
+        ],
+      },
       { key: 'mass', label: 'Masse m', unit: 'kg', kind: 'range', min: 0.2, max: 3.0, step: 0.1, defaultValue: 0.8 },
       { key: 'springD', label: 'Federkonstante D', unit: 'N/m', kind: 'range', min: 2, max: 30, step: 1, defaultValue: 12 },
       { key: 'length', label: 'Fadenlänge l', unit: 'm', kind: 'range', min: 0.4, max: 3.0, step: 0.1, defaultValue: 1.4 },
-      { key: 'amplitude', label: 'Amplitude y_max', unit: 'm', kind: 'range', min: 0.3, max: 1.5, step: 0.1, defaultValue: 1.1 },
+      { key: 'amplitude', label: 'Amplitude y_max', unit: 'm / rad', kind: 'range', min: 0.3, max: 1.5, step: 0.1, defaultValue: 1.1 },
+      { key: 'damping', label: 'Luftreibung γ', unit: '1/s', kind: 'range', min: 0.0, max: 0.5, step: 0.02, defaultValue: 0.0 },
     ],
     understand: {
       summary: 'Ist die Rückstellkraft proportional zur Auslenkung (F = −D·y), entsteht eine harmonische Schwingung y(t) = y_max·sin(ωt + φ₀), die sich als Projektion einer gleichförmigen Kreisbewegung (Zeiger) darstellen lässt.',
@@ -643,6 +656,17 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
       },
       { key: 'tubeCurrentMa', label: 'Heizstrom I_H', unit: 'mA', kind: 'range', min: 0.2, max: 2.0, step: 0.2, defaultValue: 1.0 },
       { key: 'aluFilterMm', label: 'Alu-Filterfolie (Aufhärtung)', unit: 'mm', kind: 'range', min: 0.0, max: 3.0, step: 0.2, defaultValue: 0.0 },
+      {
+        key: 'relMode',
+        label: 'Elektronendynamik',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'classical',
+        options: [
+          { value: 'classical', label: 'Klassisch (½mv² = eU_B)' },
+          { value: 'relativistic', label: 'Relativistisch (γ = 1 + eU_B/mc²)' },
+        ],
+      },
     ],
     understand: {
       summary: 'Werden schnelle Elektronen (E_kin = e·U_B) in der Metallanode abgebremst, entsteht ein kontinuierliches Bremsspektrum mit scharfer kurzwelliger Grenze λ_min — die exakte Umkehrung des Photoeffekts!',
@@ -741,6 +765,17 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
       { key: 'uAccelKv', label: 'Beschleunigung $U_{\\text{B}}$', unit: 'kV', kind: 'range', min: 2.0, max: 6.0, step: 0.2, defaultValue: 3.6 },
       { key: 'angleDeg', label: 'Glanzwinkel $\\theta$ (Bragg)', unit: '°', kind: 'range', min: 5, max: 45, step: 0.5, defaultValue: 18, visibleWhen: { viewMode: 'bragg' } },
       { key: 'latticePm', label: 'Netzebenenabstand $d$', unit: 'pm', kind: 'range', min: 150, max: 350, step: 1, defaultValue: 213, visibleWhen: { viewMode: 'bragg' } },
+      {
+        key: 'relMode',
+        label: 'Impuls-Modell (de Broglie)',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'classical',
+        options: [
+          { value: 'classical', label: 'Klassisch (p = √(2meU_B))' },
+          { value: 'relativistic', label: 'Relativistisch (p = γm₀v)' },
+        ],
+      },
     ],
     understand: {
       summary: 'Eine Elektronenkanone (Glühkathode mit glühelektrischem Effekt, Wehnelt-Zylinder und Lochblenden-Anode) beschleunigt Elektronen durch $U_{\\text{B}}$ auf eine hauchdünne polykristalline Graphitfolie. Dort zeigen sie Beugung und Interferenz mit der de-Broglie-Wellenlänge $\\lambda = \\frac{h}{p} = \\frac{h}{\\sqrt{2 \\cdot m_{\\text{e}} \\cdot e \\cdot U_{\\text{B}}}}$ und erzeugen nach der Bragg-Bedingung $2 \\cdot d \\cdot \\sin(\\theta) = k \\cdot \\lambda$ zwei konzentrische Ringe auf dem Fluoreszenzschirm.',
@@ -1281,7 +1316,34 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
     badges: ['Herleitung Pflicht', 'Experiment'],
     experimentsList: ['Halbwertszeit kurzlebiger Nuklide (Isotopengenerator)', '3D-Monte-Carlo-Zerfallsgitter', 'C-14-Altersbestimmung'],
     params: [
-      { key: 'halfLife', label: 'Halbwertszeit T_1/2', unit: 's', kind: 'range', min: 2.0, max: 16.0, step: 0.5, defaultValue: 6.0 },
+      {
+        key: 'decayNuclide',
+        label: 'Reales Nuklid',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'C14',
+        options: [
+          { value: 'C14', label: 'Kohlenstoff ¹⁴C (T½ = 5730 a · β⁻)' },
+          { value: 'I131', label: 'Iod ¹³¹I (T½ = 8,02 d · β⁻)' },
+          { value: 'Rn222', label: 'Radon ²²²Rn (T½ = 3,82 d · α)' },
+          { value: 'Co60', label: 'Cobalt ⁶⁰Co (T½ = 5,27 a · β⁻/γ)' },
+          { value: 'custom', label: 'Freies Modell-Nuklid (s)' },
+        ],
+      },
+      {
+        key: 'nucleusCount',
+        label: 'Start-Kernzahl $N_0$',
+        unit: '',
+        kind: 'select',
+        defaultValue: '144',
+        options: [
+          { value: '144', label: '144 Kerne (12×12 Gitter)' },
+          { value: '1000', label: '1 000 Kerne (geringe Streuung)' },
+          { value: '10000', label: '10 000 Kerne (Gesetz großer Zahlen)' },
+        ],
+      },
+      { key: 'halfLife', label: 'Simulations-Halbwertszeit $T_{1/2}$', unit: 's', kind: 'range', min: 2.0, max: 16.0, step: 0.5, defaultValue: 6.0 },
+      { key: 'runSeed', label: 'Zufallslauf (Seed #)', unit: '', kind: 'range', min: 1, max: 30, step: 1, defaultValue: 1 },
     ],
     understand: {
       summary: 'Der Zerfall eines einzelnen Atomkerns ist ein rein zufälliger Quantenprozess ohne „Alterung“. Für große Kernzahlen N entsteht das deterministische Exponentialgesetz N(t) = N₀·e^(−λ·t).',
@@ -1359,10 +1421,14 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
         defaultValue: 'U235',
         options: [
           { value: 'H2', label: 'Deuterium ²H (A = 2)' },
-          { value: 'He4', label: 'Helium ⁴He (A = 4)' },
+          { value: 'H3', label: 'Tritium ³H (A = 3)' },
+          { value: 'He4', label: 'Helium ⁴He (A = 4 · magisch)' },
           { value: 'C12', label: 'Kohlenstoff ¹²C (A = 12)' },
-          { value: 'Fe56', label: 'Eisen ⁵⁶Fe (Maximum!)' },
+          { value: 'O16', label: 'Sauerstoff ¹⁶O (A = 16 · magisch)' },
+          { value: 'Fe56', label: 'Eisen ⁵⁶Fe (A = 56)' },
+          { value: 'Ni62', label: 'Nickel ⁶²Ni (Maximum!)' },
           { value: 'U235', label: 'Uran ²³⁵U (A = 235)' },
+          { value: 'U238', label: 'Uran ²³⁸U (A = 238)' },
         ],
       },
     ],
@@ -1448,8 +1514,20 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
       },
     ],
     params: [
-      { key: 'fSource', label: 'Sendefrequenz $f_{\\text{S}}$', kind: 'range', min: 150, max: 1000, step: 10, defaultValue: 440, unit: 'Hz' },
-      { key: 'mach', label: 'Mach-Zahl $v_{\\text{Q}} / c$', kind: 'range', min: 0.0, max: 2.0, step: 0.05, defaultValue: 0.45, unit: 'Ma' },
+      {
+        key: 'dopplerMode',
+        label: 'Wellentyp',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'acoustic',
+        options: [
+          { value: 'acoustic', label: 'Akustisch (Medium + Mach-Kegel)' },
+          { value: 'relativistic', label: 'Relativistisch (Licht im Vakuum + 90°)' },
+        ],
+      },
+      { key: 'fSource', label: 'Sendefrequenz $f_{\\text{S}}$', kind: 'range', min: 150, max: 1000, step: 10, defaultValue: 440, unit: 'Hz / THz' },
+      { key: 'mach', label: 'Quelltempo $v_{\\text{Q}} / c$', kind: 'range', min: 0.0, max: 2.0, step: 0.05, defaultValue: 0.45, unit: 'Ma / β' },
+      { key: 'vObserver', label: 'Beobachter $v_{\\text{B}} / c$', kind: 'range', min: -0.6, max: 0.6, step: 0.05, defaultValue: 0.0, unit: 'Ma', visibleWhen: { dopplerMode: 'acoustic' } },
     ],
     understand: {
       summary:

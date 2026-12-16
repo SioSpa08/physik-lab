@@ -1,5 +1,245 @@
 import type { ExperimentSpec } from './curriculum/catalogTypes';
-import type { ExperimentSnapshot } from './simulations/types';
+import type { ExperimentSnapshot, ParamValues, Plot2DConfig, TelemetryReadout } from './simulations/types';
+
+export type UnitSystem = 'domain' | 'si';
+export type ScaleMode = 'schematic' | 'trueScale';
+export type ModelFidelity = 'ideal' | 'real';
+
+const SI_PREFIX_FACTORS: Record<string, number> = {
+  G: 1e9,
+  M: 1e6,
+  k: 1e3,
+  d: 1e-1,
+  c: 1e-2,
+  m: 1e-3,
+  u: 1e-6,
+  'µ': 1e-6,
+  n: 1e-9,
+  p: 1e-12,
+};
+
+/**
+ * Parses German/English numeric input with optional SI prefixes (e.g. "2,5k", "150m", "12u", "1,2e-3").
+ * Returns null if the input is not a valid finite number.
+ */
+export function parseSiNumberInput(raw: string): number | null {
+  const cleaned = raw.trim().replace(/\s+/g, '').replace(/,/g, '.');
+  if (!cleaned) return null;
+  const match = cleaned.match(/^([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)([GMkdcmµunp])?$/);
+  if (!match) return null;
+  const base = Number(match[1]);
+  if (!Number.isFinite(base)) return null;
+  const prefix = match[2];
+  const factor = prefix ? (SI_PREFIX_FACTORS[prefix] ?? 1) : 1;
+  const out = base * factor;
+  return Number.isFinite(out) ? out : null;
+}
+
+interface UnitConversionRule {
+  siUnit: string;
+  toSI: (v: number) => number;
+}
+
+const DOMAIN_TO_SI_RULES: Record<string, UnitConversionRule> = {
+  'km/h': { siUnit: 'm/s', toSI: (v) => v / 3.6 },
+  'km/s': { siUnit: 'm/s', toSI: (v) => v * 1e3 },
+  'cm/s': { siUnit: 'm/s', toSI: (v) => v * 1e-2 },
+  'mm/s': { siUnit: 'm/s', toSI: (v) => v * 1e-3 },
+  'µm/s': { siUnit: 'm/s', toSI: (v) => v * 1e-6 },
+  km: { siUnit: 'm', toSI: (v) => v * 1e3 },
+  cm: { siUnit: 'm', toSI: (v) => v * 1e-2 },
+  mm: { siUnit: 'm', toSI: (v) => v * 1e-3 },
+  'µm': { siUnit: 'm', toSI: (v) => v * 1e-6 },
+  nm: { siUnit: 'm', toSI: (v) => v * 1e-9 },
+  pm: { siUnit: 'm', toSI: (v) => v * 1e-12 },
+  AE: { siUnit: 'm', toSI: (v) => v * 1.495978707e11 },
+  R_E: { siUnit: 'm', toSI: (v) => v * 6.371e6 },
+  eV: { siUnit: 'J', toSI: (v) => v * 1.602176634e-19 },
+  keV: { siUnit: 'J', toSI: (v) => v * 1.602176634e-16 },
+  MeV: { siUnit: 'J', toSI: (v) => v * 1.602176634e-13 },
+  GeV: { siUnit: 'J', toSI: (v) => v * 1.602176634e-10 },
+  kJ: { siUnit: 'J', toSI: (v) => v * 1e3 },
+  MJ: { siUnit: 'J', toSI: (v) => v * 1e6 },
+  mJ: { siUnit: 'J', toSI: (v) => v * 1e-3 },
+  'µJ': { siUnit: 'J', toSI: (v) => v * 1e-6 },
+  bar: { siUnit: 'Pa', toSI: (v) => v * 1e5 },
+  kPa: { siUnit: 'Pa', toSI: (v) => v * 1e3 },
+  hPa: { siUnit: 'Pa', toSI: (v) => v * 1e2 },
+  mT: { siUnit: 'T', toSI: (v) => v * 1e-3 },
+  'µT': { siUnit: 'T', toSI: (v) => v * 1e-6 },
+  kV: { siUnit: 'V', toSI: (v) => v * 1e3 },
+  MV: { siUnit: 'V', toSI: (v) => v * 1e6 },
+  mV: { siUnit: 'V', toSI: (v) => v * 1e-3 },
+  'kV/m': { siUnit: 'V/m', toSI: (v) => v * 1e3 },
+  mA: { siUnit: 'A', toSI: (v) => v * 1e-3 },
+  'µA': { siUnit: 'A', toSI: (v) => v * 1e-6 },
+  mF: { siUnit: 'F', toSI: (v) => v * 1e-3 },
+  'µF': { siUnit: 'F', toSI: (v) => v * 1e-6 },
+  nF: { siUnit: 'F', toSI: (v) => v * 1e-9 },
+  pF: { siUnit: 'F', toSI: (v) => v * 1e-12 },
+  kW: { siUnit: 'W', toSI: (v) => v * 1e3 },
+  MW: { siUnit: 'W', toSI: (v) => v * 1e6 },
+  mW: { siUnit: 'W', toSI: (v) => v * 1e-3 },
+  kN: { siUnit: 'N', toSI: (v) => v * 1e3 },
+  mN: { siUnit: 'N', toSI: (v) => v * 1e-3 },
+  g: { siUnit: 'kg', toSI: (v) => v * 1e-3 },
+  t: { siUnit: 'kg', toSI: (v) => v * 1e3 },
+  '°C': { siUnit: 'K', toSI: (v) => v + 273.15 },
+  ms: { siUnit: 's', toSI: (v) => v * 1e-3 },
+  'µs': { siUnit: 's', toSI: (v) => v * 1e-6 },
+  ns: { siUnit: 's', toSI: (v) => v * 1e-9 },
+  min: { siUnit: 's', toSI: (v) => v * 60 },
+  h: { siUnit: 's', toSI: (v) => v * 3600 },
+  d: { siUnit: 's', toSI: (v) => v * 86400 },
+  kHz: { siUnit: 'Hz', toSI: (v) => v * 1e3 },
+  MHz: { siUnit: 'Hz', toSI: (v) => v * 1e6 },
+  GHz: { siUnit: 'Hz', toSI: (v) => v * 1e9 },
+  THz: { siUnit: 'Hz', toSI: (v) => v * 1e12 },
+  EHz: { siUnit: 'Hz', toSI: (v) => v * 1e18 },
+  'kΩ': { siUnit: 'Ω', toSI: (v) => v * 1e3 },
+  'MΩ': { siUnit: 'Ω', toSI: (v) => v * 1e6 },
+};
+
+function formatCompactSI(v: number): string {
+  if (!Number.isFinite(v)) return '–';
+  const a = Math.abs(v);
+  if (a === 0) return '0';
+  if (a >= 1e4 || a < 1e-2) {
+    const exp = Math.floor(Math.log10(a));
+    const mant = v / Math.pow(10, exp);
+    return `${mant.toFixed(2).replace('.', ',')} · 10^${exp}`;
+  }
+  if (a >= 100) return v.toFixed(1).replace('.', ',');
+  if (a >= 10) return v.toFixed(2).replace('.', ',');
+  return v.toFixed(3).replace('.', ',');
+}
+
+/** Converts a single telemetry readout into strict SI base/coherent units when unitSystem === 'si'. */
+export function convertReadoutUnitSystem(item: TelemetryReadout, system: UnitSystem): TelemetryReadout {
+  if (system !== 'si') return item;
+  const rule = DOMAIN_TO_SI_RULES[item.unit.trim()];
+  if (!rule) return item;
+  const rawStr = item.value.trim().replace(/\s+/g, '').replace(',', '.');
+  if (!/^[+-]?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(rawStr)) return item;
+  const numVal = Number(rawStr);
+  if (!Number.isFinite(numVal)) return item;
+  const converted = rule.toSI(numVal);
+  return {
+    ...item,
+    value: formatCompactSI(converted),
+    unit: rule.siUnit,
+  };
+}
+
+/** Converts axis labels, ranges, and curve coordinates of a Plot2DConfig into coherent SI units. */
+export function convertPlotUnitSystem(plot: Plot2DConfig, system: UnitSystem): Plot2DConfig {
+  if (system !== 'si') return plot;
+  const extractUnit = (lbl: string): string | null => {
+    const m = lbl.match(/\[([^\]]+)\]/);
+    return m ? m[1].trim() : null;
+  };
+  const xUnit = extractUnit(plot.xLabel);
+  const yUnit = extractUnit(plot.yLabel);
+  const xRule = xUnit ? DOMAIN_TO_SI_RULES[xUnit] : undefined;
+  const yRule = yUnit ? DOMAIN_TO_SI_RULES[yUnit] : undefined;
+  if (!xRule && !yRule) return plot;
+
+  const fx = (v: number) => (xRule ? xRule.toSI(v) : v);
+  const fy = (v: number) => (yRule ? yRule.toSI(v) : v);
+
+  return {
+    ...plot,
+    xLabel: xRule && xUnit ? plot.xLabel.replace(`[${xUnit}]`, `[${xRule.siUnit}]`) : plot.xLabel,
+    yLabel: yRule && yUnit ? plot.yLabel.replace(`[${yUnit}]`, `[${yRule.siUnit}]`) : plot.yLabel,
+    xMin: fx(plot.xMin),
+    xMax: fx(plot.xMax),
+    yMin: fy(plot.yMin),
+    yMax: fy(plot.yMax),
+    cursorX: typeof plot.cursorX === 'number' ? fx(plot.cursorX) : plot.cursorX,
+    series: plot.series.map((s) => ({
+      ...s,
+      points: s.points.map(([px, py]) => [fx(px), fy(py)] as [number, number]),
+    })),
+  };
+}
+
+export interface ScaleBarSpec {
+  label: string;
+  barPx: number;
+  note: string;
+}
+
+const SCALE_RELEVANT_IDS = new Set([
+  'em-braun',
+  'em-fadenstrahl',
+  'em-capacitor',
+  'em-millikan',
+  'ef-circle-kepler',
+  'ef-grav-potential',
+  'ast-swingby-lagrange',
+  'ast-exoplanet',
+  'ast-tides-roche',
+  'ast-orbit-blackhole',
+  'wave-optics',
+  'wave-michelson',
+  'wave-optical-instruments',
+  'wave-fiber-tir',
+  'found-optics-lens',
+  'nuc-rutherford',
+  'q-bragg',
+]);
+
+export function isScaleRelevantExperiment(expId: string): boolean {
+  return SCALE_RELEVANT_IDS.has(expId);
+}
+
+export function getScaleBarSpec(
+  expId: string,
+  params: ParamValues,
+  scaleMode: ScaleMode
+): ScaleBarSpec | null {
+  if (!SCALE_RELEVANT_IDS.has(expId)) return null;
+  const trueScale = scaleMode === 'trueScale';
+  switch (expId) {
+    case 'em-braun':
+      return { label: trueScale ? '5 cm' : '10 cm (schem.)', barPx: trueScale ? 72 : 96, note: trueScale ? '1 : 1 Längsschnitt' : 'Querabstand gespreizt' };
+    case 'em-fadenstrahl':
+      return { label: trueScale ? '2 cm' : '4 cm', barPx: trueScale ? 64 : 84, note: trueScale ? 'Spiegelskala 1 : 1' : 'Übersicht' };
+    case 'em-capacitor':
+      return { label: `${Number(params.spacingMm ?? 12).toFixed(0)} mm`, barPx: trueScale ? 62 : 92, note: trueScale ? 'Plattenabstand d maßstabsgetreu' : 'Feldlinien gespreizt' };
+    case 'em-millikan':
+      return { label: trueScale ? '0,5 mm (Okular)' : '2 mm (Kammer)', barPx: trueScale ? 80 : 68, note: trueScale ? 'Okular-Messstriche' : 'Tröpfchen 100× vergrößert' };
+    case 'ef-circle-kepler': {
+      const sys = String(params.system ?? 'sunEarth');
+      return {
+        label: sys === 'earthSat' ? '1 R_E (6 371 km)' : '1 AE (1,50·10¹¹ m)',
+        barPx: trueScale ? 86 : 64,
+        note: trueScale ? 'Bahnradius 1 : 1 (Körper unskaliert)' : 'Zentralkörper sichtbar vergrößert',
+      };
+    }
+    case 'nuc-rutherford':
+      return { label: trueScale ? '100 fm' : '10 pm (schem.)', barPx: 76, note: trueScale ? 'Kern-Skala (10⁻¹³ m)' : 'Atomhülle vs. Kern 10⁵× komprimiert' };
+    case 'q-bragg':
+      return { label: '200 pm', barPx: 74, note: trueScale ? 'Graphit-Netzebenen d₁ = 213 pm' : 'Kristallgitter-Schema' };
+    default:
+      return { label: trueScale ? '1 : 1 Maßstab' : 'Schematisch', barPx: 72, note: trueScale ? 'Maßstabsgetreue Geometrie' : 'Didaktisch überhöht' };
+  }
+}
+
+/** Concise list of active physical real-world effects shown when Model Fidelity = 'real'. */
+export function getActiveRealEffectsSummary(expId: string): string {
+  if (expId === 'em-millikan') return 'Cunningham-Korrektur · Brownsche Bewegung · Auftrieb';
+  if (expId === 'em-braun' || expId === 'em-fadenstrahl' || expId === 'q-bragg' || expId === 'q-xray') {
+    return 'Relativistik (γ, p = γm₀v) · Messrauschen';
+  }
+  if (expId === 'em-rc-rl' || expId === 'em-kirchhoff' || expId === 'em-rlc-ac') {
+    return 'Innenwiderstand R_i · Spulen-R_w · Messrauschen';
+  }
+  if (expId === 'wave-pendulum' || expId === 'ef-fall' || expId === 'ef-throw') {
+    return 'Luftreibung · Exakte DGL · Messrauschen';
+  }
+  return 'Real-Korrekturen · Messrauschen (Messlabor)';
+}
 
 export interface SIUnitDecomposition {
   key: string;

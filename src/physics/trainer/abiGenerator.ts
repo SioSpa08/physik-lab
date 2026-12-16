@@ -1,11 +1,16 @@
 import { CONST } from '../constants';
 import type { DomainId } from '../curriculum/catalogTypes';
+import { parseSiNumberInput } from '../siUnits';
 import type { ParamValues } from '../simulations/types';
+
+export type KmkOperator = 'Berechne' | 'Leite her' | 'Skizziere' | 'Beurteile';
 
 export interface AbiTask {
   id: string;
   domain: DomainId;
   afb: 'AFB I' | 'AFB II' | 'AFB III';
+  operator: KmkOperator;
+  be: number;
   topic: string;
   title: string;
   prompt: string;
@@ -13,7 +18,7 @@ export interface AbiTask {
   unit: string;
   toleranceRel: number;
   solutionSteps: Array<{ label: string; latex: string }>;
-  /** 1-click bridge: loads the exact numerical task scenario directly into the 3D laboratory! */
+  /** 1-click bridge: loads the exact numerical task scenario directly into the laboratory! */
   labPreset: {
     experimentId: string;
     params: ParamValues;
@@ -25,12 +30,13 @@ function pick<T>(arr: T[]): T {
 }
 
 /**
- * Parametric NRW Abitur 2028 Task Generator (AFB I–III) covering EF + IF 1–4.
- * Every generated task calculates exact physical ground truth and links to its 3D lab preset.
+ * Parametric Oberstufe & Abitur 2028 Task Generator covering ALL 9 disciplines
+ * (EF/Mechanik, Relativität, IF 1–4, Thermodynamik, Astrophysik, Aerodynamik & Strömung).
+ * Every generated task computes exact physical ground truth and links to its verified lab preset.
  */
 export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask {
   const generators: Array<{ domain: DomainId; make: () => AbiTask }> = [
-    // EF: Waagerechter Wurf
+    // 1. EF / Mechanik: Waagerechter Wurf
     {
       domain: 'ef',
       make: () => {
@@ -42,9 +48,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `ef-throw-${Date.now()}`,
           domain: 'ef',
           afb: 'AFB II',
+          operator: 'Berechne',
+          be: 6,
           topic: '0.1 Kinematik — Waagerechter Wurf',
-          title: 'Wurfweite einer Wurfmaschine berechnen',
-          prompt: `Eine Wurfmaschine schießt eine Stahlkugel aus der Höhe h₀ = ${h0.toFixed(1)} m waagerecht mit v₀ = ${v0.toFixed(1)} m/s ab (g = 9,81 m/s², ohne Luftreibung). Berechne die waagerechte Wurfweite s_max in Metern.`,
+          title: 'Wurfweite einer Wurfmaschine',
+          prompt: `Eine Wurfmaschine schießt eine Stahlkugel aus der Höhe $h_0 = ${h0.toFixed(1).replace('.', ',')}\\,\\text{m}$ waagerecht mit $v_0 = ${v0.toFixed(1).replace('.', ',')}\\,\\text{m/s}$ ab ($g = 9{,}81\\,\\text{m/s}^2$, ohne Luftreibung). Berechne die waagerechte Wurfweite $s_{\\max}$ in Metern.`,
           expectedValue: range,
           unit: 'm',
           toleranceRel: 0.03,
@@ -56,7 +64,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // Relativität: Lichtuhr
+    // 2. Relativität: Zeitdilatation
     {
       domain: 'rel',
       make: () => {
@@ -68,9 +76,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `rel-time-${Date.now()}`,
           domain: 'rel',
           afb: 'AFB II',
+          operator: 'Leite her',
+          be: 6,
           topic: '0.4 Relativität — Zeitdilatation',
-          title: 'Gedehnte Flugzeit schneller Myonen',
-          prompt: `Ein schnelles Myon bewegt sich mit v = ${beta.toFixed(2)}·c auf die Erde zu und hat eine Eigenlebensdauer von Δt₀ = ${dt0.toFixed(1)} µs. Berechne die im Erdsystem gemessene Lebensdauer Δt in µs.`,
+          title: 'Gedehnte Lebensdauer schneller Myonen',
+          prompt: `Ein Myon bewegt sich mit $v = ${beta.toFixed(2).replace('.', ',')}\\,c$ auf die Erde zu und hat eine Eigenlebensdauer von $\\Delta t_0 = ${dt0.toFixed(1).replace('.', ',')}\\,\\mu\\text{s}$. Leite den Lorentzfaktor her und berechne die im Erdsystem gemessene Lebensdauer $\\Delta t$ in $\\mu\\text{s}$.`,
           expectedValue: dt,
           unit: 'µs',
           toleranceRel: 0.03,
@@ -82,27 +92,29 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 1: Plattenkondensator Kapazität
+    // 3. IF 1: Plattenkondensator Kapazität
     {
       domain: 'if1',
       make: () => {
         const areaCm2 = pick([200, 400, 600]);
         const dMm = pick([6, 10, 12]);
-        const epsR = 6.0; // Glas
-        const C_pF = CONST.epsilon0 * epsR * ((areaCm2 * 1e-4) / (dMm * 1e-3)) * 1e12;
+        const epsR = 6.0;
+        const cPf = CONST.epsilon0 * epsR * ((areaCm2 * 1e-4) / (dMm * 1e-3)) * 1e12;
         return {
           id: `if1-cap-${Date.now()}`,
           domain: 'if1',
           afb: 'AFB I',
+          operator: 'Berechne',
+          be: 4,
           topic: '1.2 Plattenkondensator & Dielektrikum',
           title: 'Kapazität mit Glas-Dielektrikum',
-          prompt: `Ein Plattenkondensator (Fläche A = ${areaCm2} cm², Plattenabstand d = ${dMm} mm) wird vollständig mit Glas (ε_r = 6,0) ausgefüllt. Berechne seine Kapazität C in Picofarad (pF).`,
-          expectedValue: C_pF,
+          prompt: `Ein Plattenkondensator (Fläche $A = ${areaCm2}\\,\\text{cm}^2$, Plattenabstand $d = ${dMm}\\,\\text{mm}$) wird vollständig mit Glas ($\\varepsilon_r = 6{,}0$) ausgefüllt. Berechne seine Kapazität $C$ in Picofarad (pF).`,
+          expectedValue: cPf,
           unit: 'pF',
           toleranceRel: 0.03,
           solutionSteps: [
             { label: 'Plattenkondensator-Formel', latex: 'C = \\varepsilon_0 \\cdot \\varepsilon_r \\cdot \\frac{A}{d}' },
-            { label: 'Einsetzen in SI-Einheiten', latex: `C = 8{,}854\\cdot 10^{-12} \\cdot 6 \\cdot \\frac{${areaCm2}\\cdot 10^{-4}}{${dMm}\\cdot 10^{-3}} \\approx ${C_pF.toFixed(1)}\\,\\text{pF}` },
+            { label: 'Einsetzen in SI-Einheiten', latex: `C = 8{,}854\\cdot 10^{-12} \\cdot 6 \\cdot \\frac{${areaCm2}\\cdot 10^{-4}}{${dMm}\\cdot 10^{-3}} \\approx ${cPf.toFixed(1)}\\,\\text{pF}` },
           ],
           labPreset: {
             experimentId: 'em-capacitor',
@@ -111,7 +123,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 1: Fadenstrahlrohr Radius
+    // 4. IF 1: Fadenstrahlrohr Radius
     {
       domain: 'if1',
       make: () => {
@@ -123,9 +135,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if1-faden-${Date.now()}`,
           domain: 'if1',
           afb: 'AFB II',
+          operator: 'Leite her',
+          be: 8,
           topic: '1.4 Fadenstrahlrohr — Kreisbahn im B-Feld',
           title: 'Kreisbahnradius eines Elektronenstrahls',
-          prompt: `Elektronen werden im Fadenstrahlrohr durch U_B = ${uB} V beschleunigt und treten senkrecht in ein homogenes Magnetfeld B = ${bMt.toFixed(1)} mT ein. Berechne den Radius r der Kreisbahn in cm.`,
+          prompt: `Elektronen werden im Fadenstrahlrohr durch $U_{\\text{B}} = ${uB}\\,\\text{V}$ beschleunigt und treten senkrecht in ein homogenes Magnetfeld $B = ${bMt.toFixed(1).replace('.', ',')}\\,\\text{mT}$ ein. Leite $r(U_{\\text{B}}, B)$ her und berechne den Bahnradius $r$ in cm.`,
           expectedValue: rCm,
           unit: 'cm',
           toleranceRel: 0.03,
@@ -133,11 +147,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
             { label: 'Geschwindigkeit im Längsfeld', latex: `v = \\sqrt{\\frac{2 e U_B}{m_e}} \\approx ${(v / 1e6).toFixed(2)} \\cdot 10^6\\,\\text{m/s}` },
             { label: 'Kreisbahnradius F_L = F_Z', latex: `r = \\frac{m_e v}{e B} \\approx ${rCm.toFixed(2)}\\,\\text{cm}` },
           ],
-          labPreset: { experimentId: 'em-fadenstrahl', params: { uAccel: uB, bField: bMt, wienFilter: false } },
+          labPreset: { experimentId: 'em-fadenstrahl', params: { uAccel: uB, bField: bMt, beamMode: 'circle' } },
         };
       },
     },
-    // IF 1: RC-Zeitkonstante & Spannung
+    // 5. IF 1: RC-Zeitkonstante & Spannung
     {
       domain: 'if1',
       make: () => {
@@ -150,14 +164,16 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if1-rc-${Date.now()}`,
           domain: 'if1',
           afb: 'AFB II',
+          operator: 'Berechne',
+          be: 6,
           topic: '1.5 RC-Ladevorgang',
           title: 'Kondensatorspannung nach einer Zeitkonstanten',
-          prompt: `Ein entladener Kondensator (C = ${cMf} mF) wird über R = ${rOhm} Ω an U₀ = ${u0} V geladen. Welche Spannung U_C liegt genau nach t = τ = ${tau.toFixed(2)} s am Kondensator an (in V)?`,
+          prompt: `Ein entladener Kondensator ($C = ${cMf}\\,\\text{mF}$) wird über $R = ${rOhm}\\,\\Omega$ an $U_0 = ${u0}\\,\\text{V}$ geladen. Berechne die Spannung $U_C$ nach genau einer Zeitkonstanten $t = \\tau = ${tau.toFixed(2).replace('.', ',')}\\,\\text{s}$ in Volt.`,
           expectedValue: uAtTau,
           unit: 'V',
           toleranceRel: 0.03,
           solutionSteps: [
-            { label: 'Ladefunktion an der Stelle t = τ', latex: 'U_C(\\tau) = U_0 \\cdot (1 - e^{-1}) \\approx 0{,}632 \\cdot U_0' },
+            { label: 'Ladefunktion bei t = τ', latex: 'U_C(\\tau) = U_0 \\cdot (1 - e^{-1}) \\approx 0{,}632 \\cdot U_0' },
             { label: 'Zahlenwert', latex: `U_C(\\tau) = ${u0}\\,\\text{V} \\cdot 0{,}6321 \\approx ${uAtTau.toFixed(2)}\\,\\text{V}` },
           ],
           labPreset: {
@@ -167,7 +183,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 2: Thomson Schwingkreis
+    // 6. IF 2: Thomson Schwingkreis
     {
       domain: 'if2',
       make: () => {
@@ -178,9 +194,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if2-lc-${Date.now()}`,
           domain: 'if2',
           afb: 'AFB II',
+          operator: 'Berechne',
+          be: 5,
           topic: '2.2 Elektromagnetischer Schwingkreis',
           title: 'Eigenfrequenz eines LC-Schwingkreises',
-          prompt: `Ein idealer Schwingkreis besteht aus einer Spule mit L = ${lMh} mH und einem Kondensator mit C = ${cUf} µF. Berechne die Eigenfrequenz f₀ nach Thomson in Hertz (Hz).`,
+          prompt: `Ein idealer Schwingkreis besteht aus einer Spule mit $L = ${lMh}\\,\\text{mH}$ und einem Kondensator mit $C = ${cUf}\\,\\mu\\text{F}$. Berechne die Eigenfrequenz $f_0$ nach Thomson in Hertz (Hz).`,
           expectedValue: f0,
           unit: 'Hz',
           toleranceRel: 0.03,
@@ -192,7 +210,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 2: Optisches Gitter
+    // 7. IF 2: Optisches Gitter
     {
       domain: 'if2',
       make: () => {
@@ -203,9 +221,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if2-gitter-${Date.now()}`,
           domain: 'if2',
           afb: 'AFB II',
+          operator: 'Skizziere',
+          be: 6,
           topic: '2.3 Laser-Optikbank — Gitterbeugung',
           title: 'Beugungswinkel 1. Ordnung am Gitter',
-          prompt: `Laserlicht der Wellenlänge λ = ${lambdaNm} nm trifft senkrecht auf ein optisches Gitter mit Gitterkonstante d = ${dUm} µm. Berechne den Winkel α₁ des 1. Hauptmaximums in Grad (°).`,
+          prompt: `Laserlicht der Wellenlänge $\\lambda = ${lambdaNm}\\,\\text{nm}$ trifft senkrecht auf ein optisches Gitter mit Gitterkonstante $d = ${dUm}\\,\\mu\\text{m}$. Skizziere den Gangunterschied und berechne den Winkel $\\alpha_1$ des 1. Hauptmaximums in Grad (°).`,
           expectedValue: alpha1,
           unit: '°',
           toleranceRel: 0.03,
@@ -220,21 +240,23 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 3: Photoeffekt Gegenspannung
+    // 8. IF 3: Photoeffekt Gegenspannung
     {
       domain: 'if3',
       make: () => {
         const lambdaNm = pick([280, 320, 360, 400]);
-        const waEv = 2.14; // Cäsium
+        const waEv = 2.14;
         const ePhEv = (CONST.h * CONST.c) / (lambdaNm * 1e-9 * CONST.e);
         const ug = ePhEv - waEv;
         return {
           id: `if3-photo-${Date.now()}`,
           domain: 'if3',
           afb: 'AFB II',
+          operator: 'Berechne',
+          be: 6,
           topic: '3.1 Photoeffekt — Gegenspannungsmethode',
           title: 'Gegenspannung U_g an einer Cäsium-Kathode',
-          prompt: `Monochromatisches Licht der Wellenlänge λ = ${lambdaNm} nm beleuchtet eine Cäsium-Fotozelle (Austrittsarbeit W_A = 2,14 eV). Berechne die erforderliche Gegenspannung U_g in Volt (V), um den Fotostrom vollständig zu stoppen.`,
+          prompt: `Monochromatisches Licht der Wellenlänge $\\lambda = ${lambdaNm}\\,\\text{nm}$ beleuchtet eine Cäsium-Fotozelle (Austrittsarbeit $W_{\\text{A}} = 2{,}14\\,\\text{eV}$). Berechne die erforderliche Gegenspannung $U_g$ in Volt (V).`,
           expectedValue: ug,
           unit: 'V',
           toleranceRel: 0.03,
@@ -249,7 +271,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 3: Röntgenröhre λ_min
+    // 9. IF 3: Röntgenröhre λ_min
     {
       domain: 'if3',
       make: () => {
@@ -259,9 +281,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if3-xray-${Date.now()}`,
           domain: 'if3',
           afb: 'AFB I',
+          operator: 'Berechne',
+          be: 4,
           topic: '3.1 Röntgenstrahlung — kurzwellige Grenze',
-          title: 'Kurzwellige Grenze λ_min einer Röntgenröhre',
-          prompt: `Eine Röntgenröhre wird mit einer Beschleunigungsspannung von U_B = ${uKv} kV betrieben. Berechne die kurzwellige Grenze λ_min des Bremsspektrums in Picometern (pm).`,
+          title: 'Kurzwellige Grenze λ_min (Duane-Hunt)',
+          prompt: `Eine Röntgenröhre wird mit einer Beschleunigungsspannung von $U_{\\text{B}} = ${uKv}\\,\\text{kV}$ betrieben. Berechne die kurzwellige Grenze $\\lambda_{\\min}$ des Bremsspektrums in Picometern (pm).`,
           expectedValue: lambdaMinPm,
           unit: 'pm',
           toleranceRel: 0.03,
@@ -273,7 +297,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 4: Wasserstoff Balmer-Übergang
+    // 10. IF 4: Wasserstoff Balmer-Übergang
     {
       domain: 'if4',
       make: () => {
@@ -285,9 +309,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if4-bohr-${Date.now()}`,
           domain: 'if4',
           afb: 'AFB II',
+          operator: 'Berechne',
+          be: 6,
           topic: '4.1 Atommodelle — Balmer-Serie',
           title: 'Emissionswellenlänge im Wasserstoffatom',
-          prompt: `Ein Elektron im Wasserstoffatom (E_n = −13,6 eV / n²) springt vom Zustand n = ${nUpper} in den Zustand n = 2. Berechne die Wellenlänge λ des emittierten Photons in Nanometern (nm).`,
+          prompt: `Ein Elektron im Wasserstoffatom ($E_n = -13{,}6\\,\\text{eV} / n^2$) springt von $n = ${nUpper}$ nach $n = 2$. Berechne die Wellenlänge $\\lambda$ des emittierten Photons in Nanometern (nm).`,
           expectedValue: lambdaNm,
           unit: 'nm',
           toleranceRel: 0.03,
@@ -299,7 +325,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 4: 1D-Potentialtopf
+    // 11. IF 4: 1D-Potentialtopf
     {
       domain: 'if4',
       make: () => {
@@ -311,9 +337,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if4-well-${Date.now()}`,
           domain: 'if4',
           afb: 'AFB III',
+          operator: 'Beurteile',
+          be: 8,
           topic: '4.1 1D-Potentialtopf (Quantenmodell)',
           title: 'Energieniveau im 1D-Potentialtopf',
-          prompt: `Ein Elektron ist in einem eindimensionalen Potentialtopf der Breite L = ${lNm.toFixed(1)} nm eingeschlossen. Berechne seine Energie E_${n} im Zustand n = ${n} in Elektronenvolt (eV).`,
+          prompt: `Ein Elektron ist in einem 1D-Potentialtopf der Breite $L = ${lNm.toFixed(1).replace('.', ',')}\\,\\text{nm}$ eingeschlossen. Berechne seine Energie $E_${n}$ im Zustand $n = ${n}$ in Elektronenvolt (eV) und beurteile den Einfluss der Topfbreite $L$.`,
           expectedValue: eEv,
           unit: 'eV',
           toleranceRel: 0.03,
@@ -325,7 +353,7 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
-    // IF 4: Radioaktiver Zerfall
+    // 12. IF 4: Radioaktiver Zerfall
     {
       domain: 'if4',
       make: () => {
@@ -336,9 +364,11 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
           id: `if4-decay-${Date.now()}`,
           domain: 'if4',
           afb: 'AFB II',
+          operator: 'Berechne',
+          be: 5,
           topic: '4.3 Radioaktiver Zerfall',
           title: 'Restanteil radioaktiver Mutterkerne',
-          prompt: `Ein kurzlebiges Isotop besitzt die Halbwertszeit T_1/2 = ${tHalf.toFixed(1)} s. Wie viel Prozent (%) der ursprünglichen Mutterkerne sind nach t = ${tWait.toFixed(1)} s noch vorhanden?`,
+          prompt: `Ein kurzlebiges Isotop besitzt die Halbwertszeit $T_{1/2} = ${tHalf.toFixed(1).replace('.', ',')}\\,\\text{s}$. Berechne, wie viel Prozent (\\%) der ursprünglichen Mutterkerne nach $t = ${tWait.toFixed(1).replace('.', ',')}\\,\\text{s}$ noch unzerfallen sind.`,
           expectedValue: pctLeft,
           unit: '%',
           toleranceRel: 0.03,
@@ -350,10 +380,183 @@ export function generateAbiTask(domainFilter: DomainId | 'all' = 'all'): AbiTask
         };
       },
     },
+    // 13. Thermodynamik: Wien-Verschiebungsgesetz (Planck-Strahler)
+    {
+      domain: 'thermo',
+      make: () => {
+        const tempK = pick([2800, 4200, 5778, 8500]);
+        const lambdaMaxNm = (2.897771955e-3 / tempK) * 1e9;
+        return {
+          id: `thermo-wien-${Date.now()}`,
+          domain: 'thermo',
+          afb: 'AFB II',
+          operator: 'Berechne',
+          be: 5,
+          topic: 'Thermodynamik — Planck-Strahler & Wien',
+          title: 'Strahlungsmaximum nach Wien bestimmen',
+          prompt: `Ein idealer Schwarzer Strahler besitzt die Oberflächentemperatur $T = ${tempK}\\,\\text{K}$. Berechne mit dem Wienschen Verschiebungsgesetz ($b = 2{,}898 \\cdot 10^{-3}\\,\\text{m}\\cdot\\text{K}$) die Wellenlänge $\\lambda_{\\max}$ des Intensitätsmaximums in Nanometern (nm).`,
+          expectedValue: lambdaMaxNm,
+          unit: 'nm',
+          toleranceRel: 0.03,
+          solutionSteps: [
+            { label: 'Wiensches Verschiebungsgesetz', latex: '\\lambda_{\\max} \\cdot T = 2{,}898 \\cdot 10^{-3}\\,\\text{m}\\cdot\\text{K}' },
+            { label: 'Auflösen nach λ_max', latex: `\\lambda_{\\max} = \\frac{2{,}898 \\cdot 10^{-3}}{${tempK}} \\approx ${lambdaMaxNm.toFixed(0)}\\,\\text{nm}` },
+          ],
+          labPreset: { experimentId: 'th-blackbody', params: { tempK, showClassical: true } },
+        };
+      },
+    },
+    // 14. Thermodynamik: Ideales Gas (v_rms)
+    {
+      domain: 'thermo',
+      make: () => {
+        const tempK = pick([250, 300, 450, 600]);
+        const rGas = CONST.NA * CONST.kB;
+        const mN2 = 0.028014; // kg/mol
+        const vRms = Math.sqrt((3 * rGas * tempK) / mN2);
+        return {
+          id: `thermo-gas-${Date.now()}`,
+          domain: 'thermo',
+          afb: 'AFB II',
+          operator: 'Berechne',
+          be: 6,
+          topic: 'Thermodynamik — Kinetische Gastheorie',
+          title: 'Effektivgeschwindigkeit von Stickstoffmolekülen',
+          prompt: `Stickstoffgas ($\\text{N}_2$, molare Masse $M = 28{,}01\\,\\text{g/mol}$) befindet sich in einem Zylinder bei $T = ${tempK}\\,\\text{K}$. Berechne die mittlere quadratische Teilchengeschwindigkeit $v_{\\text{rms}}$ in m/s.`,
+          expectedValue: vRms,
+          unit: 'm/s',
+          toleranceRel: 0.03,
+          solutionSteps: [
+            { label: 'Kinetische Gastheorie', latex: 'v_{\\text{rms}} = \\sqrt{\\frac{3 R T}{M}}' },
+            { label: 'Einsetzen', latex: `v_{\\text{rms}} = \\sqrt{\\frac{3 \\cdot 8{,}314 \\cdot ${tempK}}{0{,}02801}} \\approx ${vRms.toFixed(0)}\\,\\text{m/s}` },
+          ],
+          labPreset: { experimentId: 'th-ideal-gas', params: { tempK, volFrac: 0.65, molN: 1.0 } },
+        };
+      },
+    },
+    // 15. Astrophysik: Schwarzschildradius
+    {
+      domain: 'astro',
+      make: () => {
+        const massSolar = pick([5, 10, 25, 40]);
+        const mSun = 1.98847e30;
+        const rsKm = ((2 * CONST.G * massSolar * mSun) / (CONST.c * CONST.c)) / 1000;
+        return {
+          id: `astro-bh-${Date.now()}`,
+          domain: 'astro',
+          afb: 'AFB II',
+          operator: 'Leite her',
+          be: 6,
+          topic: 'Astrophysik — Schwarzes Loch & Ereignishorizont',
+          title: 'Schwarzschildradius eines stellaren Schwarzen Lochs',
+          prompt: `Ein stellares Schwarzes Loch besitzt die Masse $M = ${massSolar}\\,M_\\odot$ ($M_\\odot = 1{,}988 \\cdot 10^{30}\\,\\text{kg}$). Leite den Schwarzschildradius über die Fluchtgeschwindigkeit $v_{\\text{Flucht}} = c$ her und berechne $r_{\\text{S}}$ in Kilometern (km).`,
+          expectedValue: rsKm,
+          unit: 'km',
+          toleranceRel: 0.03,
+          solutionSteps: [
+            { label: 'Fluchtgeschwindigkeit = c', latex: 'v_{\\text{Flucht}} = \\sqrt{\\frac{2 G M}{r_S}} = c \\implies r_S = \\frac{2 G M}{c^2}' },
+            { label: 'Zahlenwert', latex: `r_S = \\frac{2 \\cdot 6{,}674\\cdot 10^{-11} \\cdot ${massSolar} \\cdot 1{,}988\\cdot 10^{30}}{(2{,}998\\cdot 10^8)^2} \\approx ${rsKm.toFixed(1)}\\,\\text{km}` },
+          ],
+          labPreset: { experimentId: 'ast-blackhole', params: { massSolar, impactRs: 3.4 } },
+        };
+      },
+    },
+    // 16. Astrophysik: Hubble-Gesetz & Rotverschiebung
+    {
+      domain: 'astro',
+      make: () => {
+        const distMpc = pick([50, 100, 180, 300]);
+        const h0 = 70;
+        const vKms = h0 * distMpc;
+        return {
+          id: `astro-hubble-${Date.now()}`,
+          domain: 'astro',
+          afb: 'AFB I',
+          operator: 'Berechne',
+          be: 4,
+          topic: 'Astrophysik — Kosmologische Expansion',
+          title: 'Fluchtgeschwindigkeit einer fernen Galaxie',
+          prompt: `Eine Galaxie befindet sich in einer Entfernung von $d = ${distMpc}\\,\\text{Mpc}$ (Hubble-Konstante $H_0 = ${h0}\\,\\frac{\\text{km}}{\\text{s}\\cdot\\text{Mpc}}$). Berechne ihre kosmologische Fluchtgeschwindigkeit $v$ in km/s.`,
+          expectedValue: vKms,
+          unit: 'km/s',
+          toleranceRel: 0.03,
+          solutionSteps: [
+            { label: 'Hubble-Lemaître-Gesetz', latex: 'v = H_0 \\cdot d' },
+            { label: 'Einsetzen', latex: `v = ${h0} \\cdot ${distMpc} = ${vKms}\\,\\text{km/s}` },
+          ],
+          labPreset: { experimentId: 'ast-redshift', params: { distMpc, h0 } },
+        };
+      },
+    },
+    // 17. Strömungsmechanik & Aerodynamik: Kontinuitätsgleichung & Venturi-Rohr
+    {
+      domain: 'aero',
+      make: () => {
+        const d1Cm = pick([10, 12, 16]);
+        const d2Cm = pick([5, 6, 8]);
+        const flowLps = pick([12, 16, 20]);
+        const a1 = Math.PI * Math.pow((d1Cm * 0.01) / 2, 2);
+        const a2 = Math.PI * Math.pow((d2Cm * 0.01) / 2, 2);
+        const qM3s = flowLps * 1e-3;
+        const v1 = qM3s / a1;
+        const v2 = qM3s / a2;
+        const deltaPKpa = (0.5 * 1000 * (v2 * v2 - v1 * v1)) / 1000;
+        return {
+          id: `aero-venturi-${Date.now()}`,
+          domain: 'aero',
+          afb: 'AFB III',
+          operator: 'Beurteile',
+          be: 8,
+          topic: 'Strömungsmechanik — Bernoulli & Venturi-Düse',
+          title: 'Druckabfall in einer Venturi-Engstelle',
+          prompt: `Wasser ($\\rho = 1000\\,\\text{kg/m}^3$) strömt mit dem Volumenstrom $\\dot{V} = ${flowLps}\\,\\text{L/s}$ durch ein horizontales Rohr ($d_1 = ${d1Cm}\\,\\text{cm}$), das sich auf $d_2 = ${d2Cm}\\,\\text{cm}$ verengt. Berechne den statischen Druckabfall $\\Delta p = p_1 - p_2$ in kPa und beurteile die Kavitationsgefahr.`,
+          expectedValue: deltaPKpa,
+          unit: 'kPa',
+          toleranceRel: 0.04,
+          solutionSteps: [
+            { label: 'Kontinuitätsgleichung v = V̇ / A', latex: `v_1 = ${v1.toFixed(2)}\\,\\text{m/s}, \\quad v_2 = ${v2.toFixed(2)}\\,\\text{m/s}` },
+            { label: 'Bernoulli-Druckabfall', latex: `\\Delta p = \\frac{1}{2}\\rho (v_2^2 - v_1^2) \\approx ${deltaPKpa.toFixed(2)}\\,\\text{kPa}` },
+          ],
+          labPreset: { experimentId: 'fluid-venturi', params: { d1Cm, d2Cm, flowLps, p1Kpa: 140 } },
+        };
+      },
+    },
+    // 18. Aerodynamik: Ziolkowski-Raketengleichung (oder Windkanal-Dynamik)
+    {
+      domain: 'aero',
+      make: () => {
+        const vMs = pick([40, 60, 80]);
+        const alphaDeg = pick([4, 6, 8]);
+        const chordM = 1.5;
+        const spanM = 12;
+        const area = chordM * spanM;
+        const cl = 2 * Math.PI * ((alphaDeg * Math.PI) / 180) * 0.85;
+        const liftKn = (0.5 * 1.225 * vMs * vMs * area * cl) / 1000;
+        return {
+          id: `aero-lift-${Date.now()}`,
+          domain: 'aero',
+          afb: 'AFB II',
+          operator: 'Berechne',
+          be: 6,
+          topic: 'Aerodynamik — Tragflächen-Auftrieb',
+          title: 'Dynamischer Auftrieb im Windkanal',
+          prompt: `Eine Tragfläche ($A = ${area.toFixed(0)}\\,\\text{m}^2$, Auftriebsbeiwert $c_{\\text{A}} = ${cl.toFixed(2).replace('.', ',')}$ bei $\\alpha = ${alphaDeg}^\\circ$) wird auf Meereshöhe ($\\rho = 1{,}225\\,\\text{kg/m}^3$) mit $v = ${vMs}\\,\\text{m/s}$ angeströmt. Berechne die Auftriebskraft $F_{\\text{A}}$ in Kilonewton (kN).`,
+          expectedValue: liftKn,
+          unit: 'kN',
+          toleranceRel: 0.04,
+          solutionSteps: [
+            { label: 'Auftriebsformel', latex: 'F_A = \\frac{1}{2} \\rho \\cdot v^2 \\cdot A \\cdot c_A' },
+            { label: 'Einsetzen', latex: `F_A = \\frac{1}{2} \\cdot 1{,}225 \\cdot ${vMs}^2 \\cdot ${area.toFixed(0)} \\cdot ${cl.toFixed(2)} \\approx ${liftKn.toFixed(2)}\\,\\text{kN}` },
+          ],
+          labPreset: { experimentId: 'aero-airfoil', params: { appMode: 'glider', alphaDeg, windDirDeg: 0, vMs, chordM, spanM, altitudeKm: 0 } },
+        };
+      },
+    },
   ];
 
-  const pool =
+  const filtered =
     domainFilter === 'all' ? generators : generators.filter((g) => g.domain === domainFilter);
+  const pool = filtered.length > 0 ? filtered : generators;
   return pick(pool).make();
 }
 
@@ -361,25 +564,25 @@ export function evaluateAbiAnswer(
   task: AbiTask,
   rawInput: string
 ): { correct: boolean; parsed: number | null; relErrPct: number | null; feedback: string } {
-  const cleaned = rawInput.trim().replace(',', '.').replace(/[^\d.eE+-]/g, '');
-  const val = Number(cleaned);
-  if (!cleaned || !Number.isFinite(val)) {
+  const val = parseSiNumberInput(rawInput);
+  if (val === null) {
     return {
       correct: false,
       parsed: null,
       relErrPct: null,
-      feedback: 'Bitte gib einen gültigen Zahlenwert ein (z. B. 4,25 oder 4.25).',
+      feedback: 'Bitte gib einen gültigen Zahlenwert ein (z. B. 4,25 oder 2,5k).',
     };
   }
   const denom = Math.max(1e-9, Math.abs(task.expectedValue));
   const relErr = Math.abs(val - task.expectedValue) / denom;
   const correct = relErr <= task.toleranceRel;
+  const tolPct = Math.round(task.toleranceRel * 100);
   return {
     correct,
     parsed: val,
     relErrPct: relErr * 100,
     feedback: correct
-      ? `Korrekt! (${val} ${task.unit} liegt innerhalb der Abitur-Rundungstoleranz von ±3 % um ${task.expectedValue.toFixed(2)} ${task.unit}.)`
-      : `Abweichung ${(relErr * 100).toFixed(1)} % — erwartet werden ca. ${task.expectedValue.toFixed(2)} ${task.unit}. Öffne den Rechenweg oder baue die Aufgabe direkt im Labor nach!`,
+      ? `Korrekt! (${val.toFixed(2).replace('.', ',')} ${task.unit} liegt innerhalb der Toleranz von ±${tolPct} % um ${task.expectedValue.toFixed(2).replace('.', ',')} ${task.unit}.)`
+      : `Abweichung ${(relErr * 100).toFixed(1).replace('.', ',')} % — erwartet werden ca. ${task.expectedValue.toFixed(2).replace('.', ',')} ${task.unit}. Prüfe die Musterlösung oder baue den Versuch direkt im Labor nach.`,
   };
 }

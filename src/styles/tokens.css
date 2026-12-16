@@ -1,0 +1,311 @@
+/* ============================================================================
+ * PHYSIK-LAB — Precision Scientific Instrument Design System
+ * Matte laboratory surfaces, 1px hairline drafting lines, crisp tabular typography.
+ * Color is strictly calibrated to physical semantics (fields, forces, spectra, traces).
+ * ============================================================================ */
+
+:root,
+[data-theme='obsidian'] {
+  --bg-canvas: #090a0c;
+  --bg-surface: #0f1114;
+  --bg-elevated: #15181d;
+  --bg-recessed: #0c0e11;
+  --bg-hover: #1b1f26;
+  --bg-panel-overlay: rgba(15, 17, 20, 0.94);
+  --bg-pin: rgba(9, 10, 12, 0.88);
+  --bg-success-tint: rgba(46, 184, 134, 0.14);
+  --bg-error-tint: rgba(224, 82, 99, 0.14);
+  --bg-selection: rgba(255, 255, 255, 0.16);
+  --bg-modal-backdrop: rgba(0, 0, 0, 0.65);
+  --border-hairline: #22262e;
+  --border-strong: #353b47;
+  --text-primary: #eceff4;
+  --text-secondary: #a4abb8;
+  --text-muted: #8d96a6;
+  --accent-ui: #e2e6ee;
+  --accent-ui-ink: #090a0c;
+  --accent-rule: #d5dae3;
+  --slider-track: #272c35;
+  --slider-thumb: #eceff4;
+
+  --radius-xs: 2px;
+  --radius-sm: 3px;
+  --radius-md: 4px;
+
+  /* Golden Ratio (φ = 1.618) & Fibonacci Spatial Rhythm Scale */
+  --phi: 1.618;
+  --fib-1: 5px;
+  --fib-2: 8px;
+  --fib-3: 13px;
+  --fib-4: 21px;
+  --fib-5: 34px;
+  --fib-6: 55px;
+  --fib-7: 89px;
+
+  /* Scientific data accents (strictly reserved for physics visuals & curves) */
+  --accent-electric: #e5a024;
+  --accent-magnetic: #4ca8e0;
+  --accent-lorentz: #e05263;
+  --accent-forceEl: #2eb886;
+  --accent-motion: #92d050;
+  --accent-electron: #5fa8f5;
+  --accent-positive: #e56b7f;
+  --accent-neutral: #949ba6;
+
+  /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Obsidian) */
+  --anatomy-card: #111317;
+  --anatomy-text: #a4abb8;
+  --anatomy-strong: #eceff4;
+  --anatomy-muted: #8e98aa;
+  --anatomy-paper: #111317;
+  --anatomy-face: #1b1e25;
+  --anatomy-top: #1d2129;
+  --anatomy-shade-0: #0d0f13;
+  --anatomy-shade-1: #111419;
+  --anatomy-shade-2: #161920;
+  --anatomy-shade-3: #1b1f27;
+  --anatomy-lit-top: #282e39;
+  --anatomy-lit-shade: #1e232c;
+  --anatomy-hi: #d6dbe4;
+  --anatomy-mid: #6e7787;
+  --anatomy-lo: #3e4552;
+  --anatomy-faint: #272c36;
+  --anatomy-lit: #ffffff;
+  --anatomy-halo: #040507;
+  --anatomy-halo-opacity: 0.85;
+  --anatomy-dot: #e6ebf2;
+  --anatomy-red: #e05263;
+  --anatomy-green: #2eb886;
+  --anatomy-blue: #4ca8e0;
+  --anatomy-weight: 0.65px;
+  --anatomy-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+[data-theme='daylight'] {
+  --bg-canvas: #f4f4f1;
+  --bg-surface: #fcfbf9;
+  --bg-elevated: #ecece7;
+  --bg-recessed: #f0f0eb;
+  --bg-hover: #e2e2db;
+  --bg-panel-overlay: rgba(252, 251, 249, 0.95);
+  --bg-pin: rgba(252, 251, 249, 0.94);
+  --bg-success-tint: rgba(46, 184, 134, 0.14);
+  --bg-error-tint: rgba(224, 82, 99, 0.14);
+  --bg-selection: rgba(22, 24, 28, 0.12);
+  --bg-modal-backdrop: rgba(22, 24, 28, 0.45);
+  --border-hairline: #dadad3;
+  --border-strong: #b6b6ac;
+  --text-primary: #16181c;
+  --text-secondary: #434852;
+  --text-muted: #555b66;
+  --accent-ui: #16181c;
+  --accent-ui-ink: #fcfbf9;
+  --accent-rule: #16181c;
+  --slider-track: #cfcfc7;
+  --slider-thumb: #16181c;
+
+  /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Daylight Paper) */
+  --anatomy-card: #fbfbfa;
+  --anatomy-text: #4c515c;
+  --anatomy-strong: #16181c;
+  --anatomy-muted: #555b66;
+  --anatomy-paper: #fbfbfa;
+  --anatomy-face: #ffffff;
+  --anatomy-top: #ffffff;
+  --anatomy-shade-0: #dcdcd7;
+  --anatomy-shade-1: #e5e5e0;
+  --anatomy-shade-2: #ededeb;
+  --anatomy-shade-3: #f4f4f1;
+  --anatomy-lit-top: #ffffff;
+  --anatomy-lit-shade: #ecece8;
+  --anatomy-hi: #24272d;
+  --anatomy-mid: #858a94;
+  --anatomy-lo: #b4b8bf;
+  --anatomy-faint: #d4d6db;
+  --anatomy-lit: #111317;
+  --anatomy-halo: #8a8a80;
+  --anatomy-halo-opacity: 0.28;
+  --anatomy-dot: #3a3e46;
+  --anatomy-red: #d93848;
+  --anatomy-green: #22996e;
+  --anatomy-blue: #2f7ec4;
+}
+
+/* Okabe-Ito Colorblind-Calibrated Scientific Theme (WCAG 2.2 AAA matte paper + CUD accents) */
+[data-theme='okabe-ito'] {
+  --bg-canvas: #f5f6f3;
+  --bg-surface: #ffffff;
+  --bg-elevated: #eaece7;
+  --bg-recessed: #eff1ec;
+  --bg-hover: #dfe3dc;
+  --bg-panel-overlay: rgba(255, 255, 255, 0.96);
+  --bg-pin: rgba(255, 255, 255, 0.95);
+  --bg-success-tint: rgba(0, 158, 115, 0.14);
+  --bg-error-tint: rgba(213, 94, 0, 0.15);
+  --bg-selection: rgba(0, 114, 178, 0.14);
+  --bg-modal-backdrop: rgba(17, 19, 23, 0.5);
+  --border-hairline: #cfd4cc;
+  --border-strong: #969e94;
+  --text-primary: #111317;
+  --text-secondary: #353b45;
+  --text-muted: #4c5460;
+  --accent-ui: #111317;
+  --accent-ui-ink: #ffffff;
+  --accent-rule: #111317;
+  --slider-track: #c5cbc2;
+  --slider-thumb: #111317;
+
+  --accent-electric: #e69f00;
+  --accent-magnetic: #0072b2;
+  --accent-lorentz: #d55e00;
+  --accent-forceEl: #009e73;
+  --accent-motion: #56b4e9;
+  --accent-electron: #0072b2;
+  --accent-positive: #cc79a7;
+  --accent-neutral: #4a5568;
+
+  --anatomy-card: #ffffff;
+  --anatomy-text: #353b45;
+  --anatomy-strong: #111317;
+  --anatomy-muted: #4c5460;
+  --anatomy-paper: #ffffff;
+  --anatomy-face: #ffffff;
+  --anatomy-top: #ffffff;
+  --anatomy-shade-0: #d5dad2;
+  --anatomy-shade-1: #e0e4dd;
+  --anatomy-shade-2: #eaede8;
+  --anatomy-shade-3: #f3f5f1;
+  --anatomy-lit-top: #ffffff;
+  --anatomy-lit-shade: #e8ebe5;
+  --anatomy-hi: #1b1f26;
+  --anatomy-mid: #6b7280;
+  --anatomy-lo: #a6aeb8;
+  --anatomy-faint: #cfd4cc;
+  --anatomy-lit: #111317;
+  --anatomy-halo: #7f877d;
+  --anatomy-halo-opacity: 0.25;
+  --anatomy-dot: #1f242c;
+  --anatomy-red: #d55e00;
+  --anatomy-green: #009e73;
+  --anatomy-blue: #0072b2;
+}
+
+/* Beamer / Smartboard High-Contrast Theme (6 m classroom readability, bold hairlines, crisp ink) */
+[data-theme='projector'] {
+  --bg-canvas: #ffffff;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f1f3f5;
+  --bg-recessed: #f8f9fa;
+  --bg-hover: #e9ecef;
+  --bg-panel-overlay: rgba(255, 255, 255, 0.98);
+  --bg-pin: rgba(255, 255, 255, 0.98);
+  --bg-success-tint: rgba(4, 120, 87, 0.14);
+  --bg-error-tint: rgba(185, 28, 28, 0.14);
+  --bg-selection: rgba(0, 0, 0, 0.14);
+  --bg-modal-backdrop: rgba(0, 0, 0, 0.65);
+  --border-hairline: #868e96;
+  --border-strong: #212529;
+  --text-primary: #000000;
+  --text-secondary: #181a1f;
+  --text-muted: #343a40;
+  --accent-ui: #000000;
+  --accent-ui-ink: #ffffff;
+  --accent-rule: #000000;
+  --slider-track: #868e96;
+  --slider-thumb: #000000;
+
+  --accent-electric: #b45309;
+  --accent-magnetic: #0369a1;
+  --accent-lorentz: #b91c1c;
+  --accent-forceEl: #047857;
+  --accent-motion: #15803d;
+  --accent-electron: #1d4ed8;
+  --accent-positive: #be185d;
+  --accent-neutral: #334155;
+
+  --anatomy-card: #ffffff;
+  --anatomy-text: #181a1f;
+  --anatomy-strong: #000000;
+  --anatomy-muted: #343a40;
+  --anatomy-paper: #ffffff;
+  --anatomy-face: #ffffff;
+  --anatomy-top: #ffffff;
+  --anatomy-shade-0: #ced4da;
+  --anatomy-shade-1: #dee2e6;
+  --anatomy-shade-2: #e9ecef;
+  --anatomy-shade-3: #f8f9fa;
+  --anatomy-lit-top: #ffffff;
+  --anatomy-lit-shade: #e9ecef;
+  --anatomy-hi: #000000;
+  --anatomy-mid: #495057;
+  --anatomy-lo: #868e96;
+  --anatomy-faint: #adb5bd;
+  --anatomy-lit: #000000;
+  --anatomy-halo: #495057;
+  --anatomy-halo-opacity: 0.2;
+  --anatomy-dot: #000000;
+  --anatomy-red: #b91c1c;
+  --anatomy-green: #047857;
+  --anatomy-blue: #0369a1;
+  --anatomy-weight: 1.05px;
+}
+
+[data-theme='projector'] body {
+  font-size: 14.5px;
+}
+
+[data-theme='projector'] .topbar,
+[data-theme='projector'] .topic-subbar,
+[data-theme='projector'] .card,
+[data-theme='projector'] .icon-btn,
+[data-theme='projector'] .seg-group {
+  border-width: 1.5px;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+.hidden {
+  display: none !important;
+}
+
+html,
+body {
+  width: 100%;
+  height: 100%;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  font-size: 13px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow: hidden;
+}
+
+.mono {
+  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* KaTeX typography harmony inside laboratory panels */
+.katex {
+  font-size: 1.03em;
+  color: inherit;
+}
+
+.katex-display {
+  margin: 0.3em 0;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+}
+

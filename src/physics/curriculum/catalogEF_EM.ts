@@ -425,8 +425,19 @@ export const EXPERIMENTS_EF_EM: ExperimentSpec[] = [
     badges: ['EF-Basis', 'Experiment'],
     experimentsList: ['Zentralkraftgerät', 'Planetenbahn (Kepler 1–3)', 'Cavendish-Drehwaage (G)'],
     params: [
-      { key: 'radius', label: 'Startabstand $r_0$', unit: 'AE', kind: 'range', min: 2.0, max: 4.4, step: 0.2, defaultValue: 3.0 },
-      { key: 'vFactor', label: 'Tempo $v_0 / v_{\\text{Kreis}}$', unit: '×', kind: 'range', min: 0.6, max: 1.5, step: 0.02, defaultValue: 0.85 },
+      {
+        key: 'system',
+        label: 'Himmelssystem',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'sunEarth',
+        options: [
+          { value: 'sunEarth', label: 'Sonne – Planet (AE, km/s, Tage)' },
+          { value: 'earthSat', label: 'Erde – Satellit (R_E, km/s, Stunden)' },
+        ],
+      },
+      { key: 'radius', label: 'Startabstand $r_0$', unit: 'AE / R_E', kind: 'range', min: 1.5, max: 4.4, step: 0.1, defaultValue: 3.0 },
+      { key: 'vFactor', label: 'Tempo $v_0 / v_{\\text{Kreis}}$', unit: '×', kind: 'range', min: 0.45, max: 1.5, step: 0.02, defaultValue: 0.85 },
       { key: 'centralMass', label: 'Zentralmasse $M / M_0$', unit: '×', kind: 'range', min: 0.4, max: 2.5, step: 0.1, defaultValue: 1.0 },
       { key: 'mass', label: 'Satellitenmasse $m$', unit: 'kg', kind: 'range', min: 0.5, max: 3.0, step: 0.5, defaultValue: 1.0 },
     ],
@@ -800,6 +811,7 @@ export const EXPERIMENTS_EF_EM: ExperimentSpec[] = [
       { key: 'spacingMm', label: 'Plattenabstand d', unit: 'mm', kind: 'range', min: 5, max: 14, step: 1, defaultValue: 8 },
       { key: 'radiusUm', label: 'Tröpfchenradius r', unit: 'µm', kind: 'range', min: 0.5, max: 1.2, step: 0.05, defaultValue: 0.85 },
       { key: 'buoyancy', label: 'Luftauftrieb ρ_Luft', unit: '', kind: 'toggle', defaultValue: true },
+      { key: 'cunningham', label: 'Cunningham & Brown (Real)', unit: '', kind: 'toggle', defaultValue: false },
       { key: 'autoHover', label: 'Auto-Schweben', unit: '', kind: 'toggle', defaultValue: false },
     ],
     understand: {
@@ -1043,6 +1055,17 @@ export const EXPERIMENTS_EF_EM: ExperimentSpec[] = [
       { key: 'plateLen', label: 'Plattenlänge $l$', unit: 'cm', kind: 'range', min: 4, max: 12, step: 0.5, defaultValue: 8.5 },
       { key: 'entryAngle', label: 'Eintrittswinkel $\\alpha_0$', unit: '°', kind: 'range', min: -15, max: 15, step: 1, defaultValue: 0 },
       { key: 'bCompMt', label: 'Kompensationsfeld $B$', unit: 'mT', kind: 'range', min: -0.6, max: 0.6, step: 0.05, defaultValue: 0 },
+      {
+        key: 'relMode',
+        label: 'Dynamik-Modell',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'classical',
+        options: [
+          { value: 'classical', label: 'Klassisch (½mv² = eU_B)' },
+          { value: 'relativistic', label: 'Relativistisch (γ = 1 + eU_B/mc²)' },
+        ],
+      },
     ],
     understand: {
       summary: 'In der Elektronenablenkröhre löst die beheizte Glühkathode über den glühelektrischen Effekt freie Elektronen aus. Im Längsfeld ($U_{\\text{B}}$) werden sie auf $v_0 = \\sqrt{\\frac{2 \\cdot e \\cdot U_{\\text{B}}}{m_{\\text{e}}}}$ beschleunigt, im anschließenden Querfeld ($U_{\\text{y}}$) auf eine Parabelbahn abgelenkt und fliegen danach geradlinig tangential bis zum Fluoreszenzschirm weiter.',
@@ -1181,6 +1204,17 @@ export const EXPERIMENTS_EF_EM: ExperimentSpec[] = [
       { key: 'bField', label: 'Magnetfeld $B$', unit: 'mT', kind: 'range', min: 0.6, max: 3.0, step: 0.1, defaultValue: 1.4 },
       { key: 'helixAngle', label: 'Schräg-Winkel $\\alpha$', unit: '°', kind: 'range', min: 0, max: 45, step: 2, defaultValue: 0 },
       { key: 'eWien', label: 'Wien-Feldstärke $E$', unit: 'V/m', kind: 'range', min: 4000, max: 25000, step: 500, defaultValue: 12000 },
+      {
+        key: 'relMode',
+        label: 'Dynamik-Modell',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'classical',
+        options: [
+          { value: 'classical', label: 'Klassisch (r = m₀v / eB)' },
+          { value: 'relativistic', label: 'Relativistisch (r = γm₀v / eB)' },
+        ],
+      },
     ],
     understand: {
       summary: 'In einem mit verdünntem Wasserstoff- oder Neongas gefüllten Glaskolben löst die beheizte Glühkathode über den glühelektrischen Effekt freie Elektronen aus. Wehnelt-Zylinder und Lochblenden-Anode ($U_{\\text{B}}$) bündeln und beschleunigen sie in das homogene Magnetfeld eines Helmholtz-Spulenpaars, wo die Lorentzkraft als Zentripetalkraft wirkt und die Elektronen auf eine leuchtende Kreis- oder Schraubenbahn zwingt.',
@@ -1271,10 +1305,38 @@ export const EXPERIMENTS_EF_EM: ExperimentSpec[] = [
     shortTitle: 'Zyklotron (relativistisch)',
     badges: ['LK-Exklusiv', 'Herleitung Pflicht', 'Experiment'],
     experimentsList: ['Zyklotron mit zwei Duanten', 'Relativistische Massenzunahme m(v) = γ·m₀'],
+    presets: [
+      { id: 'rel-dephase', label: 'Relativistisch (Phasenverlust)', description: 'Feste Frequenz $f_0$: Proton gerät real außer Phase und wird abgebremst', params: { particleKind: 'proton', cyclotronMode: 'relativistic', bField: 1.5, uDee: 10.0 } },
+      { id: 'synchro', label: 'Synchrozyklotron ($f_{\\text{HF}}(t) = f_0/\\gamma$)', description: 'Nachgeführte Frequenz hält Proton bis $E_{\\text{kin}} > 200\\,\\text{MeV}$ synchron', params: { particleKind: 'proton', cyclotronMode: 'synchro', bField: 1.5, uDee: 10.0 } },
+      { id: 'classic', label: 'Klassisch ($m = m_0$)', description: 'Konstante Zyklotronfrequenz ohne relativistische Massenzunahme', params: { particleKind: 'proton', cyclotronMode: 'classical', bField: 1.5, uDee: 10.0 } },
+    ],
     params: [
-      { key: 'bField', label: 'Magnetfeld B', unit: 'norm', kind: 'range', min: 0.6, max: 2.2, step: 0.1, defaultValue: 1.2 },
-      { key: 'uDee', label: 'Duanten-Spannung', unit: 'norm', kind: 'range', min: 0.6, max: 3.0, step: 0.2, defaultValue: 1.8 },
-      { key: 'relativistic', label: 'Relativistische Masse m(v)', unit: '', kind: 'toggle', defaultValue: true },
+      {
+        key: 'particleKind',
+        label: 'Teilchensorte',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'proton',
+        options: [
+          { value: 'proton', label: 'Proton (p⁺)' },
+          { value: 'deuteron', label: 'Deuteron (²H⁺)' },
+          { value: 'alpha', label: 'α-Teilchen (⁴He²⁺)' },
+        ],
+      },
+      {
+        key: 'cyclotronMode',
+        label: 'HF-Modus',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'relativistic',
+        options: [
+          { value: 'classical', label: 'Klassisch (m = m₀)' },
+          { value: 'relativistic', label: 'Relativistisch (festes f₀)' },
+          { value: 'synchro', label: 'Synchrozyklotron (f = f₀/γ)' },
+        ],
+      },
+      { key: 'bField', label: 'Magnetfeld $B$', unit: 'T', kind: 'range', min: 0.5, max: 2.5, step: 0.1, defaultValue: 1.5 },
+      { key: 'uDee', label: 'Duanten-Spannung $U_{\\text{HF}}$', unit: 'MV', kind: 'range', min: 2.0, max: 20.0, step: 1.0, defaultValue: 10.0 },
     ],
     understand: {
       summary: 'Im Zyklotron beschleunigt ein hochfrequentes elektrisches Wechselfeld im Spalt zwischen zwei halbkreisförmigen Duanten die Teilchen Schritt für Schritt auf eine Spiralbahn.',
@@ -1596,6 +1658,7 @@ export const EXPERIMENTS_EF_EM: ExperimentSpec[] = [
       { key: 'n2', label: 'Sekundärwindungen $N_2$', kind: 'range', min: 100, max: 2000, step: 50, defaultValue: 1000, unit: '' },
       { key: 'rLoad', label: 'Lastwiderstand $R_{\\text{Last}}$', kind: 'range', min: 20, max: 1000, step: 20, defaultValue: 400, unit: 'Ω' },
       { key: 'rLine', label: 'Leitungswiderstand $R_{\\text{L}}$', kind: 'range', min: 1, max: 60, step: 1, defaultValue: 15, unit: 'Ω' },
+      { key: 'freq', label: 'Wechselstromfrequenz $f$', kind: 'range', min: 0.2, max: 5.0, step: 0.1, defaultValue: 1.2, unit: 'Hz' },
       { key: 'coreClosed', label: 'Eisenkern geschlossen (Joch auf)', kind: 'toggle', defaultValue: true, unit: '' },
       { key: 'isDC', label: 'Gleichspannung (DC-Test)', kind: 'toggle', defaultValue: false, unit: '' },
     ],

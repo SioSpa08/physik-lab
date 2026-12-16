@@ -34,7 +34,7 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
   const stash = (tex: string): string => {
     const idx = placeholders.length;
     placeholders.push(katexToHtml(tex, false));
-    return `\u0000M${idx}\u0000`;
+    return `@@KM${idx}@@`;
   };
 
   let s = segment;
@@ -212,7 +212,7 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
 
   // Escape remaining plain text, then restore KaTeX HTML placeholders
   let escaped = escapeHtml(s);
-  escaped = escaped.replace(/\u0000M(\d+)\u0000/g, (_m, idxStr: string) => {
+  escaped = escaped.replace(/@@KM(\d+)@@/g, (_m, idxStr: string) => {
     return placeholders[Number(idxStr)] ?? '';
   });
   return escaped;

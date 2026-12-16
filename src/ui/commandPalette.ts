@@ -15,6 +15,7 @@ function buildIndex(): CmdItem[] {
     { title: 'Startseite', tag: 'Ansicht', keywords: 'start home uebersicht', run: () => store.update({ mode: 'home' }) },
     { title: `Themen (${EXPERIMENTS.length})`, tag: 'Ansicht', keywords: 'themen grid bibliothek jahrgang ef q1 q2', run: () => store.update({ mode: 'topics' }) },
     { title: 'Mindmap', tag: 'Ansicht', keywords: 'mindmap konnektoren graph vernetzung', run: () => store.update({ mode: 'mindmap' }) },
+    { title: 'Klausur- & Abitur-Trainer', tag: 'Training', keywords: 'klausur abitur aufgaben trainer ueben pruefung', run: () => store.update({ mode: 'abi' }) },
     { title: 'Werkbank', tag: 'Werkzeug', keywords: 'werkbank sandbox schaltplan steckbrett messgeraete', run: () => store.openTopicSubTab('sandbox') },
     { title: 'Formeln', tag: 'Werkzeug', keywords: 'formel umstellen wtr rechner konstanten', run: () => store.update({ mode: 'formula', formulaScope: 'all' }) },
     { title: 'Lehrmodus', tag: 'Werkzeug', keywords: 'lehrmodus lernen kurs', run: () => store.openTopicSubTab('teach') },

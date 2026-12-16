@@ -1,4 +1,10 @@
 import { CONST } from '../constants';
+import {
+  classicalVelocityFromVoltage,
+  deBroglieWavelength,
+  lorentzGammaFromVoltage,
+  relativisticVelocityFromVoltage,
+} from '../relativity';
 import { buildElectronGun, buildLabStand } from './apparatusParts';
 import type {
   ExperimentRuntime,
@@ -360,9 +366,13 @@ export function createXRayRuntime(): ExperimentRuntime {
       const anodeKey = str(params, 'anode', 'Mo');
       const iMa = num(params, 'tubeCurrentMa', 1.0);
       const aluFilterMm = num(params, 'aluFilterMm', 0.0); // Klausur-Sonderfall: Aluminium-Filterfolie (Aufhärtung!)
+      const relActive = str(params, 'relMode', 'classical') === 'relativistic' || str(params, '__fidelity', 'ideal') === 'real';
       const anode = ANODE_DATA[anodeKey] ?? ANODE_DATA.Mo;
 
       const uV = uKv * 1000;
+      const gammaRel = relActive ? lorentzGammaFromVoltage(uV) : 1.0;
+      const vElectron = relActive ? relativisticVelocityFromVoltage(uV) : classicalVelocityFromVoltage(uV);
+      // Exact Duane-Hunt cutoff holds identically classically and relativistically because E_kin = (gamma-1)m_e c^2 = e U_B
       const lambdaMinPm = ((CONST.h * CONST.c) / (CONST.e * uV)) * 1e12;
       const fMaxEHz = (CONST.e * uV) / CONST.h / 1e18;
       const hasCharLines = uKv > anode.eK_keV;
@@ -542,13 +552,20 @@ export function createXRayRuntime(): ExperimentRuntime {
           { label: 'Grenzwellenlänge $\\lambda_{\\min}$', value: lambdaMinPm.toFixed(1), unit: 'pm', accent: 'magnetic' },
           { label: 'Grenzfrequenz $f_{\\max}$', value: fMaxEHz.toFixed(2), unit: 'EHz', accent: 'electric' },
           { label: '$K_\\alpha / K_\\beta$-Linie', value: hasCharLines ? `${anode.kAlphaPm} / ${anode.kBetaPm}` : 'nicht angeregt', unit: hasCharLines ? 'pm' : '', accent: 'lorentz' },
-          { label: 'Elektronenenergie', value: uKv.toFixed(1), unit: 'keV', accent: 'electron' },
+          {
+            label: relActive ? 'Elektronentempo ($\\gamma$)' : 'Elektronenenergie',
+            value: relActive
+              ? `${(vElectron / CONST.c).toFixed(3).replace('.', ',')} c (${gammaRel.toFixed(3).replace('.', ',')})`
+              : uKv.toFixed(1),
+            unit: relActive ? '' : 'keV',
+            accent: 'electron',
+          },
         ],
         causalStepIndex: hasCharLines ? 3 : 2,
         statusText: hasCharLines
-          ? `$U_{\\text{B}} = ${uKv.toFixed(0)}\\,\\text{kV} > ${anode.eK_keV}\\,\\text{kV}$: Kontinuierliches Bremsspektrum ($\\lambda_{\\min} = ${lambdaMinPm.toFixed(1).replace('.', ',')}\\,\\text{pm}$) + charakteristische $K_\\alpha$/$K_\\beta$-Peaks aktiv.`
-          : `Nur Bremsspektrum ($\\lambda_{\\min} = ${lambdaMinPm.toFixed(1).replace('.', ',')}\\,\\text{pm}$). Für charakteristische $K_\\alpha$/$K_\\beta$-Linien bei ${anodeKey} wird $U_{\\text{B}} > ${anode.eK_keV}\\,\\text{kV}$ benötigt.`,
-        metrics: { lambdaMinPm, uKv, hasCharLines: hasCharLines ? 1 : 0 },
+          ? `$U_{\\text{B}} = ${uKv.toFixed(0)}\\,\\text{kV} > ${anode.eK_keV}\\,\\text{kV}$: Bremsspektrum ($\\lambda_{\\min} = ${lambdaMinPm.toFixed(1).replace('.', ',')}\\,\\text{pm}$) + $K_\\alpha$/$K_\\beta$ aktiv${relActive ? ` · $v_{\\text{rel}} = ${(vElectron / CONST.c).toFixed(3).replace('.', ',')}\\,c$ ($\\gamma = ${gammaRel.toFixed(3).replace('.', ',')}$)` : ''}.`
+          : `Nur Bremsspektrum ($\\lambda_{\\min} = ${lambdaMinPm.toFixed(1).replace('.', ',')}\\,\\text{pm}$). Für $K_\\alpha$/$K_\\beta$ bei ${anodeKey} wird $U_{\\text{B}} > ${anode.eK_keV}\\,\\text{kV}$ benötigt.`,
+        metrics: { lambdaMinPm, uKv, hasCharLines: hasCharLines ? 1 : 0, gamma: gammaRel, beta: vElectron / CONST.c },
       };
     },
   };
@@ -572,10 +589,12 @@ export function createBraggDeBroglieRuntime(): ExperimentRuntime {
       const uKv = num(params, 'uAccelKv', 3.6);
       const thetaDeg = num(params, 'angleDeg', 18);
       const dPm = num(params, 'latticePm', 213); // Graphit d1 = 213 pm, d2 = 123 pm
+      const relActive = str(params, 'relMode', 'classical') === 'relativistic' || str(params, '__fidelity', 'ideal') === 'real';
 
       const uV = uKv * 1000;
-      const v = Math.sqrt((2 * CONST.e * uV) / CONST.m_e);
-      const lambdaPm = (CONST.h / (CONST.m_e * v)) * 1e12;
+      const gammaRel = relActive ? lorentzGammaFromVoltage(uV) : 1.0;
+      const v = relActive ? relativisticVelocityFromVoltage(uV) : classicalVelocityFromVoltage(uV);
+      const lambdaPm = deBroglieWavelength(uV, relActive) * 1e12;
 
       const bodies: SceneBody3D[] = [];
       const trails: Trail3D[] = [];
@@ -790,7 +809,7 @@ export function createBraggDeBroglieRuntime(): ExperimentRuntime {
           statusText: !beamActive
             ? 'Heizspannung $U_{\\text{H}} < 2{,}2\\,\\text{V}$: Glühkathode zu kalt — keine thermische Elektronenemission.'
             : `Elektronenbeugungsröhre ($U_{\\text{B}} = ${uKv.toFixed(1).replace('.', ',')}\\,\\text{kV}$): $\\lambda = ${lambdaPm.toFixed(1).replace('.', ',')}\\,\\text{pm}$, $r_1 = ${r1Cm.toFixed(2).replace('.', ',')}\\,\\text{cm}$, $r_2 = ${r2Cm.toFixed(2).replace('.', ',')}\\,\\text{cm}$.`,
-          metrics: { lambdaPm, r1Cm, r2Cm, uKv, uHeater },
+          metrics: { lambdaPm, r1Cm, r2Cm, uKv, uHeater, gamma: gammaRel },
         };
       }
 
@@ -914,7 +933,7 @@ export function createBraggDeBroglieRuntime(): ExperimentRuntime {
         statusText: constructive
           ? `Bragg-Bedingung erfüllt! 2·d·sin(${thetaDeg.toFixed(1)}°) = ${deltaSPm.toFixed(1)} pm ≈ ${Math.round(orderK)}·λ → konstruktive Interferenz.`
           : `Gangunterschied Δs = ${deltaSPm.toFixed(1)} pm ≠ k·λ (${lambdaPm.toFixed(1)} pm). Verändere Glanzwinkel θ bis Δs/λ ganzzahlig ist.`,
-        metrics: { lambdaPm, deltaSPm, orderK, constructive: constructive ? 1 : 0 },
+        metrics: { lambdaPm, deltaSPm, orderK, constructive: constructive ? 1 : 0, gamma: gammaRel },
       };
     },
   };

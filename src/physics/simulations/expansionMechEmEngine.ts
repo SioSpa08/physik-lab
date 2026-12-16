@@ -1,5 +1,5 @@
 import { CONST } from '../constants';
-import { rk4Step } from '../integrators/rk4';
+import { yoshidaStep } from '../integrators/symplectic';
 import type {
   ExperimentRuntime,
   ExperimentSnapshot,
@@ -916,21 +916,21 @@ export function createGravPotentialRuntime(): ExperimentRuntime {
         if (escapeTimer > 1.3) initOrbit(c);
         return;
       }
-      // True 4th-order Runge-Kutta integration of 2D Newtonian gravity: r'' = -r / |r|^3!
+      // 4th-order symplectic Yoshida integration of 2D Newtonian gravity: r'' = -r / |r|^3
       const sub = 6;
       const h = (Math.min(0.05, dt) * 1.45) / sub;
-      const deriv = (_t: number, st: readonly number[]): number[] => {
-        const r2 = st[0] * st[0] + st[1] * st[1];
-        const r3 = Math.max(0.65, r2 * Math.sqrt(r2));
-        return [st[2], st[3], -st[0] / r3, -st[1] / r3];
+      const accel = (q: number[]): number[] => {
+        const r2 = q[0] * q[0] + q[1] * q[1];
+        const r3 = Math.max(1e-12, r2 * Math.sqrt(r2));
+        return [-q[0] / r3, -q[1] / r3];
       };
       const depthScale = Math.max(0.55, Math.min(1.12, 0.72 + Math.log10(1 + c.massScale * (c.b.M / 5.972e24) * 9) * 0.25));
       for (let i = 0; i < sub; i++) {
-        const next = rk4Step(deriv, t, [rx, rz, vx, vz], h);
-        rx = next[0];
-        rz = next[1];
-        vx = next[2];
-        vz = next[3];
+        const next = yoshidaStep([rx, rz], [vx, vz], accel, h, 1);
+        rx = next.q[0];
+        rz = next.q[1];
+        vx = next.v[0];
+        vz = next.v[1];
         const rCur = Math.hypot(rx, rz);
         if (rCur <= 1.03) {
           crashed = true;
@@ -1116,7 +1116,7 @@ export function createGravPotentialRuntime(): ExperimentRuntime {
         ],
         causalStepIndex: c.escaped ? 2 : willCrash ? 0 : 1,
         statusText: `${c.b.name} (${c.massScale.toFixed(1).replace('.', ',')}× M₀, m = ${c.probeMassKg} kg): v_Flucht = ${c.vEscKms.toFixed(2).replace('.', ',')} km/s · ${orbitLabel}`,
-        metrics: { vEscKms: c.vEscKms, vOrbKms: c.vOrbKms, ePotMJ: ePotLiveMJ, eTotMJ: c.eTotMJ, escaped: c.escaped ? 1 : 0, crashed: willCrash ? 1 : 0 },
+        metrics: { vEscKms: c.vEscKms, vOrbKms: c.vOrbKms, ePotMJ: ePotLiveMJ, eKinMJ: eKinLiveMJ, eTotLiveMJ: ePotLiveMJ + eKinLiveMJ, eTotMJ: c.eTotMJ, escaped: c.escaped ? 1 : 0, crashed: willCrash ? 1 : 0 },
       };
     },
   };

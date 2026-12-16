@@ -864,54 +864,109 @@ export function createRadiationRuntime(): ExperimentRuntime {
 }
 
 /** 4.3 Radioaktiver Zerfall (3D Monte-Carlo-Gitter N(t), A(t), T_1/2 & C-14) */
+const DECAY_ISOTOPES = {
+  C14: { label: 'Kohlenstoff ¹⁴C (β⁻ → ¹⁴N)', realHalfLife: 5730, realUnit: 'a', Z: 6, N: 8, bindPerNucMeV: 7.52, massDefectU: 0.113 },
+  I131: { label: 'Iod ¹³¹I (β⁻ → ¹³¹Xe)', realHalfLife: 8.02, realUnit: 'd', Z: 53, N: 78, bindPerNucMeV: 8.42, massDefectU: 1.184 },
+  Rn222: { label: 'Radon ²²²Rn (α → ²¹⁸Po)', realHalfLife: 3.82, realUnit: 'd', Z: 86, N: 136, bindPerNucMeV: 7.69, massDefectU: 1.832 },
+  Co60: { label: 'Cobalt ⁶⁰Co (β⁻, γ → ⁶⁰Ni)', realHalfLife: 5.27, realUnit: 'a', Z: 27, N: 33, bindPerNucMeV: 8.75, massDefectU: 0.563 },
+  custom: { label: 'Freies Modell-Nuklid', realHalfLife: 6.0, realUnit: 's', Z: 6, N: 8, bindPerNucMeV: 7.52, massDefectU: 0.113 },
+};
+
+/** 4.3 Radioaktiver Zerfall (Monte-Carlo 144 / 1000 / 10000 Kerne, reale Nuklide & C-14-Datierung) */
 export function createRadioactiveDecayRuntime(): ExperimentRuntime {
-  const GRID_N = 12; // 12 x 12 = 144 nuclei
-  const TOTAL = GRID_N * GRID_N;
+  const GRID_N = 12; // 12 x 12 visual lattice = 144 representative cells
+  const GRID_CELLS = GRID_N * GRID_N;
   let t = 0;
   let rng = 4242;
-  let decayed = new Array<boolean>(TOTAL).fill(false);
+  let totalN = 144;
+  let aliveN = 144;
+  let gridDecayed = new Array<boolean>(GRID_CELLS).fill(false);
   let histN: Array<[number, number]> = [];
-  let lastHalfLife = -1;
+  let lastSig = '';
 
   const rand = () => {
     rng = (rng * 1664525 + 1013904223) >>> 0;
     return rng / 0xffffffff;
   };
 
+  const getDecayCfg = (params: ParamValues) => {
+    const isoRaw = str(params, 'decayNuclide', 'C14');
+    const isoKey: keyof typeof DECAY_ISOTOPES =
+      isoRaw === 'I131' || isoRaw === 'Rn222' || isoRaw === 'Co60' || isoRaw === 'custom' ? isoRaw : 'C14';
+    const iso = DECAY_ISOTOPES[isoKey];
+    const halfLife = num(params, 'halfLife', 6.0);
+    const nRaw = str(params, 'nucleusCount', '144');
+    const n0 = nRaw === '10000' ? 10000 : nRaw === '1000' ? 1000 : 144;
+    const runSeed = Math.max(1, Math.round(num(params, 'runSeed', 1)));
+    const sig = `${isoKey}|${n0}|${runSeed}`;
+    return { isoKey, iso, halfLife, n0, runSeed, sig };
+  };
+
+  const initDecay = (cfg: ReturnType<typeof getDecayCfg>) => {
+    t = 0;
+    rng = (4242 + cfg.runSeed * 7919) >>> 0;
+    totalN = cfg.n0;
+    aliveN = cfg.n0;
+    gridDecayed = new Array<boolean>(GRID_CELLS).fill(false);
+    histN = [[0, totalN]];
+    lastSig = cfg.sig;
+  };
+
   return {
     reset(params) {
-      t = 0;
-      rng = 4242;
-      decayed = new Array<boolean>(TOTAL).fill(false);
-      histN = [[0, TOTAL]];
-      lastHalfLife = num(params, 'halfLife', 6.0);
+      initDecay(getDecayCfg(params));
     },
     step(dt, params) {
-      const halfLife = num(params, 'halfLife', 6.0);
-      if (halfLife !== lastHalfLife) {
-        lastHalfLife = halfLife;
+      const cfg = getDecayCfg(params);
+      if (cfg.sig !== lastSig) {
+        initDecay(cfg);
       }
-      const lambda = Math.LN2 / Math.max(0.5, halfLife);
+      const lambda = Math.LN2 / Math.max(0.5, cfg.halfLife);
       const pStep = 1 - Math.exp(-lambda * dt);
 
       t += dt;
-      let alive = 0;
-      for (let i = 0; i < TOTAL; i++) {
-        if (!decayed[i]) {
-          if (rand() < pStep) {
-            decayed[i] = true;
-          } else {
-            alive += 1;
+      if (totalN === GRID_CELLS) {
+        let alive = 0;
+        for (let i = 0; i < GRID_CELLS; i++) {
+          if (!gridDecayed[i]) {
+            if (rand() < pStep) {
+              gridDecayed[i] = true;
+            } else {
+              alive += 1;
+            }
+          }
+        }
+        aliveN = alive;
+      } else {
+        // Exact stochastic Bernoulli trials across all N = 1 000 or 10 000 individual nuclei!
+        let decays = 0;
+        for (let i = 0; i < aliveN; i++) {
+          if (rand() < pStep) decays += 1;
+        }
+        aliveN = Math.max(0, aliveN - decays);
+        // Sync 144 visual grid cells proportionally to live surviving fraction
+        const targetAliveCells = Math.round((aliveN / totalN) * GRID_CELLS);
+        let curAliveCells = 0;
+        for (let i = 0; i < GRID_CELLS; i++) if (!gridDecayed[i]) curAliveCells++;
+        while (curAliveCells > targetAliveCells) {
+          const pick = Math.floor(rand() * GRID_CELLS);
+          if (!gridDecayed[pick]) {
+            gridDecayed[pick] = true;
+            curAliveCells--;
           }
         }
       }
-      histN.push([t, alive]);
+
+      histN.push([t, aliveN]);
       if (histN.length > 260) histN.shift();
     },
     snapshot(params) {
-      const halfLife = num(params, 'halfLife', 6.0);
+      const cfg = getDecayCfg(params);
+      if (cfg.sig !== lastSig) {
+        initDecay(cfg);
+      }
+      const halfLife = cfg.halfLife;
       const lambda = Math.LN2 / Math.max(0.5, halfLife);
-      let alive = 0;
       const bodies: SceneBody3D[] = [
         { id: 'decay-tray', kind: 'box', position: [0, 0.1, 0], scale: [5.4, 0.14, 5.4], material: 'matteObsidian' },
       ];
@@ -919,8 +974,7 @@ export function createRadioactiveDecayRuntime(): ExperimentRuntime {
       for (let r = 0; r < GRID_N; r++) {
         for (let c = 0; c < GRID_N; c++) {
           const idx = r * GRID_N + c;
-          const isDecayed = decayed[idx];
-          if (!isDecayed) alive += 1;
+          const isDecayed = gridDecayed[idx];
           bodies.push({
             id: `nuc-${idx}`,
             kind: 'sphere',
@@ -934,13 +988,13 @@ export function createRadioactiveDecayRuntime(): ExperimentRuntime {
       const xMax = Math.max(15, t + 1);
       const theoryPts: Array<[number, number]> = [];
       for (let tt = 0; tt <= xMax; tt += xMax / 70) {
-        theoryPts.push([tt, TOTAL * Math.exp(-lambda * tt)]);
+        theoryPts.push([tt, totalN * Math.exp(-lambda * tt)]);
       }
 
-      const activity = lambda * alive;
-      // C-14 model age if fraction alive/TOTAL is interpreted as remaining C-14 ratio
-      const frac = Math.max(1 / TOTAL, alive / TOTAL);
-      const c14AgeYears = -Math.log(frac) / (Math.LN2 / 5730);
+      const activity = lambda * aliveN;
+      const frac = Math.max(1 / totalN, aliveN / totalN);
+      const realHalfLifeVal = cfg.isoKey === 'custom' ? halfLife : cfg.iso.realHalfLife;
+      const modelAgeReal = -Math.log(frac) / (Math.LN2 / realHalfLifeVal);
 
       return {
         experimentId: 'nuc-decay',
@@ -951,7 +1005,7 @@ export function createRadioactiveDecayRuntime(): ExperimentRuntime {
             id: 'decay-act',
             origin: [0, 0.6, 0],
             dir: [0, 1, 0],
-            length: Math.max(0.25, Math.min(2.2, (alive / TOTAL) * 2.0)),
+            length: Math.max(0.25, Math.min(2.2, (aliveN / totalN) * 2.0)),
             accent: 'lorentz',
             label: 'A(t) = \\lambda N(t)',
             layer: 'fieldVectors',
@@ -962,7 +1016,12 @@ export function createRadioactiveDecayRuntime(): ExperimentRuntime {
         ],
         trails: [],
         annotations: [
-          { id: 'ann-dec-grid', position: [0, 1.2, 2.4], title: `Monte-Carlo-Präparat (${TOTAL} Kerne)`, detail: 'Jeder gelbe Mutterkern zerfällt völlig zufällig mit konstanter Wahrscheinlichkeit $\\lambda \\cdot \\Delta t$ — erst das große Ensemble ergibt die glatte Exponentialkurve.' },
+          {
+            id: 'ann-dec-grid',
+            position: [0, 1.2, 2.4],
+            title: `Monte-Carlo (${totalN.toLocaleString('de-DE')} Kerne · Lauf #${cfg.runSeed})`,
+            detail: `Nuklid ${cfg.iso.label}: statistische Schwankung $\\propto 1/\\sqrt{N_0}$ sinkt stark bei $N_0 = 10\\,000$.`,
+          },
         ],
         cameraPresets: [
           { id: 'overview', label: 'Gesamt', position: [4.2, 5.2, 5.6], target: [0, 0.4, 0] },
@@ -971,47 +1030,75 @@ export function createRadioactiveDecayRuntime(): ExperimentRuntime {
         coordinateLegend: { xAxis: '+x: Gitterbreite', yAxis: '+y: Aktivität A(t)', zAxis: '+z: Gittertiefe' },
         view2D: {
           kind: 'nuclide',
-          title: '2D-Nuklidkarte (C-14 β⁻-Zerfall → N-14 & Stabilitätslinie)',
-          selectedZ: 6,
-          selectedN: 8,
-          nuclideLabel: 'Kohlenstoff ¹⁴C (T½ = 5730 a · β⁻)',
-          bindPerNucMeV: 7.52,
-          massDefectU: 0.113,
+          title: `2D-Nuklidkarte (${cfg.iso.label} · Stabilitätslinie)`,
+          selectedZ: cfg.iso.Z,
+          selectedN: cfg.iso.N,
+          nuclideLabel: `${cfg.iso.label} (T½ = ${realHalfLifeVal} ${cfg.iso.realUnit})`,
+          bindPerNucMeV: cfg.iso.bindPerNucMeV,
+          massDefectU: cfg.iso.massDefectU,
         },
         plot: {
-          title: 'Radioaktiver Zerfall N(t) = N₀ · e^(−λ·t)',
+          title: `Radioaktiver Zerfall N(t) = N₀ · e^(−λ·t) (N₀ = ${totalN.toLocaleString('de-DE')}, Lauf #${cfg.runSeed})`,
           xLabel: 'Zeit t [s]',
           yLabel: 'Mutterkerne N(t)',
           xMin: 0,
           xMax,
           yMin: 0,
-          yMax: TOTAL + 8,
+          yMax: totalN * 1.06,
           cursorX: halfLife,
           series: [
             { id: 'decay-theo', label: 'Theorie N₀·e^(−λt)', accent: 'magnetic', points: theoryPts },
-            { id: 'decay-mc', label: 'Monte-Carlo N(t)', accent: 'electric', points: histN },
+            { id: 'decay-mc', label: `Monte-Carlo N(t) (Lauf #${cfg.runSeed})`, accent: 'electric', points: histN },
           ],
         },
         readouts: [
-          { label: 'Mutterkerne N(t)', value: `${alive} / ${TOTAL}`, unit: '', accent: 'electric' },
-          { label: 'Zerfallskonstante λ', value: lambda.toFixed(3), unit: '1/s', accent: 'magnetic' },
-          { label: 'Aktivität A(t)', value: activity.toFixed(1), unit: 'Bq', accent: 'lorentz' },
-          { label: 'C-14-Modellalter', value: `${Math.round(c14AgeYears)}`, unit: 'Jahre', accent: 'motion' },
+          { label: 'Mutterkerne $N(t)$', value: `${aliveN.toLocaleString('de-DE')} / ${totalN.toLocaleString('de-DE')}`, unit: '', accent: 'electric' },
+          { label: 'Zerfallskonstante $\\lambda$', value: lambda.toFixed(3).replace('.', ','), unit: '1/s', accent: 'magnetic' },
+          { label: 'Aktivität $A(t)$', value: activity.toFixed(1).replace('.', ','), unit: 'Bq', accent: 'lorentz' },
+          { label: `${cfg.isoKey === 'custom' ? 'Modellzeit' : 'Nuklid-Alter'} (${cfg.isoKey})`, value: modelAgeReal >= 100 ? `${Math.round(modelAgeReal)}` : modelAgeReal.toFixed(2).replace('.', ','), unit: cfg.iso.realUnit, accent: 'motion' },
         ],
         causalStepIndex: t < halfLife ? 1 : t < 2 * halfLife ? 2 : 3,
-        statusText: `Nach t = ${t.toFixed(1)} s (${(t / halfLife).toFixed(2)} Halbwertszeiten) leben noch ${alive} von ${TOTAL} Kernen (${((alive / TOTAL) * 100).toFixed(0)} %).`,
-        metrics: { alive, total: TOTAL, halfLife, t, frac: alive / TOTAL },
+        statusText: `${cfg.iso.label} ($T_{1/2} = ${realHalfLifeVal}\\,\\text{${cfg.iso.realUnit}}$): nach $t = ${t.toFixed(1).replace('.', ',')}\\,\\text{s}$ (${(t / halfLife).toFixed(2).replace('.', ',')} HWZ, Lauf #${cfg.runSeed}) leben noch ${aliveN.toLocaleString('de-DE')} von ${totalN.toLocaleString('de-DE')} Kernen (${((aliveN / totalN) * 100).toFixed(1).replace('.', ',')} %).`,
+        metrics: { alive: aliveN, total: totalN, halfLife, t, frac: aliveN / totalN, runSeed: cfg.runSeed },
       };
     },
   };
 }
 
+/**
+ * Exact Bethe-Weizsäcker semi-empirical mass formula (SEMF) including volume,
+ * surface, Coulomb, asymmetry, and even/odd pairing terms (MeV).
+ */
+function betheWeizsaeckerPerNucleonMeV(Z: number, A: number): number {
+  if (A <= 1) return 0;
+  const N = A - Z;
+  const aV = 15.75;
+  const aS = 17.8;
+  const aC = 0.711;
+  const aA = 23.7;
+  const aP = 11.18;
+  const pairing =
+    A % 2 === 1 ? 0 : Z % 2 === 0 && N % 2 === 0 ? aP / Math.sqrt(A) : -aP / Math.sqrt(A);
+  const eBind =
+    aV * A -
+    aS * Math.pow(A, 2 / 3) -
+    aC * ((Z * (Z - 1)) / Math.pow(A, 1 / 3)) -
+    aA * (((A - 2 * Z) * (A - 2 * Z)) / A) +
+    pairing;
+  return Math.max(0, eBind / A);
+}
+
+// Compact AME2020 nuclear binding energy & mass-defect reference table
 const NUCLIDES: Record<string, { name: string; Z: number; A: number; bindPerNucMeV: number; massDefectU: number }> = {
-  H2: { name: 'Deuterium ²H', Z: 1, A: 2, bindPerNucMeV: 1.11, massDefectU: 0.00239 },
-  He4: { name: 'Helium ⁴He', Z: 2, A: 4, bindPerNucMeV: 7.07, massDefectU: 0.03038 },
-  C12: { name: 'Kohlenstoff ¹²C', Z: 6, A: 12, bindPerNucMeV: 7.68, massDefectU: 0.09894 },
-  Fe56: { name: 'Eisen ⁵⁶Fe (Maximum)', Z: 26, A: 56, bindPerNucMeV: 8.79, massDefectU: 0.52846 },
-  U235: { name: 'Uran ²³⁵U', Z: 92, A: 235, bindPerNucMeV: 7.59, massDefectU: 1.91509 },
+  H2: { name: 'Deuterium ²H', Z: 1, A: 2, bindPerNucMeV: 1.1123, massDefectU: 0.002388 },
+  H3: { name: 'Tritium ³H', Z: 1, A: 3, bindPerNucMeV: 2.8273, massDefectU: 0.009106 },
+  He4: { name: 'Helium ⁴He (doppelt magisch)', Z: 2, A: 4, bindPerNucMeV: 7.0739, massDefectU: 0.030377 },
+  C12: { name: 'Kohlenstoff ¹²C', Z: 6, A: 12, bindPerNucMeV: 7.6801, massDefectU: 0.098940 },
+  O16: { name: 'Sauerstoff ¹⁶O (doppelt magisch)', Z: 8, A: 16, bindPerNucMeV: 7.9762, massDefectU: 0.137005 },
+  Fe56: { name: 'Eisen ⁵⁶Fe', Z: 26, A: 56, bindPerNucMeV: 8.7904, massDefectU: 0.528479 },
+  Ni62: { name: 'Nickel ⁶²Ni (absolutes Maximum)', Z: 28, A: 62, bindPerNucMeV: 8.7945, massDefectU: 0.585361 },
+  U235: { name: 'Uran ²³⁵U', Z: 92, A: 235, bindPerNucMeV: 7.5909, massDefectU: 1.915091 },
+  U238: { name: 'Uran ²³⁸U', Z: 92, A: 238, bindPerNucMeV: 7.5701, massDefectU: 1.934242 },
 };
 
 /** 4.4 Kernenergie: U-235 Kettenreaktion, Massendefekt & Fe-56 Bindungsenergie-Kurve */
@@ -1142,17 +1229,21 @@ export function createFissionRuntime(): ExperimentRuntime {
         });
       }
 
-      // Fe-56 Binding Energy per Nucleon Curve (Bethe-Weizsäcker semi-empirical approximation)
-      const bindCurve: Array<[number, number]> = [];
-      for (let A = 2; A <= 240; A += 3) {
-        // Clean smooth fit peaking near Fe-56 (8.79 MeV)
-        const eb =
-          A <= 4
-            ? 1.1 + (A - 2) * 2.98
-            : 15.75 - 17.8 / Math.pow(A, 1 / 3) - 0.711 * (0.21 * A * A) / Math.pow(A, 4 / 3) - 23.7 * 0.008;
-        const clamped = Math.max(1.1, Math.min(8.85, eb + (A > 4 && A < 20 ? 0.35 : 0.45)));
-        bindCurve.push([A, clamped]);
+      // Exact Bethe-Weizsäcker SEMF curve along valley of beta stability + AME2020 reference peaks
+      const bindCurve: Array<[number, number]> = [
+        [2, NUCLIDES.H2.bindPerNucMeV],
+        [3, NUCLIDES.H3.bindPerNucMeV],
+        [4, NUCLIDES.He4.bindPerNucMeV],
+        [12, NUCLIDES.C12.bindPerNucMeV],
+        [16, NUCLIDES.O16.bindPerNucMeV],
+      ];
+      for (let A = 20; A <= 240; A += 4) {
+        const zOpt = Math.max(1, Math.round(A / (2 + 0.0157 * Math.pow(A, 2 / 3))));
+        bindCurve.push([A, betheWeizsaeckerPerNucleonMeV(zOpt, A)]);
       }
+      const amePoints: Array<[number, number]> = Object.values(NUCLIDES)
+        .sort((a, b) => a.A - b.A)
+        .map((n) => [n.A, n.bindPerNucMeV]);
 
       const regime = kEff < 0.94 ? 'unterkritisch' : kEff > 1.06 ? 'überkritisch' : 'kritisch (≈ 1)';
 
@@ -1196,7 +1287,7 @@ export function createFissionRuntime(): ExperimentRuntime {
           massDefectU: nuc.massDefectU,
         },
         plot: {
-          title: 'Mittlere Bindungsenergie pro Nukleon E_B / A (Fe-56)',
+          title: 'Mittlere Bindungsenergie pro Nukleon E_B / A (Bethe-Weizsäcker & AME2020)',
           xLabel: 'Massenzahl A',
           yLabel: 'E_B / A [MeV]',
           xMin: 0,
@@ -1204,7 +1295,10 @@ export function createFissionRuntime(): ExperimentRuntime {
           yMin: 0,
           yMax: 9.6,
           cursorX: nuc.A,
-          series: [{ id: 'fe56', label: 'Bindungsenergie pro Nukleon', accent: 'electric', points: bindCurve }],
+          series: [
+            { id: 'bw-semf', label: 'Bethe-Weizsäcker (SEMF)', accent: 'electric', points: bindCurve },
+            { id: 'ame2020', label: 'AME2020-Referenznuklide', accent: 'magnetic', points: amePoints },
+          ],
         },
         statusBadge: kEff < 0.94
           ? { label: 'Unterkritisch (k < 1)', detail: 'Kettenreaktion klingt ab', tone: 'neutral' }

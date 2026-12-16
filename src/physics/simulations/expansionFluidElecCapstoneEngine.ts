@@ -1,4 +1,5 @@
 import { CONST } from '../constants';
+import { rk45Integrate } from '../integrators/rk45';
 import type {
   ExperimentRuntime,
   ExperimentSnapshot,
@@ -1180,31 +1181,46 @@ export function createCapReentryRuntime(): ExperimentRuntime {
     step(dt, params) {
       if (outcome !== 'flying') return;
       const cfg = getCfg(params);
-      const sub = 6;
-      const h = (dt * 22) / sub; // accelerated real-time mission (~15 s)
+      const dtMission = Math.min(0.08, dt) * 22; // accelerated real-time mission (~15 s)
       const rE = 6371000;
       const ballCoeff = 320; // kg/m^2
 
-      for (let i = 0; i < sub; i++) {
+      const deriv = (_tt: number, s: readonly number[]): number[] => {
+        const v = Math.max(150, s[0]);
+        const gamRad = Math.max((-75 * Math.PI) / 180, Math.min((25 * Math.PI) / 180, s[1]));
+        const altM = Math.max(0, s[2]);
+        const tempK = Math.max(250, s[3]);
+
+        const rho = 1.225 * Math.exp(-altM / 7200);
+        const dragAcc = (0.5 * rho * v * v) / ballCoeff;
+        const liftAcc = dragAcc * cfg.liftToDrag;
+        const gLocal = CONST.g * Math.pow(rE / (rE + altM), 2);
+
+        const qHeat = 1.83e-4 * Math.sqrt(rho / 2.2) * Math.pow(v, 3);
+        const tEqK = Math.pow(Math.max(350 ** 4, qHeat / (0.85 * 5.67037e-8)), 0.25);
+
+        const dv = -dragAcc - gLocal * Math.sin(gamRad);
+        const dGam = (liftAcc - (gLocal - (v * v) / (rE + altM)) * Math.cos(gamRad)) / v;
+        const dAlt = v * Math.sin(gamRad);
+        const dTemp = (tEqK - tempK) * 0.22;
+        return [dv, dGam, dAlt, dTemp];
+      };
+
+      const segs = 4;
+      const hSeg = dtMission / segs;
+      for (let i = 0; i < segs; i++) {
+        const y0 = [vNowKms * 1000, (gammaDeg * Math.PI) / 180, altKm * 1000, shieldTempC + 273.15];
+        const res = rk45Integrate(deriv, t, y0, hSeg, { rtol: 1e-5, atol: 1e-4, minH: 0.01, maxH: hSeg });
+        t = res.t;
+        vNowKms = Math.max(0.15, res.y[0] / 1000);
+        gammaDeg = Math.max(-75, Math.min(25, (res.y[1] * 180) / Math.PI));
+        altKm = res.y[2] / 1000;
+        shieldTempC = res.y[3] - 273.15;
+
         const v = vNowKms * 1000;
         const rho = 1.225 * Math.exp(-Math.max(0, altKm) / 7.2);
         const dragAcc = (0.5 * rho * v * v) / ballCoeff;
-        const liftAcc = dragAcc * cfg.liftToDrag;
-        const gLocal = CONST.g * Math.pow(rE / (rE + altKm * 1000), 2);
-        const gamRad = (gammaDeg * Math.PI) / 180;
-
-        // Sutton-Graves convective heating + radiative equilibrium shield temperature!
-        const qHeat = 1.83e-4 * Math.sqrt(rho / 2.2) * Math.pow(v, 3); // W/m^2
-        const tEqK = Math.pow(Math.max(350 ** 4, qHeat / (0.85 * 5.67e-8)), 0.25);
-        shieldTempC += (tEqK - 273.15 - shieldTempC) * Math.min(1, h * 0.22);
-
-        gLoad = Math.hypot(dragAcc, liftAcc) / CONST.g;
-        const dv = (-dragAcc - gLocal * Math.sin(gamRad)) * h;
-        const dGam = ((liftAcc - (gLocal - (v * v) / (rE + altKm * 1000)) * Math.cos(gamRad)) / Math.max(150, v)) * h;
-        vNowKms = Math.max(0.15, (v + dv) / 1000);
-        gammaDeg = Math.max(-75, Math.min(25, gammaDeg + (dGam * 180) / Math.PI));
-        altKm += ((v * Math.sin(gamRad)) / 1000) * h;
-        t += h;
+        gLoad = Math.hypot(dragAcc, dragAcc * cfg.liftToDrag) / CONST.g;
 
         if (shieldTempC > 2400 || gLoad > 14.5) {
           outcome = 'burnup';

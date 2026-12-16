@@ -25,4 +25,7 @@ export const ICONS = {
   layers: svg('<path d="M8 2.5L2.2 5.7 8 8.9l5.8-3.2L8 2.5z"/><path d="M2.2 8.6L8 11.8l5.8-3.2"/><path d="M2.2 11.4L8 14.5l5.8-3.1"/>'),
   focus: svg('<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>'),
   keyboard: svg('<rect x="1.8" y="3.8" width="12.4" height="8.4" rx="1.2"/><path d="M4.5 6.8h1M7.5 6.8h1M10.5 6.8h1M5.2 9.6h5.6"/>'),
+  exam: svg('<rect x="3" y="2.2" width="10" height="11.6" rx="1.2"/><path d="M5.5 5.5h5M5.5 8.2h5M5.5 10.9h3.2"/>'),
+  share: svg('<rect x="2.2" y="2.2" width="4.4" height="4.4" rx="0.6"/><rect x="9.4" y="2.2" width="4.4" height="4.4" rx="0.6"/><rect x="2.2" y="9.4" width="4.4" height="4.4" rx="0.6"/><path d="M9.6 9.6h1.6v1.6M12.2 12.2h1.6v1.6M9.6 13.8h1.6"/>'),
+  export: svg('<path d="M8 2.6v7.4M5.2 7.2L8 10l2.8-2.8"/><path d="M3 11.4v1.8h10v-1.8"/>'),
 } as const;

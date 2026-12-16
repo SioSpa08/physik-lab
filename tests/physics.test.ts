@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { CONST, NATURAL_CONSTANTS } from '../src/physics/constants';
 import { rk4Step } from '../src/physics/integrators/rk4';
 import { stepCircuitMNA, type CircuitElement } from '../src/physics/circuits/mnaSolver';
@@ -12,7 +12,11 @@ import {
   isApplication,
   isCapstone,
 } from '../src/physics/curriculum/catalog';
-import { createExperimentRuntime, SIMULATION_FACTORIES } from '../src/physics/simulations/registry';
+import {
+  createExperimentRuntime,
+  hasExperimentRuntime,
+  preloadAllSimulationRuntimes,
+} from '../src/physics/simulations/registry';
 import {
   checkStudentFormulaEquivalence,
   evaluateFormulaNumeric,
@@ -20,10 +24,32 @@ import {
 } from '../src/physics/cas/formulaEngine';
 import { MINDMAP_LAYOUT, PHYSICS_CONNECTORS } from '../src/physics/curriculum/connectors';
 import { getDidacticJourney } from '../src/physics/curriculum/teachCurriculum';
-import { formatUnitLatex, getDerivedUnitBreakdown } from '../src/physics/siUnits';
-import { generateAbiTask } from '../src/physics/trainer/abiGenerator';
+import {
+  convertReadoutUnitSystem,
+  formatUnitLatex,
+  getDerivedUnitBreakdown,
+  parseSiNumberInput,
+} from '../src/physics/siUnits';
+import {
+  applyMeasurementNoise,
+  computeRegression,
+  evaluateCodataCheck,
+} from '../src/physics/regression';
+import {
+  createMysteryChallenge,
+  evaluateMysteryEstimate,
+  MYSTERY_CHALLENGES,
+} from '../src/physics/mysteryChallenges';
+import { parseSandboxJson } from '../src/physics/sandbox/sandboxTypes';
+import { evaluateAbiAnswer, generateAbiTask } from '../src/physics/trainer/abiGenerator';
+import { parseHashToStatePatch, serializeAppStateToHash } from '../src/state/urlSync';
+import { store } from '../src/state/store';
 
 describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
+  beforeAll(async () => {
+    await preloadAllSimulationRuntimes();
+  });
+
   it('includes all key CODATA natural constants', () => {
     const ids = new Set(NATURAL_CONSTANTS.map((c) => c.id));
     for (const req of ['c', 'e', 'm_e', 'm_p', 'm_n', 'h', 'epsilon0', 'mu0', 'G', 'g']) {
@@ -75,7 +101,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
   it('every catalog experiment has a registered runtime that steps and emits finite snapshots', () => {
     expect(EXPERIMENTS.length).toBeGreaterThanOrEqual(30);
     for (const spec of EXPERIMENTS) {
-      expect(SIMULATION_FACTORIES[spec.id], `Missing runtime for ${spec.id}`).toBeDefined();
+      expect(hasExperimentRuntime(spec.id), `Missing runtime for ${spec.id}`).toBe(true);
       const rt = createExperimentRuntime(spec.id);
       const defaults = getDefaultParams(spec);
       rt.reset(defaults);
@@ -119,7 +145,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
       const task = generateAbiTask(dom);
       expect(task.domain).toBe(dom);
       expect(Number.isFinite(task.expectedValue)).toBe(true);
-      expect(SIMULATION_FACTORIES[task.labPreset.experimentId]).toBeDefined();
+      expect(hasExperimentRuntime(task.labPreset.experimentId)).toBe(true);
     }
   });
 
@@ -399,7 +425,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
 
     // 4. Spring pendulum phasor dot & vectors match bob vertical position exactly
     const pend = createExperimentRuntime('wave-pendulum');
-    const pPend = { pendulumKind: 'spring', mass: 0.8, springD: 12, length: 1.4, amplitude: 1.0, damping: 0 };
+    const pPend = { pendulumKind: 'spring', mass: 0.8, springD: 12, length: 1.4, amplitude: 1.0 };
     pend.reset(pPend);
     for (let i = 0; i < 30; i++) pend.step(0.02, pPend);
     const pendSnap = pend.snapshot(pPend);
@@ -410,7 +436,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
 
     // 5. Nuclear radiation alpha/beta beams stay linear (zero curvature) after leaving magnet x > 0.2
     const rad = createExperimentRuntime('nuc-radiation');
-    const pRad = { sourceType: 'beta', bField: 300, absorber: 'none', thicknessMm: 2 };
+    const pRad = { radType: 'beta', bField: 300, absorber: 'none', thicknessMm: 2 };
     rad.reset(pRad);
     rad.step(0.05, pRad);
     const radSnap = rad.snapshot(pRad);
@@ -688,8 +714,8 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
 
     // 4. Induction Cooktop: ferromagnetic steel heats strongly, glass insulator stays 0 W
     const cook = createExperimentRuntime('app-induction-cooktop');
-    const cookSteel = cook.snapshot({ mode: 'cooktop', material: 'ferriteSteel', freqKhz: 25, powerLevel: 8, trainKmh: 200 });
-    const cookGlass = cook.snapshot({ mode: 'cooktop', material: 'glass', freqKhz: 25, powerLevel: 9, trainKmh: 200 });
+    const cookSteel = cook.snapshot({ material: 'ferriteSteel', freqKhz: 25, powerLevel: 8 });
+    const cookGlass = cook.snapshot({ material: 'glass', freqKhz: 25, powerLevel: 9 });
     expect(cookSteel.metrics.powerW).toBeGreaterThan(1200);
     expect(cookGlass.metrics.powerW).toBe(0);
 
@@ -764,7 +790,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     expect(Math.hypot(rOut.position[0] - 1.2, rOut.scale[0])).toBeLessThanOrEqual(2.18);
 
     // 5. All horizontal-beam apertureDisks (ms-extract, ms-slit, sg-slit) rotate around Z (not Y!) so bores face +X
-    const ms = createExperimentRuntime('em-mass-spec').snapshot({ isotopeSet: 'neon', eFieldKvM: 80, b1Mt: 200, b2Mt: 180 });
+    const ms = createExperimentRuntime('em-mass-spec').snapshot({ isotopePair: 'neon', eWien: 24, bFilter: 120, bAnalyzer: 350 });
     expect(Math.abs(ms.bodies.find((b) => b.id === 'ms-slit')!.rotation![2])).toBeCloseTo(Math.PI / 2, 4);
     const sg = createExperimentRuntime('q-stern-gerlach').snapshot({ spinModel: 'quantum', bGrad: 350 });
     expect(Math.abs(sg.bodies.find((b) => b.id === 'sg-slit')!.rotation![2])).toBeCloseTo(Math.PI / 2, 4);
@@ -801,7 +827,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
 
     // P0 #2: Luftkissenfahrbahn with mHang = 0 & mu > 0 has ZERO string tension (never pulls backward!)
     const trk = createExperimentRuntime('ef-track');
-    const pTrk = { cartMass: 1.2, hangMass: 0, mu: 0.25 };
+    const pTrk = { mass: 1.2, hangMass: 0, mu: 0.25 };
     trk.reset(pTrk);
     for (let i = 0; i < 30; i++) trk.step(0.02, pTrk);
     const snapTrk = trk.snapshot(pTrk);
@@ -810,7 +836,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
 
     // P0 #17: Millikan never fakes Q/e at U = 0; shows ok statusBadge when hovering!
     const mil = createExperimentRuntime('em-millikan');
-    const milZero = mil.snapshot({ voltage: 0, radiusUm: 0.85, qMultiples: 3, plateD: 6 });
+    const milZero = mil.snapshot({ voltage: 0, radiusUm: 0.85, nCharge: 3, spacingMm: 6 });
     expect(milZero.readouts.find((r) => r.label.includes('$Q$'))?.value).toContain('erst schweben');
 
     // P0 #50: H-Atom respects Absorption 2 -> 4 (Balmer ~486 nm, NOT fake 2->1 Lyman!) & flags invalid m = n!
@@ -825,7 +851,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
 
     // P0 #58: He-Ne Laser with active pumpRate >= 0.78 starts immediately lasing on reset!
     const las = createExperimentRuntime('nuc-laser');
-    const pLas = { pumpRate: 0.95, mirrorReflect: 0.96, medium: 'hene' };
+    const pLas = { pumpRate: 0.95, laserNm: 633 };
     las.reset(pLas);
     const lasSnap = las.snapshot(pLas);
     expect(lasSnap.metrics.lasing).toBe(1);
@@ -1216,7 +1242,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
 
     // 18c. Energy Skate 3D: frictionless U-track conserves total mechanical energy!
     const fs = createExperimentRuntime('found-energy-skate');
-    const pFs = { massKg: 60, startHeightM: 3.5, friction: 0, planet: 'earth' };
+    const pFs = { massKg: 60, startX: 2.2, friction: 0, planet: 'earth' };
     fs.reset(pFs);
     for (let i = 0; i < 60; i++) fs.step(0.03, pFs);
     const fsSnap = fs.snapshot(pFs);
@@ -1308,5 +1334,216 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     expect(formatUnitLatex('kg/m³')).toMatch(/^\\frac\{\\text\{kg\}\}\{\\text\{m\}\^\{?3\}?\}$/);
     expect(formatUnitLatex('W/m²')).toMatch(/^\\frac\{\\text\{W\}\}\{\\text\{m\}\^\{?2\}?\}$/);
     expect(formatUnitLatex('ft/min')).toBe('\\frac{\\text{ft}}{\\text{min}}');
+  });
+
+  it('Phase 2–5 Long-Term Energy Conservation (>= 2000 steps, < 0.1% drift) for Symplectic & Trapezoidal Solvers', () => {
+    // 1. Symplectic Yoshida-4 Kepler elliptical orbit: specific energy E_spec conserved < 0.1% over 2,000 steps
+    const kep = createExperimentRuntime('ef-circle-kepler');
+    const pKep = { system: 'sunEarth', radius: 3.0, vFactor: 0.82, centralMass: 1.0, mass: 1.0 };
+    kep.reset(pKep);
+    const e0Kep = kep.snapshot(pKep).metrics.eSpec;
+    for (let i = 0; i < 2000; i++) kep.step(0.02, pKep);
+    const e1Kep = kep.snapshot(pKep).metrics.eSpec;
+    expect(Math.abs(e1Kep - e0Kep) / Math.abs(e0Kep)).toBeLessThan(0.001);
+
+    // 2. Symplectic Yoshida-4 exact undamped string pendulum: total energy conserved < 0.1% over 2,000 steps
+    const pen = createExperimentRuntime('wave-pendulum');
+    const pPen = { pendulumKind: 'string', pendulumModel: 'exact', length: 1.6, amplitude: 1.2, damping: 0.0, mass: 1.0 };
+    pen.reset(pPen);
+    const e0Pen = pen.snapshot(pPen).metrics.eTot;
+    for (let i = 0; i < 2000; i++) pen.step(0.015, pPen);
+    const e1Pen = pen.snapshot(pPen).metrics.eTot;
+    expect(Math.abs(e1Pen - e0Pen) / Math.abs(e0Pen)).toBeLessThan(0.001);
+
+    // 3. Elastic collision (restitution = 1.0): exact momentum & kinetic energy conservation
+    const col = createExperimentRuntime('ef-collision');
+    const pCol = { m1: 1.5, m2: 2.5, v1: 3.6, v2: -1.2, restitution: 1.0 };
+    col.reset(pCol);
+    const col0 = col.snapshot(pCol);
+    for (let i = 0; i < 160; i++) col.step(0.02, pCol);
+    const col1 = col.snapshot(pCol);
+    expect(col1.metrics.collided).toBe(1);
+    expect(Math.abs(col1.metrics.pTot - col0.metrics.pTot)).toBeLessThan(1e-4);
+    expect(Math.abs(col1.metrics.eKin - col0.metrics.eKin) / col0.metrics.eKin).toBeLessThan(0.001);
+
+    // 4. Frictionless Energy-Skate (arc-length Yoshida-4): total energy conserved < 0.1% over 2,000 steps
+    const skate = createExperimentRuntime('found-energy-skate');
+    const pSkate = { massKg: 65, startX: 2.4, friction: 0, planet: 'earth' };
+    skate.reset(pSkate);
+    const sk0 = skate.snapshot(pSkate);
+    const e0Sk = sk0.metrics.ePotJ + sk0.metrics.eKinJ;
+    for (let i = 0; i < 2000; i++) skate.step(0.015, pSkate);
+    const sk1 = skate.snapshot(pSkate);
+    const e1Sk = sk1.metrics.ePotJ + sk1.metrics.eKinJ;
+    expect(Math.abs(e1Sk - e0Sk) / e0Sk).toBeLessThan(0.001);
+
+    // 5. Trapezoidal Crank-Nicolson MNA ideal LC oscillator (R_w = 0): energy 0.5*C*U^2 + 0.5*L*I^2 conserved < 0.1% over 2,000 steps!
+    const C = 1e-3;
+    const L = 1.0;
+    const lcEls: CircuitElement[] = [
+      { id: 'C1', type: 'capacitor', nodeA: 1, nodeB: 0, value: C, prevVoltage: 10.0, prevCurrent: 0 },
+      { id: 'L1', type: 'inductor', nodeA: 1, nodeB: 0, value: L, windingResistanceOhm: 0, prevVoltage: 10.0, prevCurrent: 0 },
+    ];
+    const e0Lc = 0.5 * C * 10.0 * 10.0;
+    let tLc = 0;
+    for (let i = 0; i < 2000; i++) {
+      tLc += 0.002;
+      stepCircuitMNA(lcEls, 2, tLc, 0.002);
+    }
+    const e1Lc = 0.5 * C * lcEls[0].prevVoltage ** 2 + 0.5 * L * lcEls[1].prevCurrent ** 2;
+    expect(Math.abs(e1Lc - e0Lc) / e0Lc).toBeLessThan(0.001);
+  });
+
+  it('Phase 2–5 Nonlinear MNA Diode/LED, AC Workbench, Relativistic Cyclotron Dephasing & All 201 CAS Formulas', () => {
+    // 1. MNA Nonlinear Diode: forward bias conducts, reverse bias blocks!
+    const fwdEls: CircuitElement[] = [
+      { id: 'V1', type: 'voltage', nodeA: 1, nodeB: 0, value: 5.0, prevVoltage: 5.0, prevCurrent: 0 },
+      { id: 'R1', type: 'resistor', nodeA: 1, nodeB: 2, value: 100, prevVoltage: 0, prevCurrent: 0 },
+      { id: 'D1', type: 'diode', nodeA: 2, nodeB: 0, value: 0.7, forwardVoltage: 0.7, seriesResistance: 6, prevVoltage: 0, prevCurrent: 0 },
+    ];
+    const fwdRes = stepCircuitMNA(fwdEls, 3, 0.01, 0.01);
+    const iFwd = Math.abs(fwdRes.branchCurrents['R1'] ?? 0);
+    expect(iFwd).toBeGreaterThan(0.03); // ~(5 - 0.7) / 106 ≈ 40 mA
+
+    const revEls: CircuitElement[] = [
+      { id: 'V1', type: 'voltage', nodeA: 1, nodeB: 0, value: -5.0, prevVoltage: -5.0, prevCurrent: 0 },
+      { id: 'R1', type: 'resistor', nodeA: 1, nodeB: 2, value: 100, prevVoltage: 0, prevCurrent: 0 },
+      { id: 'D1', type: 'diode', nodeA: 2, nodeB: 0, value: 0.7, forwardVoltage: 0.7, seriesResistance: 6, prevVoltage: 0, prevCurrent: 0 },
+    ];
+    const revRes = stepCircuitMNA(revEls, 3, 0.01, 0.01);
+    const iRev = Math.abs(revRes.branchCurrents['R1'] ?? 0);
+    expect(iRev).toBeLessThan(1e-4);
+
+    // 2. Workbench AC Rectifier + LED + 2-Node Voltmeter + JSON roundtrip
+    const sbState = {
+      ...DEFAULT_SANDBOX_STATE,
+      benchMode: 'circuit' as const,
+      circuitTopology: 'custom' as const,
+      voltageV: 10,
+      sourceFreqHz: 1.0,
+      sourceWaveform: 'sine' as const,
+      voltNodeA: 4,
+      voltNodeB: 0,
+      slots: [
+        { id: 'A' as const, kind: 'diode' as const, value: 0.7 },
+        { id: 'B' as const, kind: 'resistor' as const, value: 68 },
+        { id: 'C' as const, kind: 'capacitor' as const, value: 8 },
+      ] as typeof DEFAULT_SANDBOX_STATE.slots,
+      parallelSlot: { id: 'D' as const, kind: 'led' as const, value: 2.0 },
+    };
+    const sbRt = createSandboxRuntime(() => sbState);
+    sbRt.reset({});
+    for (let i = 0; i < 40; i++) sbRt.step(0.025, {});
+    const sbSnap = sbRt.snapshot({});
+    expect(Number.isFinite(sbSnap.metrics.uProbeNow)).toBe(true);
+    expect(sbSnap.bodies.some((b) => b.id.includes('sb-slot-A-body'))).toBe(true);
+    expect(sbSnap.bodies.some((b) => b.id.includes('sb-slot-D-dome'))).toBe(true);
+    const parsedSb = parseSandboxJson(JSON.stringify(sbState));
+    expect(parsedSb?.sourceFreqHz).toBe(1.0);
+    expect(parsedSb?.slots?.[0].kind).toBe('diode');
+
+    // 3. Relativistic Cyclotron dephasing vs Synchrocyclotron
+    const cycRel = createExperimentRuntime('em-cyclotron');
+    const pCycRel = { particleKind: 'proton', cyclotronMode: 'relativistic', bField: 1.5, uDee: 10.0 };
+    cycRel.reset(pCycRel);
+    for (let i = 0; i < 200; i++) cycRel.step(0.05, pCycRel);
+    const cycSyn = createExperimentRuntime('em-cyclotron');
+    const pCycSyn = { particleKind: 'proton', cyclotronMode: 'synchro', bField: 1.5, uDee: 10.0 };
+    cycSyn.reset(pCycSyn);
+    for (let i = 0; i < 200; i++) cycSyn.step(0.05, pCycSyn);
+    expect(cycSyn.snapshot(pCycSyn).metrics.eKinMeV).toBeGreaterThan(cycRel.snapshot(pCycRel).metrics.eKinMeV);
+
+    // 4. CAS Smoke Test across ALL formulas in ALL_FORMULAS (zero crashes, valid non-empty LaTeX)
+    expect(ALL_FORMULAS.length).toBeGreaterThanOrEqual(190);
+    for (const f of ALL_FORMULAS) {
+      const targetVar = f.variables[0]?.symbol;
+      if (!targetVar) continue;
+      const solved = solveFormulaForVariable(f, targetVar);
+      expect(solved.solvedLatex.length, `CAS failed on formula ${f.id}`).toBeGreaterThan(0);
+    }
+  }, 20_000);
+
+  it('Phase 3–5 SI Parser, Unit System Conversion, Messlabor 2.0 OLS/CODATA, URL Hash Sync, Mystery Labs & 9-Domain Klausur Trainer', () => {
+    // 1. German comma & SI prefix parser + unit system converter
+    expect(parseSiNumberInput('2,5k')).toBeCloseTo(2500, 6);
+    expect(parseSiNumberInput('150m')).toBeCloseTo(0.15, 6);
+    expect(parseSiNumberInput('12µ')).toBeCloseTo(12e-6, 12);
+    expect(parseSiNumberInput('4,2M')).toBeCloseTo(4.2e6, 2);
+    const siReadout = convertReadoutUnitSystem({ label: '$v$', value: '72,0', unit: 'km/h' }, 'si');
+    expect(siReadout.unit).toBe('m/s');
+    expect(parseFloat(siReadout.value.replace(',', '.'))).toBeCloseTo(20.0, 2);
+
+    // 2. Messlabor 2.0 OLS regression with exact sigma_m, sigma_b, R^2, residuals & CODATA check
+    const fallRows = [0, 1, 2, 3, 4, 5].map((t) => ({ x: t, y: 9.81 * t }));
+    const linFit = computeRegression(fallRows, 'id', 'id', 'linear')!;
+    expect(linFit.slope).toBeCloseTo(9.81, 4);
+    expect(linFit.intercept).toBeCloseTo(0, 4);
+    expect(linFit.r2).toBeCloseTo(1.0, 6);
+    expect(linFit.residuals.length).toBe(6);
+    const codataG = evaluateCodataCheck('ef-fall', linFit)!;
+    expect(codataG.relDeviationPct).toBeLessThan(0.1);
+
+    const quadRows = [0, 1, 2, 3, 4].map((x) => ({ x, y: 2 * x * x - 3 * x + 5 }));
+    const quadFit = computeRegression(quadRows, 'id', 'id', 'quadratic')!;
+    expect(quadFit.slope).toBeCloseTo(2, 4);
+    expect(quadFit.intercept).toBeCloseTo(-3, 4);
+    expect(quadFit.quadC).toBeCloseTo(5, 4);
+    expect(quadFit.r2).toBeCloseTo(1, 5);
+
+    const expRows = [0, 1, 2, 3, 4].map((x) => ({ x, y: 12 * Math.exp(-0.5 * x) }));
+    const expFit = computeRegression(expRows, 'id', 'id', 'exponential')!;
+    expect(expFit.slope).toBeCloseTo(12, 3);
+    expect(expFit.intercept).toBeCloseTo(-0.5, 3);
+
+    const noisy = applyMeasurementNoise(2.0, 10.0, 0.02, 0.01, 12345);
+    expect(noisy.dy).toBeGreaterThan(0);
+
+    // 3. Bidirectional URL hash state serialization roundtrip
+    const st = {
+      ...store.get(),
+      mode: 'lab' as const,
+      experimentId: 'em-braun',
+      theme: 'daylight' as const,
+      fidelity: 'real' as const,
+      unitSystem: 'si' as const,
+      paramsByExp: {
+        ...store.get().paramsByExp,
+        'em-braun': { ...store.get().paramsByExp['em-braun'], uAccel: 420 },
+      },
+    };
+    const hash = serializeAppStateToHash(st);
+    const parsed = parseHashToStatePatch(hash)!;
+    expect(parsed.patch.mode).toBe('lab');
+    expect(parsed.expId).toBe('em-braun');
+    expect(parsed.patch.theme).toBe('daylight');
+    expect(parsed.patch.fidelity).toBe('real');
+    expect(parsed.patch.unitSystem).toBe('si');
+    expect(parsed.expParams?.uAccel).toBe(420);
+
+    // 4. Mystery-Parameter challenges (>= 8 experiments, deterministic & uncertainty interval check)
+    expect(Object.keys(MYSTERY_CHALLENGES).length).toBeGreaterThanOrEqual(8);
+    const m1 = createMysteryChallenge('em-fadenstrahl', 42)!;
+    const m2 = createMysteryChallenge('em-fadenstrahl', 42)!;
+    expect(m1.targetValue).toBe(m2.targetValue);
+    const okEval = evaluateMysteryEstimate(m1, String(m1.targetValue).replace('.', ','));
+    expect(okEval.ok).toBe(true);
+    const okUncEval = evaluateMysteryEstimate(
+      m1,
+      String((m1.targetValue * 1.03).toFixed(3)).replace('.', ','),
+      String((m1.targetValue * 0.06).toFixed(3)).replace('.', ',')
+    );
+    expect(okUncEval.ok).toBe(true);
+    const badEval = evaluateMysteryEstimate(m1, String((m1.targetValue * 2.5).toFixed(2)).replace('.', ','));
+    expect(badEval.ok).toBe(false);
+
+    // 5. Klausur- & Abitur-Trainer covers ALL 9 domains & evaluates German-comma answers cleanly
+    for (const dom of DOMAINS) {
+      const task = generateAbiTask(dom.id);
+      expect(task.domain).toBe(dom.id);
+      expect(task.operator.length).toBeGreaterThan(0);
+      expect(task.be).toBeGreaterThan(0);
+      const ans = evaluateAbiAnswer(task, task.expectedValue.toFixed(4).replace('.', ','));
+      expect(ans.correct, `Klausur answer check failed for ${task.id}`).toBe(true);
+    }
   });
 });

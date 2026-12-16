@@ -1,4 +1,5 @@
 import { CONST } from '../constants';
+import { rk45Integrate } from '../integrators/rk45';
 import type {
   ExperimentRuntime,
   ExperimentSnapshot,
@@ -615,33 +616,88 @@ export function createExoplanetRuntime(): ExperimentRuntime {
 /** 6.2 Swing-by-Manöver & Lagrange-Punkte (L1–L5) (2D-Präzision Orbital-Sandbox + Drag) */
 export function createSwingbyLagrangeRuntime(): ExperimentRuntime {
   let t = 0;
+  let cachedFlybySig = '';
+  let cachedTrajPts: Array<[number, number]> = [];
+  let cachedDeflRad = 0;
+
+  const integrateHyperbolicFlyby = (approachKm: number, vInfKms: number) => {
+    const sig = `${approachKm.toFixed(1)}|${vInfKms.toFixed(3)}`;
+    if (sig === cachedFlybySig && cachedTrajPts.length > 0) {
+      return { trajPts: cachedTrajPts, deflRad: cachedDeflRad };
+    }
+    const muJ = 1.26686e8; // Jupiter GM in km^3 / s^2
+    const rp = approachKm * 1000; // periapsis radius in km
+    const eHyp = 1 + (rp * vInfKms * vInfKms) / muJ;
+    const vPeri = Math.sqrt(vInfKms * vInfKms + (2 * muJ) / rp);
+
+    // Integrate backward & forward from periapsis (0, rp) with adaptive Dormand-Prince RK45
+    const deriv = (_tt: number, s: readonly number[]): number[] => {
+      const r2 = s[0] * s[0] + s[1] * s[1];
+      const r3 = Math.max(1e6, r2 * Math.sqrt(r2));
+      return [s[2], s[3], (-muJ * s[0]) / r3, (-muJ * s[1]) / r3];
+    };
+
+    const spanS = Math.min(2.6e6, Math.max(2.5e5, (rp * 5.2) / Math.max(2, vInfKms)));
+    const halfSamples = 24;
+    const stepS = spanS / halfSamples;
+
+    const backPts: Array<[number, number]> = [];
+    let sb = [0, rp, vPeri, 0];
+    let tb = 0;
+    for (let i = 1; i <= halfSamples; i++) {
+      const res = rk45Integrate(deriv, tb, sb, -stepS, { rtol: 1e-6, atol: 1e-4, minH: 10, maxH: stepS });
+      sb = res.y;
+      tb = res.t;
+      backPts.push([sb[0], sb[1]]);
+    }
+    const vInVec: [number, number] = [sb[2], sb[3]];
+
+    const fwdPts: Array<[number, number]> = [];
+    let sf = [0, rp, vPeri, 0];
+    let tf = 0;
+    for (let i = 1; i <= halfSamples; i++) {
+      const res = rk45Integrate(deriv, tf, sf, stepS, { rtol: 1e-6, atol: 1e-4, minH: 10, maxH: stepS });
+      sf = res.y;
+      tf = res.t;
+      fwdPts.push([sf[0], sf[1]]);
+    }
+    const vOutVec: [number, number] = [sf[2], sf[3]];
+
+    const dot = vInVec[0] * vOutVec[0] + vInVec[1] * vOutVec[1];
+    const mag = Math.max(1e-9, Math.hypot(vInVec[0], vInVec[1]) * Math.hypot(vOutVec[0], vOutVec[1]));
+    const deflRad = Math.acos(Math.max(-1, Math.min(1, dot / mag)));
+
+    const rawPts: Array<[number, number]> = [...backPts.reverse(), [0, rp], ...fwdPts];
+    const inAng = Math.atan2(vInVec[1], vInVec[0]);
+    const cosR = Math.cos(-inAng);
+    const sinR = Math.sin(-inAng);
+    let maxExtent = rp * 2.2;
+    const rotPts: Array<[number, number]> = rawPts.map(([x, y]) => {
+      const xr = x * cosR - y * sinR;
+      const yr = x * sinR + y * cosR;
+      maxExtent = Math.max(maxExtent, Math.abs(xr), Math.abs(yr));
+      return [xr, yr];
+    });
+    const norm = 0.82 / Math.max(1, maxExtent);
+    cachedTrajPts = rotPts.map(([x, y]) => [x * norm, -y * norm * 0.85]);
+    cachedDeflRad = Number.isFinite(deflRad) ? deflRad : 2 * Math.asin(1 / Math.max(1.02, eHyp));
+    cachedFlybySig = sig;
+    return { trajPts: cachedTrajPts, deflRad: cachedDeflRad };
+  };
 
   const calc = (params: ParamValues) => {
     const mode = str(params, 'mode', 'swingby') === 'lagrange' ? 'lagrange' : 'swingby';
     const frame = str(params, 'frame', 'sun') === 'planet' ? 'planet' : 'sun';
-    const approachKm = Math.max(150, Math.min(1800, num(params, 'approachKm', 480))); // in 1000 km around Jupiter
+    const approachKm = Math.max(150, Math.min(1800, num(params, 'approachKm', 480)));
     const vInKms = Math.max(6, Math.min(22, num(params, 'vInKms', 11)));
     const selectedL = Math.max(1, Math.min(5, Math.round(num(params, 'selectedL', 2)))) as 1 | 2 | 3 | 4 | 5;
 
-    // Jupiter orbital velocity v_P = 13.1 km/s, GM_J = 1.267e8 km^3/s^2
     const vPlanet = 13.1;
-    const muJ = 1.26686e8;
     const vInf = Math.max(2, Math.hypot(vInKms - vPlanet * 0.4, vPlanet * 0.6));
-    const eHyp = 1 + (approachKm * 1000 * vInf * vInf) / muJ;
-    const deflRad = 2 * Math.asin(1 / Math.max(1.02, eHyp));
-    // Sun-frame boost from passing behind planet: Δv ≈ 2 * v_inf * sin(δ/2) aligned with v_P!
+    const { trajPts, deflRad } = integrateHyperbolicFlyby(approachKm, vInf);
     const deltaVKms = 2 * Math.min(vPlanet, vInf) * Math.sin(deflRad / 2);
     const vOutKms = frame === 'planet' ? vInKms : vInKms + deltaVKms;
 
-    // Build hyperbolic flyby points in normalized coords
-    const trajPts: Array<[number, number]> = [];
-    for (let i = -24; i <= 24; i++) {
-      const s = i / 24;
-      const x = s * 0.82;
-      const bend = (0.28 / Math.max(0.25, approachKm / 480)) * Math.exp(-s * s * 3.5);
-      const y = s < 0 ? 0.16 * s + bend : 0.16 * s + bend + s * Math.sin(deflRad) * 0.45;
-      trajPts.push([x, y]);
-    }
     return { mode, frame, approachKm, vInKms, vOutKms, deltaVKms, selectedL, trajPts } as const;
   };
 

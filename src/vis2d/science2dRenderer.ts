@@ -1,4 +1,4 @@
-import { ACCENTS, THEMES, wavelengthToHex } from '../design/tokens';
+import { ACCENTS, planckKelvinToHex, sampleColormapHex, type THEMES, wavelengthToHex } from '../design/tokens';
 import type { View2DSpec } from '../physics/simulations/types';
 import { drawMathText } from './canvasMath';
 
@@ -58,23 +58,9 @@ function drawCard(
   ctx.restore();
 }
 
-/** Approximate physical blackbody RGB hex color from Kelvin temperature (1000..25000 K). */
+/** Exact CIE-1931 Planck Blackbody RGB hex color from Kelvin temperature (800..30 000 K). */
 function kelvinToRgbHex(tempK: number): string {
-  const t = Math.max(10, Math.min(400, tempK / 100));
-  let r: number;
-  let g: number;
-  let b: number;
-  if (t <= 66) {
-    r = 255;
-    g = Math.max(0, Math.min(255, 99.47 * Math.log(t) - 161.12));
-    b = t <= 19 ? 0 : Math.max(0, Math.min(255, 138.52 * Math.log(t - 10) - 305.04));
-  } else {
-    r = Math.max(0, Math.min(255, 329.7 * Math.pow(t - 60, -0.1332)));
-    g = Math.max(0, Math.min(255, 288.12 * Math.pow(t - 60, -0.0755)));
-    b = 255;
-  }
-  const hex = (v: number) => Math.round(v).toString(16).padStart(2, '0');
-  return `#${hex(r)}${hex(g)}${hex(b)}`;
+  return planckKelvinToHex(tempK);
 }
 
 // ============================================================================
@@ -96,7 +82,7 @@ export function renderIceBrake2D(
   const heatFrac = Math.min(1, Math.max(0, (d.railTempC - 22) / 140));
   ctx.fillStyle = t.bgElevated;
   ctx.fillRect(padX, trackY, trackW, 20);
-  ctx.fillStyle = heatFrac > 0.15 ? ACCENTS.lorentz.hex : ACCENTS.neutral.hex;
+  ctx.fillStyle = heatFrac > 0.1 ? sampleColormapHex('inferno', 0.25 + heatFrac * 0.72) : ACCENTS.neutral.hex;
   ctx.globalAlpha = 0.25 + heatFrac * 0.65;
   ctx.fillRect(padX, trackY, trackW, 8);
   ctx.globalAlpha = 1;
@@ -1990,11 +1976,6 @@ export function renderScience2D(
       // Note: screen Y is downward so negative yc lifts camber upward!
       return { xu: (xFrac - 0.35) * chord, yu: -(yc + yt) * chord, xl: (xFrac - 0.35) * chord, yl: -(yc - yt) * chord };
     };
-
-    ctx.save();
-    ctx.translate(cx, cy);
-    ctx.rotate(-alphaRad); // Positive alpha pitches LEADING EDGE (left) UP -> negative canvas angle? Wait: left x<0 rotated by +alphaRad goes DOWN! Rotating by -alphaRad moves (-x,0) to (-x*cos, +x*sin) -> Wait: in canvas +Y is DOWN, so rotating (-1, 0) by +alpha moves it to (-cos, -sin) = UP!! Let's double check: x' = x cos - y sin, y' = x sin + y cos. For x = -1, y = 0: y' = -sin(alpha) < 0 (UP!!). YES! +alphaRad pitches leading edge UP!
-    ctx.restore();
 
     ctx.save();
     ctx.translate(cx, cy);

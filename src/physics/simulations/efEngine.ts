@@ -1,5 +1,6 @@
 import { CONST } from '../constants';
 import { rk4Step } from '../integrators/rk4';
+import { yoshidaStep } from '../integrators/symplectic';
 import { buildLabStand } from './apparatusParts';
 import type {
   ExperimentRuntime,
@@ -955,8 +956,9 @@ export function createInclineRuntime(): ExperimentRuntime {
       }
 
       t += dt;
+      const vPrev = v;
       v += a * dt;
-      sPos += v * dt * 0.55;
+      sPos += 0.5 * (vPrev + v) * dt;
       if (sPos > 2.0 || sPos < -2.2) {
         sPos = -1.6;
         v = 0;
@@ -1207,22 +1209,33 @@ export function createCollisionRuntime(): ExperimentRuntime {
       const kRest = num(params, 'restitution', 1.0);
 
       t += dt;
-      x1 += v1 * dt * 0.55;
-      x2 += v2 * dt * 0.55;
+      const x1Next = x1 + v1 * dt;
+      const x2Next = x2 + v2 * dt;
 
-      if (!collided && x2 - x1 <= 1.18 && v1 > v2) {
+      if (!collided && x2Next - x1Next <= 1.18 && v1 > v2) {
+        // Exact intra-step collision time interpolation for zero-tunneling conservation
+        const relV = v1 - v2;
+        const distBefore = Math.max(0, x2 - x1 - 1.18);
+        const dtHit = Math.max(0, Math.min(dt, distBefore / Math.max(1e-9, relV)));
+        const dtAfter = Math.max(0, dt - dtHit);
+        const x1Hit = x1 + v1 * dtHit;
+        const x2Hit = x2 + v2 * dtHit;
+        const mid = (x1Hit + x2Hit) * 0.5;
         collided = true;
-        const mid = (x1 + x2) * 0.5;
-        x1 = mid - 0.59;
-        x2 = mid + 0.59;
         const v1New = (m1 * v1 + m2 * v2 - m2 * kRest * (v1 - v2)) / (m1 + m2);
         const v2New = (m1 * v1 + m2 * v2 + m1 * kRest * (v1 - v2)) / (m1 + m2);
         v1 = v1New;
         v2 = v2New;
-      } else if (x2 - x1 < 1.18) {
-        const mid = (x1 + x2) * 0.5;
-        x1 = mid - 0.59;
-        x2 = mid + 0.59;
+        x1 = mid - 0.59 + v1 * dtAfter;
+        x2 = mid + 0.59 + v2 * dtAfter;
+      } else {
+        x1 = x1Next;
+        x2 = x2Next;
+        if (x2 - x1 < 1.18) {
+          const mid = (x1 + x2) * 0.5;
+          x1 = mid - 0.59;
+          x2 = mid + 0.59;
+        }
       }
 
       if (x1 < -4.2 || x2 > 4.2 || t > 7.0) {
@@ -1357,113 +1370,206 @@ export function createCollisionRuntime(): ExperimentRuntime {
   };
 }
 
-/** 0.3 Kreisbewegung, Kepler 1–3 & Fluchtgeschwindigkeit (Kreis / Ellipse / Parabel / Hyperbel!) */
+/** 0.3 Kreisbewegung, Kepler 1–3 & Fluchtgeschwindigkeit (echte Systeme, symplektisch Yoshida-4 & echte Kollisionsabfrage) */
 export function createCircleKeplerRuntime(): ExperimentRuntime {
-  const GM_BASE = 14.0;
-  let t = 0;
-  let px = 3.0;
+  const AU_M = 1.495978707e11;
+  const DAY_S = 86400;
+  const YEAR_S = 365.25636 * DAY_S;
+  const M_SUN = 1.98847e30;
+  const M_EARTH = 5.9722e24;
+  const R_EARTH = 6.371e6;
+
+  let t = 0; // simulation seconds (mapped linearly to physical days or hours)
+  let px = 3.0; // in length units (AE for sunEarth, R_E for earthSat)
   let pz = 0;
-  let vx = 0;
-  let vz = 2.16;
+  let vx = 0; // in length units per sim-time unit
+  let vz = 1.0;
+  let crashed = false;
+  let crashTimer = 0;
   let trail: Vec3[] = [];
   let histSpeed: Array<[number, number]> = [];
   let lastOrbSig = '';
 
   const getOrbParams = (params: ParamValues) => {
-    const r0 = num(params, 'radius', 3.0);
+    const system = str(params, 'system', 'sunEarth') === 'earthSat' ? 'earthSat' : 'sunEarth';
+    const r0 = num(params, 'radius', 3.0); // AE (sunEarth) or R_E (earthSat)
     const vFactor = num(params, 'vFactor', 0.85);
     const centralMass = Math.max(0.4, Math.min(2.5, num(params, 'centralMass', 1.0)));
-    const GM = GM_BASE * centralMass;
-    return { r0, vFactor, centralMass, GM };
+
+    if (system === 'earthSat') {
+      const physSecPerSimSec = 900; // 1 sim-s = 15 min
+      const gmPhys = CONST.G * M_EARTH * centralMass;
+      const gmDim = (gmPhys / Math.pow(R_EARTH, 3)) * physSecPerSimSec * physSecPerSimSec;
+      const vToKms = (R_EARTH / physSecPerSimSec) / 1000;
+      const rBody = 1.0;
+      return {
+        system,
+        r0,
+        vFactor,
+        centralMass,
+        gmPhys,
+        gmDim,
+        lengthUnitM: R_EARTH,
+        lengthLabel: 'R_E',
+        physSecPerSimSec,
+        vToKms,
+        rBody,
+        timeLabel: 'Zeit t [h]',
+        simToDisplayTime: physSecPerSimSec / 3600,
+        displayTimeUnit: 'h',
+      };
+    }
+
+    const physSecPerSimSec = 60 * DAY_S; // 1 sim-s = 60 days
+    const gmPhys = CONST.G * M_SUN * centralMass;
+    const gmDim = (gmPhys / Math.pow(AU_M, 3)) * physSecPerSimSec * physSecPerSimSec;
+    const vToKms = (AU_M / physSecPerSimSec) / 1000;
+    const rBody = 0.42 + centralMass * 0.08;
+    return {
+      system,
+      r0,
+      vFactor,
+      centralMass,
+      gmPhys,
+      gmDim,
+      lengthUnitM: AU_M,
+      lengthLabel: 'AE',
+      physSecPerSimSec,
+      vToKms,
+      rBody,
+      timeLabel: 'Zeit t [Tage]',
+      simToDisplayTime: 60,
+      displayTimeUnit: 'd',
+    };
   };
 
   return {
     reset(params) {
       t = 0;
-      const { r0, vFactor, centralMass, GM } = getOrbParams(params);
-      lastOrbSig = `${r0}|${vFactor}|${centralMass}`;
-      const vCirc = Math.sqrt(GM / Math.max(0.8, r0));
-      px = r0;
+      crashed = false;
+      crashTimer = 0;
+      const cfg = getOrbParams(params);
+      lastOrbSig = `${cfg.system}|${cfg.r0}|${cfg.vFactor}|${cfg.centralMass}`;
+      const vCirc = Math.sqrt(cfg.gmDim / Math.max(cfg.rBody * 1.05, cfg.r0));
+      px = cfg.r0;
       pz = 0;
       vx = 0;
-      vz = vCirc * vFactor;
+      vz = vCirc * cfg.vFactor;
       trail = [[px, 1.0, pz]];
-      histSpeed = [[0, vz]];
+      histSpeed = [[0, Math.abs(vz) * cfg.vToKms]];
     },
     step(dt, params) {
-      const { r0, vFactor, centralMass, GM } = getOrbParams(params);
-      const sig = `${r0}|${vFactor}|${centralMass}`;
+      const cfg = getOrbParams(params);
+      const sig = `${cfg.system}|${cfg.r0}|${cfg.vFactor}|${cfg.centralMass}`;
       if (sig !== lastOrbSig) {
         this.reset(params);
         return;
       }
-      const next = rk4Step(
-        (_tt, s) => {
-          const r2 = s[0] * s[0] + s[1] * s[1];
-          const r = Math.max(0.55, Math.sqrt(r2));
-          const acc = -GM / (r * r * r);
-          return [s[2], s[3], acc * s[0], acc * s[1]];
-        },
-        t,
-        [px, pz, vx, vz],
-        dt
-      );
-      t += dt;
-      px = next[0];
-      pz = next[1];
-      vx = next[2];
-      vz = next[3];
+      if (crashed) {
+        crashTimer += dt;
+        if (crashTimer > 1.8) {
+          this.reset(params);
+        }
+        return;
+      }
 
-      if (Math.hypot(px, pz) > 10.5) {
+      const substeps = Math.max(4, Math.min(24, Math.ceil(Math.abs(dt) / 0.005)));
+      const hSub = dt / substeps;
+      const accel = (q: number[]): number[] => {
+        const r2 = q[0] * q[0] + q[1] * q[1];
+        const r = Math.sqrt(r2);
+        const invR3 = -cfg.gmDim / Math.max(1e-12, r2 * r);
+        return [invR3 * q[0], invR3 * q[1]];
+      };
+
+      let curQ = [px, pz];
+      let curV = [vx, vz];
+      for (let s = 0; s < substeps; s++) {
+        const res = yoshidaStep(curQ, curV, accel, hSub, 1);
+        curQ = res.q;
+        curV = res.v;
+        t += hSub;
+        const rNow = Math.hypot(curQ[0], curQ[1]);
+        if (rNow <= cfg.rBody) {
+          const clampScale = cfg.rBody / Math.max(1e-9, rNow);
+          px = curQ[0] * clampScale;
+          pz = curQ[1] * clampScale;
+          vx = 0;
+          vz = 0;
+          crashed = true;
+          crashTimer = 0;
+          return;
+        }
+      }
+      px = curQ[0];
+      pz = curQ[1];
+      vx = curV[0];
+      vz = curV[1];
+
+      if (Math.hypot(px, pz) > 12.0) {
         this.reset(params);
         return;
       }
 
       trail.push([px, 1.0, pz]);
       if (trail.length > 260) trail.shift();
-      histSpeed.push([t, Math.hypot(vx, vz)]);
+      histSpeed.push([t * cfg.simToDisplayTime, Math.hypot(vx, vz) * cfg.vToKms]);
       if (histSpeed.length > 200) histSpeed.shift();
     },
     snapshot(params) {
       const m = num(params, 'mass', 1.0);
-      const { r0, vFactor, centralMass, GM } = getOrbParams(params);
+      const cfg = getOrbParams(params);
       const r = Math.hypot(px, pz);
-      const speed = Math.hypot(vx, vz);
-      const fGrav = (GM * m) / Math.max(0.35, r * r);
-      const eSpec = 0.5 * speed * speed - GM / Math.max(0.4, r);
+      const speedDim = Math.hypot(vx, vz);
+      const speedKms = speedDim * cfg.vToKms;
+      const rMeters = r * cfg.lengthUnitM;
+      const fGrav = (cfg.gmPhys * m) / Math.max(1, rMeters * rMeters);
+      const eSpecDim = 0.5 * speedDim * speedDim - cfg.gmDim / Math.max(cfg.rBody * 0.5, r);
       const hAng = px * vz - pz * vx;
-      const ecc = Math.sqrt(Math.max(0, 1 + (2 * eSpec * hAng * hAng) / (GM * GM)));
-      const orbitType =
-        eSpec >= 0.05
+      const ecc = crashed
+        ? 1.0
+        : Math.sqrt(Math.max(0, 1 + (2 * eSpecDim * hAng * hAng) / (cfg.gmDim * cfg.gmDim)));
+      const eScale = cfg.gmDim / Math.max(1, cfg.r0);
+      const orbitType = crashed
+        ? 'Kollision mit Zentralkörper'
+        : eSpecDim >= 0.015 * eScale
           ? 'Hyperbel (Entkommen > v_Flucht)'
-          : eSpec > -0.05
+          : eSpecDim > -0.015 * eScale
             ? 'Parabel (Fluchtgeschwindigkeit √2·v_K)'
             : ecc < 0.04
               ? 'Kreisbahn (ε ≈ 0)'
               : 'Ellipsenbahn (Kepler 1–3)';
 
-      const aSemi = eSpec < -0.05 ? -GM / (2 * eSpec) : r0;
-      const period = eSpec < -0.05 ? 2 * Math.PI * Math.sqrt((aSemi * aSemi * aSemi) / GM) : Infinity;
-      const keplerConst = Number.isFinite(period) ? (period * period) / Math.pow(aSemi, 3) : 0;
-      const starR = 0.44 + centralMass * 0.10;
+      const isBound = !crashed && eSpecDim < -0.015 * eScale;
+      const aSemi = isBound ? -cfg.gmDim / (2 * eSpecDim) : cfg.r0;
+      const periodSim = isBound ? 2 * Math.PI * Math.sqrt((aSemi * aSemi * aSemi) / cfg.gmDim) : Infinity;
+      const periodPhysS = Number.isFinite(periodSim) ? periodSim * cfg.physSecPerSimSec : Infinity;
+      const keplerConst =
+        Number.isFinite(periodPhysS) && cfg.system === 'sunEarth'
+          ? Math.pow(periodPhysS / YEAR_S, 2) / Math.pow(aSemi, 3)
+          : Number.isFinite(periodPhysS)
+            ? (periodPhysS * periodPhysS) / Math.pow(aSemi * cfg.lengthUnitM, 3)
+            : 0;
+      const starR = cfg.system === 'earthSat' ? 0.55 : 0.42 + cfg.centralMass * 0.08;
+      const centralMat = cfg.system === 'earthSat' ? 'enamelBlue' : 'tungstenHot';
 
       const bodies: SceneBody3D[] = [
         { id: 'orb-base', kind: 'cylinder', position: [0, 0.07, 0], scale: [1.05, 0.14, 1.05], material: 'bakeliteDark', layer: 'apparatus' },
         { id: 'orb-spindle', kind: 'cylinder', position: [0, 0.48, 0], scale: [0.07, 0.72, 0.07], material: 'brass', layer: 'apparatus' },
-        { id: 'central-star', kind: 'sphere', position: [0, 1.0, 0], scale: [starR, starR, starR], material: 'tungstenHot', layer: 'apparatus' },
-        { id: 'star-corona', kind: 'sphere', position: [0, 1.0, 0], scale: [starR * 1.28, starR * 1.28, starR * 1.28], material: 'translucent:electric', layer: 'micro' },
-        { id: 'planet', kind: 'sphere', position: [px, 1.0, pz], scale: [0.22, 0.22, 0.22], material: 'accent:magnetic', layer: 'apparatus', castShadow: true },
+        { id: 'central-star', kind: 'sphere', position: [0, 1.0, 0], scale: [starR, starR, starR], material: centralMat, layer: 'apparatus' },
+        { id: 'star-corona', kind: 'sphere', position: [0, 1.0, 0], scale: [starR * 1.24, starR * 1.24, starR * 1.24], material: 'translucent:electric', layer: 'micro' },
+        { id: 'planet', kind: 'sphere', position: [px, 1.0, pz], scale: [0.22, 0.22, 0.22], material: crashed ? 'enamelRed' : 'accent:magnetic', layer: 'apparatus', castShadow: true },
         { id: 'planet-ring', kind: 'torus', position: [px, 1.0, pz], rotation: [Math.PI / 2.4, 0.3, 0], scale: [0.34, 0.34, 0.035], material: 'brass', layer: 'apparatus' },
         { id: 'planet-moon', kind: 'sphere', position: [px + Math.cos(t * 4.5) * 0.42, 1.04, pz + Math.sin(t * 4.5) * 0.42], scale: [0.055, 0.055, 0.055], material: 'ceramicWhite', layer: 'micro' },
-        { id: 'ref-circle', kind: 'torus', position: [0, 1.0, 0], rotation: [Math.PI / 2, 0, 0], scale: [r0, r0, 0.045], material: 'brass', layer: 'measuring' },
-        { id: 'ref-outer', kind: 'torus', position: [0, 1.0, 0], rotation: [Math.PI / 2, 0, 0], scale: [r0 * 1.35, r0 * 1.35, 0.025], material: 'wireframeCage', layer: 'measuring' },
+        { id: 'ref-circle', kind: 'torus', position: [0, 1.0, 0], rotation: [Math.PI / 2, 0, 0], scale: [cfg.r0, cfg.r0, 0.045], material: 'brass', layer: 'measuring' },
+        { id: 'ref-outer', kind: 'torus', position: [0, 1.0, 0], rotation: [Math.PI / 2, 0, 0], scale: [cfg.r0 * 1.35, cfg.r0 * 1.35, 0.025], material: 'wireframeCage', layer: 'measuring' },
       ];
       for (let k = 0; k < 12; k++) {
         const ang = (k / 12) * Math.PI * 2;
         bodies.push({
           id: `orb-tick-${k}`,
           kind: 'box',
-          position: [Math.cos(ang) * r0, 1.0, Math.sin(ang) * r0],
+          position: [Math.cos(ang) * cfg.r0, 1.0, Math.sin(ang) * cfg.r0],
           rotation: [0, -ang, 0],
           scale: [k % 3 === 0 ? 0.22 : 0.12, 0.03, 0.03],
           material: k === 0 ? 'enamelRed' : 'brass',
@@ -1471,40 +1577,56 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
         });
       }
 
+      const tDisp = t * cfg.simToDisplayTime;
+      const periodDisp = cfg.system === 'sunEarth' ? periodPhysS / DAY_S : periodPhysS / 3600;
+      const periodUnit = cfg.system === 'sunEarth' ? 'd' : 'h';
+
       return {
         experimentId: 'ef-circle-kepler',
         time: t,
         bodies,
-        vectors: [
-          {
-            id: 'v-orb',
-            origin: [px, 1.0, pz],
-            dir: [vx, 0, vz],
-            length: Math.min(1.6, speed * 0.42),
-            accent: 'motion',
-            label: '\\vec{v}',
-            layer: 'kinematicVectors',
-            formula: 'v_{\\text{K}} = \\sqrt{\\frac{G \\cdot M}{r}}',
-            magnitudeText: `${speed.toFixed(2).replace('.', ',')} AE/s`,
-            description: 'Momentane Bahngeschwindigkeit tangential zur Bahn: wächst in Sonnennähe (Perihel) wegen des 2. Kepler-Gesetzes.',
-          },
-          {
-            id: 'fg-orb',
-            origin: [px, 1.0, pz],
-            dir: [-px, 0, -pz],
-            length: Math.min(1.6, (GM / Math.max(0.6, r * r)) * 0.45),
-            accent: 'lorentz',
-            label: ecc < 0.04 ? '\\vec{F}_{\\text{G}} = \\vec{F}_{\\text{Z}}' : '\\vec{F}_{\\text{G}}',
-            layer: 'forceVectors',
-            formula: 'F_{\\text{G}} = G \\frac{M \\cdot m}{r^2}',
-            magnitudeText: `${fGrav.toFixed(2).replace('.', ',')} N`,
-            description: 'Gravitationskraft zeigt stets radial zum Zentralkörper und skaliert exakt mit 1/r².',
-          },
-        ],
+        vectors: crashed
+          ? []
+          : [
+              {
+                id: 'v-orb',
+                origin: [px, 1.0, pz],
+                dir: [vx, 0, vz],
+                length: Math.min(1.6, Math.max(0.25, speedDim * 0.55)),
+                accent: 'motion',
+                label: '\\vec{v}',
+                layer: 'kinematicVectors',
+                formula: 'v_{\\text{K}} = \\sqrt{\\frac{G \\cdot M}{r}}',
+                magnitudeText: `${speedKms.toFixed(2).replace('.', ',')} km/s`,
+                description: 'Momentane Bahngeschwindigkeit tangential zur Bahn (symplektisch integriert, 2. Kepler-Gesetz).',
+              },
+              {
+                id: 'fg-orb',
+                origin: [px, 1.0, pz],
+                dir: [-px, 0, -pz],
+                length: Math.min(1.6, Math.max(0.25, (cfg.gmDim / Math.max(cfg.rBody * cfg.rBody, r * r)) * 0.45)),
+                accent: 'lorentz',
+                label: ecc < 0.04 ? '\\vec{F}_{\\text{G}} = \\vec{F}_{\\text{Z}}' : '\\vec{F}_{\\text{G}}',
+                layer: 'forceVectors',
+                formula: 'F_{\\text{G}} = G \\frac{M \\cdot m}{r^2}',
+                magnitudeText: `${fGrav < 0.01 ? fGrav.toExponential(2) : fGrav.toFixed(2).replace('.', ',')} N`,
+                description: 'Gravitationskraft zeigt stets radial zum Zentralkörper und skaliert exakt mit 1/r².',
+              },
+            ],
         trails: [{ id: 'orbit-trail', points: trail, accent: 'magnetic' }],
         annotations: [
-          { id: 'ann-star', position: [0, 1.95, 0], title: `Zentralkörper ($M = ${centralMass.toFixed(1).replace('.', ',')} M_0$)`, detail: 'Nach dem 1. Kepler-Gesetz steht das Zentralgestirn in einem Brennpunkt der Bahnellipse.' },
-          { id: 'ann-planet', position: [px * 1.12, 1.38, pz * 1.12], title: `Satellit ($r = ${r.toFixed(2).replace('.', ',')}\\,\\text{AE}$)`, detail: 'Im Perihel ist die Gravitationskraft am größten und der Körper am schnellsten.' },
+          {
+            id: 'ann-star',
+            position: [0, 1.95, 0],
+            title: cfg.system === 'earthSat' ? `Erde ($M = ${cfg.centralMass.toFixed(1).replace('.', ',')}\\,M_\\oplus$)` : `Sonne ($M = ${cfg.centralMass.toFixed(1).replace('.', ',')}\\,M_\\odot$)`,
+            detail: 'Nach dem 1. Kepler-Gesetz steht der Zentralkörper im Brennpunkt; Unterschreiten des Körperradius führt zur Kollision.',
+          },
+          {
+            id: 'ann-planet',
+            position: [px * 1.12, 1.38, pz * 1.12],
+            title: `${cfg.system === 'earthSat' ? 'Satellit' : 'Planet'} ($r = ${r.toFixed(2).replace('.', ',')}\\,${cfg.lengthLabel}$)`,
+            detail: `Symplektischer Yoshida-4-Integrator: $v = ${speedKms.toFixed(2).replace('.', ',')}\\,\\text{km/s}$.`,
+          },
         ],
         cameraPresets: [
           { id: 'overview', label: 'Gesamt', position: [0, 6.2, 7.6], target: [0, 1.0, 0] },
@@ -1513,30 +1635,44 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
         coordinateLegend: { xAxis: '+x: Bahnebene', yAxis: '+y: Drehimpulsachse', zAxis: '+z: Bahnebene' },
         plot: {
           title: 'Bahngeschwindigkeit v(t) (2. Kepler-Flächensatz)',
-          xLabel: 'Zeit t [s]',
-          yLabel: 'Tempo v [AE/s]',
-          xMin: Math.max(0, t - 10),
-          xMax: Math.max(10, t),
+          xLabel: cfg.timeLabel,
+          yLabel: 'Tempo v [km/s]',
+          xMin: Math.max(0, tDisp - 10 * cfg.simToDisplayTime),
+          xMax: Math.max(10 * cfg.simToDisplayTime, tDisp),
           yMin: 0,
-          yMax: Math.max(5.0, speed * 1.3),
-          series: [{ id: 'v', label: 'Bahngeschwindigkeit v(t) [AE/s]', accent: 'motion', points: histSpeed }],
+          yMax: Math.max(cfg.system === 'earthSat' ? 12 : 45, speedKms * 1.3),
+          series: [{ id: 'v', label: 'Bahngeschwindigkeit v(t) [km/s]', accent: 'motion', points: histSpeed }],
         },
-        statusBadge: eSpec >= 0.05
-          ? { label: 'Hyperbelbahn (Entkommen)', detail: `ε = ${ecc.toFixed(2).replace('.', ',')} > 1 · v₀ > v_Flucht`, tone: 'alert' }
-          : eSpec > -0.05
-            ? { label: 'Fluchtgeschwindigkeit erreicht', detail: `ε ≈ 1 · v₀ ≈ √2 · v_Kreis`, tone: 'warn' }
-            : ecc < 0.04
-              ? { label: 'Kreisbahn (ε ≈ 0)', detail: 'F_G = F_Z konstant', tone: 'ok' }
-              : { label: `Gebundene Ellipse (ε = ${ecc.toFixed(2).replace('.', ',')})`, detail: 'Kepler 1–3 aktiv', tone: 'ok' },
+        statusBadge: crashed
+          ? { label: 'Kollision mit Zentralkörper', detail: `r ≤ ${cfg.rBody.toFixed(2).replace('.', ',')} ${cfg.lengthLabel}`, tone: 'alert' }
+          : eSpecDim >= 0.015 * eScale
+            ? { label: 'Hyperbelbahn (Entkommen)', detail: `ε = ${ecc.toFixed(2).replace('.', ',')} > 1 · v₀ > v_Flucht`, tone: 'alert' }
+            : eSpecDim > -0.015 * eScale
+              ? { label: 'Fluchtgeschwindigkeit erreicht', detail: `ε ≈ 1 · v₀ ≈ √2 · v_Kreis`, tone: 'warn' }
+              : ecc < 0.04
+                ? { label: 'Kreisbahn (ε ≈ 0)', detail: 'F_G = F_Z konstant · symplektisch', tone: 'ok' }
+                : { label: `Gebundene Ellipse (ε = ${ecc.toFixed(2).replace('.', ',')})`, detail: `T = ${periodDisp.toFixed(1).replace('.', ',')} ${periodUnit}`, tone: 'ok' },
         readouts: [
-          { label: 'Bahnform (ε)', value: `${orbitType.split(' ')[0]} (ε = ${ecc.toFixed(2).replace('.', ',')})`, unit: '', accent: 'electric' },
-          { label: 'Abstand $r(t)$', value: r.toFixed(2), unit: 'AE', accent: 'magnetic' },
-          { label: 'Gravitationskraft $F_{\\text{G}}$', value: fGrav.toFixed(2), unit: 'N', accent: 'lorentz' },
-          { label: 'Kepler $T^2 / a^3$', value: keplerConst > 0 ? keplerConst.toFixed(3) : 'offen', unit: keplerConst > 0 ? 's²/AE³' : '', accent: 'motion' },
+          { label: 'Bahnform ($\\varepsilon$)', value: `${orbitType.split(' ')[0]} (${ecc.toFixed(2).replace('.', ',')})`, unit: '', accent: 'electric' },
+          { label: 'Abstand $r(t)$', value: r.toFixed(2), unit: cfg.lengthLabel, accent: 'magnetic' },
+          { label: 'Bahntempo $v(t)$', value: speedKms.toFixed(2), unit: 'km/s', accent: 'motion' },
+          { label: 'Umlaufzeit $T$', value: Number.isFinite(periodDisp) ? periodDisp.toFixed(1) : 'offen', unit: Number.isFinite(periodDisp) ? periodUnit : '', accent: 'lorentz' },
         ],
-        causalStepIndex: eSpec >= 0 ? 2 : 1,
-        statusText: `${orbitType} ($M = ${centralMass.toFixed(1).replace('.', ',')}\\,M_0$) — bei $v_0 = \\sqrt{2} \\cdot v_{\\text{Kreis}}$ ($1{,}41\\times$) erreicht der Körper exakt die Fluchtgeschwindigkeit!`,
-        metrics: { r, speed, fz: fGrav, keplerConst, vFactor, ecc },
+        causalStepIndex: crashed ? 2 : eSpecDim >= 0 ? 2 : 1,
+        statusText: crashed
+          ? `Aufschlag am Zentralkörperradius ($r = ${cfg.rBody.toFixed(2).replace('.', ',')}\\,${cfg.lengthLabel}$). Erhöhe $v_0/v_{\\text{Kreis}}$ für einen stabilen Orbit.`
+          : `${orbitType} ($v = ${speedKms.toFixed(2).replace('.', ',')}\\,\\text{km/s}$) — symplektisch (Yoshida 4. Ordnung) ohne künstliche Radius-Begrenzung integriert.`,
+        metrics: {
+          r,
+          speed: speedKms,
+          speedDim,
+          fz: fGrav,
+          keplerConst,
+          vFactor: cfg.vFactor,
+          ecc,
+          eSpec: eSpecDim,
+          crashed: crashed ? 1 : 0,
+        },
       };
     },
   };

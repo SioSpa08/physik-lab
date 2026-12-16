@@ -19,96 +19,113 @@ export interface SolveResult {
 }
 
 /**
- * Normalizes Physics LaTeX identifiers with subscripts/Greek letters into clean CAS tokens
- * so ComputeEngine can algebraically manipulate them without treating `v_0` or `U_B` as invalid syntax.
+ * Deterministic, generic LaTeX identifier tokenizer for CortexJS Compute Engine.
+ * Handles arbitrary subscripts (`X_{\text{...}}`, `X_{1/2}`, `X_0`), Greek letters (`\varepsilon_0`, `\lambda_{\min}`),
+ * `\Delta X` and `\vec{X}` tokens across all 200+ catalog formulas with reversible mapping.
  */
-function sanitizeLatexForCAS(latex: string): {
+const RESERVED_LATEX_CMDS = new Set([
+  'frac',
+  'sqrt',
+  'cdot',
+  'times',
+  'left',
+  'right',
+  'text',
+  'mathrm',
+  'operatorname',
+  'sin',
+  'cos',
+  'tan',
+  'arcsin',
+  'arccos',
+  'arctan',
+  'ln',
+  'log',
+  'exp',
+  'pi',
+  'pm',
+  'mp',
+  'approx',
+  'le',
+  'ge',
+  'leq',
+  'geq',
+  'neq',
+  'propto',
+  'infty',
+  'quad',
+  'qquad',
+]);
+
+// Matches compound physics identifiers:
+// 1. \Delta X_{...} / \Delta \cmd_{...} / \Delta X
+// 2. \vec{X}_{...} / \vec{X}
+// 3. \greekCmd_{...} / \greekCmd_x / \greekCmd (excluding reserved math/formatting commands)
+// 4. Letter_{nested} / Letter_x (including e.g. E_{\text{kin},\max}, T_{1/2}, U_{\text{B}}, v_0)
+const TOKEN_REGEX =
+  /\\Delta\s*(?:\\[A-Za-z]+|[A-Za-z])(?:_(?:\{(?:[^{}]|\{[^{}]*\})*\}|[A-Za-z0-9]))?|\\vec\{[A-Za-z]\}(?:_(?:\{(?:[^{}]|\{[^{}]*\})*\}|[A-Za-z0-9]))?|\\[A-Za-z]+(?:_(?:\{(?:[^{}]|\{[^{}]*\})*\}|[A-Za-z0-9]))?|[A-Za-z]_(?:\{(?:[^{}]|\{[^{}]*\})*\}|[A-Za-z0-9])/g;
+
+function sanitizeLatexForCAS(
+  latex: string,
+  extraSymbols: string[] = []
+): {
   clean: string;
   restore: (out: string) => string;
   mapVar: (v: string) => string;
 } {
-  const tokenMap: Array<[string, string]> = [
-    ['E_{\\text{kin},\\max}', 'Ekinmax'],
-    ['E_{\\text{kin}}', 'Ekin'],
-    ['E_{\\text{el}}', 'Eel'],
-    ['E_{\\text{mag}}', 'Emag'],
-    ['E_{\\text{Ph}}', 'Eph'],
-    ['F_{\\text{el}}', 'Fel'],
-    ['p_{\\text{Ph}}', 'Pph'],
-    ['U_{\\max}', 'Umax'],
-    ['\\lambda_{\\min}', 'Lmin'],
-    ['\\Delta t_0', 'dtzero'],
-    ['\\Delta t', 'dt'],
-    ['\\Delta x', 'dx'],
-    ['\\Delta p_x', 'dpx'],
-    ['\\Delta E', 'dE'],
-    ['\\Delta U', 'dU'],
-    ['\\Delta m', 'dm'],
-    ['\\varepsilon_0', 'epszero'],
-    ['\\varepsilon_r', 'epsr'],
-    ['\\mu_0', 'muzero'],
-    ['\\mu_r', 'mur'],
-    ['\\lambda', 'lam'],
-    ['\\omega', 'omg'],
-    ['\\alpha', 'alp'],
-    ['\\theta', 'tht'],
-    ['\\tau', 'tauv'],
-    ['\\Phi', 'Phiv'],
-    ['\\mu', 'muv'],
-    ['\\psi', 'psiv'],
-    ['T_{1/2}', 'Thalf'],
-    ['d_{1/2}', 'dhalf'],
-    ['U_{\\text{B}}', 'Ub'],
-    ['U_{\\text{y}}', 'Uy'],
-    ['U_{\\text{P}}', 'Up'],
-    ['U_{\\text{H}}', 'Uh'],
-    ['m_{\\text{e}}', 'melec'],
-    ['m_{\\text{p}}', 'mprot'],
-    ['\\varepsilon_{\\text{r}}', 'epsr'],
-    ['\\mu_{\\text{r}}', 'mur'],
-    ['F_C', 'Fc'],
-    ['F_L', 'Fl'],
-    ['F_Z', 'Fz'],
-    ['F_G', 'Fg'],
-    ['F_R', 'Fr'],
-    ['F_N', 'Fn'],
-    ['U_H', 'Uh'],
-    ['U_B', 'Ub'],
-    ['U_P', 'Up'],
-    ['U_g', 'Ug'],
-    ['W_A', 'Wa'],
-    ['E_B', 'Eb'],
-    ['E_n', 'En'],
-    ['I_0', 'Izero'],
-    ['N_0', 'Nzero'],
-    ['m_0', 'mzero'],
-    ['m_1', 'mone'],
-    ['m_2', 'mtwo'],
-    ['q_1', 'qone'],
-    ['q_2', 'qtwo'],
-    ['v_0', 'vzero'],
-    ['h_0', 'hzero'],
-  ];
+  const origToAlias = new Map<string, string>();
+  const aliasToOrig = new Map<string, string>();
+  let nextIdx = 0;
 
+  const register = (raw: string): string => {
+    const key = raw.trim();
+    const existing = origToAlias.get(key);
+    if (existing) return existing;
+    const alias = `pvar${String.fromCharCode(65 + Math.floor(nextIdx / 26))}${String.fromCharCode(97 + (nextIdx % 26))}`;
+    nextIdx++;
+    origToAlias.set(key, alias);
+    aliasToOrig.set(alias, key);
+    return alias;
+  };
+
+  // Pre-register explicit formula variable symbols (longest first) so exact symbol names stay atomic
+  const sortedExtra = [...new Set(extraSymbols.filter((s) => s.length > 1 || s.startsWith('\\')))].sort(
+    (a, b) => b.length - a.length
+  );
   let clean = latex;
-  for (const [orig, sym] of tokenMap) {
-    clean = clean.split(orig).join(sym);
+  for (const sym of sortedExtra) {
+    if (clean.includes(sym)) {
+      const alias = register(sym);
+      clean = clean.split(sym).join(alias);
+    }
   }
 
-  const mapVar = (v: string): string => {
-    for (const [orig, sym] of tokenMap) {
-      if (v === orig) return sym;
+  // Generic pass for any remaining compound physics identifiers
+  clean = clean.replace(TOKEN_REGEX, (match) => {
+    // Skip pure reserved LaTeX commands without subscript (e.g. \frac, \sqrt, \sin, \pi)
+    if (match.startsWith('\\') && !match.includes('_') && !match.startsWith('\\Delta') && !match.startsWith('\\vec')) {
+      const cmd = match.slice(1);
+      if (RESERVED_LATEX_CMDS.has(cmd)) return match;
     }
-    return v;
+    if (match.startsWith('pvar')) return match;
+    return register(match);
+  });
+
+  const mapVar = (v: string): string => {
+    const trimmed = v.trim();
+    const direct = origToAlias.get(trimmed);
+    if (direct) return direct;
+    // Try matching via generic pass if user clicked a variable with normalized spacing
+    const normalized = trimmed.replace(/\s+/g, ' ');
+    return origToAlias.get(normalized) ?? trimmed;
   };
 
   const restore = (out: string): string => {
     let res = out;
-    // Sort longest token first to prevent partial replacements
-    const sorted = [...tokenMap].sort((a, b) => b[1].length - a[1].length);
-    for (const [orig, sym] of sorted) {
-      res = res.split(`\\operatorname{${sym}}`).join(orig);
-      res = res.split(sym).join(orig);
+    const pairs = [...aliasToOrig.entries()].sort((a, b) => b[0].length - a[0].length);
+    for (const [alias, orig] of pairs) {
+      res = res.split(`\\operatorname{${alias}}`).join(orig);
+      res = res.split(alias).join(orig);
     }
     return res;
   };
@@ -118,13 +135,10 @@ function sanitizeLatexForCAS(latex: string): {
 
 /**
  * Symbolically rearranges any Abitur formula for the clicked target variable using CortexJS Compute Engine,
- * with verified physics-domain fallback when multiple branches (e.g. ±√) occur.
+ * with instant early-return for curated rearrangements and verified fallback.
  */
 export function solveFormulaForVariable(entry: FormulaEntry, targetSymbol: string): SolveResult {
   const preVerified = entry.rearrangements?.[targetSymbol];
-  const { clean, restore, mapVar } = sanitizeLatexForCAS(entry.latex);
-  const casVar = mapVar(targetSymbol);
-
   const manual = entry.manualSteps?.[targetSymbol];
   const buildSteps = (solved: string): Array<{ label: string; op?: string; latex: string }> => {
     if (manual && manual.length > 0) {
@@ -143,6 +157,21 @@ export function solveFormulaForVariable(entry: FormulaEntry, targetSymbol: strin
     ];
   };
 
+  // Early-return: skip ComputeEngine overhead when a verified rearrangement already exists
+  if (preVerified) {
+    return {
+      targetSymbol,
+      originalLatex: entry.latex,
+      solvedLatex: preVerified,
+      steps: buildSteps(preVerified),
+      engineUsed: 'symbolic-table',
+    };
+  }
+
+  const varSymbols = [targetSymbol, ...entry.variables.map((v) => v.symbol)];
+  const { clean, restore, mapVar } = sanitizeLatexForCAS(entry.latex, varSymbols);
+  const casVar = mapVar(targetSymbol);
+
   try {
     const ce = getCE();
     const expr = ce.parse(clean);
@@ -151,26 +180,25 @@ export function solveFormulaForVariable(entry: FormulaEntry, targetSymbol: strin
       const chosen =
         solutions.find((s) => !s.latex.trim().startsWith('-')) ?? solutions[0];
       const rhsLatex = restore(chosen.latex);
-      const solved = preVerified ?? `${targetSymbol} = ${rhsLatex}`;
+      const solved = `${targetSymbol} = ${rhsLatex}`;
 
       return {
         targetSymbol,
         originalLatex: entry.latex,
         solvedLatex: solved,
         steps: buildSteps(solved),
-        engineUsed: preVerified ? 'symbolic-table' : 'cortex-cas',
+        engineUsed: 'cortex-cas',
       };
     }
   } catch {
     // Graceful fallback below
   }
 
-  const fallback = preVerified ?? entry.latex;
   return {
     targetSymbol,
     originalLatex: entry.latex,
-    solvedLatex: fallback,
-    steps: buildSteps(fallback),
+    solvedLatex: entry.latex,
+    steps: buildSteps(entry.latex),
     engineUsed: 'symbolic-table',
   };
 }

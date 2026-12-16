@@ -5,7 +5,7 @@
  */
 export type DerivativeFn = (t: number, y: readonly number[]) => number[];
 
-export function rk4Step(
+function rk4SingleStep(
   f: DerivativeFn,
   t: number,
   y: readonly number[],
@@ -33,19 +33,51 @@ export function rk4Step(
   return out;
 }
 
+/**
+ * 4th-order Runge-Kutta step with automatic substep protection (maxH) so
+ * fast-forward playback (e.g. 10x speed) remains numerically stable.
+ */
+export function rk4Step(
+  f: DerivativeFn,
+  t: number,
+  y: readonly number[],
+  dt: number,
+  maxH = 0.01
+): number[] {
+  const absDt = Math.abs(dt);
+  if (absDt === 0) return Array.from(y);
+  const safeMaxH = Math.max(1e-7, maxH);
+  if (absDt <= safeMaxH) {
+    return rk4SingleStep(f, t, y, dt);
+  }
+  const substeps = Math.min(256, Math.ceil(absDt / safeMaxH));
+  const h = dt / substeps;
+  let curY = Array.from(y);
+  let curT = t;
+  for (let s = 0; s < substeps; s++) {
+    curY = rk4SingleStep(f, curT, curY, h);
+    curT += h;
+  }
+  return curY;
+}
+
 /** Sub-stepped RK4 integration for stiff ODEs (e.g., rapid LC oscillations or cyclotron orbits). */
 export function rk4Integrate(
   f: DerivativeFn,
   t0: number,
   y0: readonly number[],
   totalDt: number,
-  substeps = 4
+  substeps = 4,
+  maxH = 0.01
 ): number[] {
-  const h = totalDt / Math.max(1, substeps);
+  const safeMaxH = Math.max(1e-7, maxH);
+  const minByMaxH = Math.min(400, Math.ceil(Math.abs(totalDt) / safeMaxH));
+  const n = Math.max(1, substeps, minByMaxH);
+  const h = totalDt / n;
   let y = Array.from(y0);
   let t = t0;
-  for (let s = 0; s < substeps; s++) {
-    y = rk4Step(f, t, y, h);
+  for (let s = 0; s < n; s++) {
+    y = rk4SingleStep(f, t, y, h);
     t += h;
   }
   return y;

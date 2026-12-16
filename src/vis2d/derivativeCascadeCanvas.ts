@@ -1,4 +1,10 @@
-import { ACCENTS, THEMES, type ThemeId } from '../design/tokens';
+import {
+  getAccentDashPattern,
+  getAccentHex,
+  getThemeCanvasMetrics,
+  THEMES,
+  type ThemeId,
+} from '../design/tokens';
 import type { DerivativeCascadeSpec } from '../physics/simulations/types';
 import { drawMathText, measureMathText } from './canvasMath';
 
@@ -37,6 +43,7 @@ export class DerivativeCascadeCanvas {
     const ctx = this.ctx;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const t = THEMES[this.theme];
+    const metrics = getThemeCanvasMetrics(this.theme);
 
     ctx.fillStyle = t.bgSurface;
     ctx.fillRect(0, 0, w, h);
@@ -74,7 +81,8 @@ export class DerivativeCascadeCanvas {
       const yBot = yTop + chH;
       const ySpan = Math.max(1e-6, ch.yMax - ch.yMin);
       const mapY = (y: number) => yBot - ((y - ch.yMin) / ySpan) * (chH - 14) - 4;
-      const accentHex = ACCENTS[ch.accent].hex;
+      const accentHex = getAccentHex(ch.accent, this.theme);
+      const dash = getAccentDashPattern(ch.accent, this.theme);
 
       // Subtle hairline channel box
       ctx.fillStyle = t.bgCanvas;
@@ -98,7 +106,8 @@ export class DerivativeCascadeCanvas {
       // Curve
       if (ch.points.length >= 2) {
         ctx.strokeStyle = accentHex;
-        ctx.lineWidth = 1.8;
+        ctx.lineWidth = 1.8 * metrics.lineWidthMul;
+        ctx.setLineDash(dash);
         ctx.beginPath();
         let started = false;
         for (const [pxVal, pyVal] of ch.points) {
@@ -112,6 +121,7 @@ export class DerivativeCascadeCanvas {
           }
         }
         ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       // Channel title (top-left inside row) & live value (top-right inside row)

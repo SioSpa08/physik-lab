@@ -1,22 +1,45 @@
+import '@fontsource/ibm-plex-sans/400.css';
+import '@fontsource/ibm-plex-sans/500.css';
+import '@fontsource/ibm-plex-sans/600.css';
+import '@fontsource/jetbrains-mono/400.css';
+import '@fontsource/jetbrains-mono/500.css';
+import '@fontsource/jetbrains-mono/600.css';
 import 'katex/dist/katex.min.css';
 import './styles/theme.css';
 
-import { ACCENTS } from './design/tokens';
+import {
+  getAccentHex,
+  THEME_LABELS,
+  THEME_ORDER,
+  type ColormapId,
+  type ThemeId,
+} from './design/tokens';
 import { EXPERIMENT_BY_ID } from './physics/curriculum/catalog';
 import { inferGradeFromDomain } from './physics/curriculum/catalogTypes';
-import { createSandboxRuntime } from './physics/sandbox/sandboxEngine';
-import { createExperimentRuntime } from './physics/simulations/registry';
+import {
+  getActiveRealEffectsSummary,
+  getScaleBarSpec,
+  isScaleRelevantExperiment,
+} from './physics/siUnits';
+import { loadExperimentRuntime } from './physics/simulations/registry';
 import type { Annotation3D, ExperimentRuntime, ExperimentSnapshot, ParamValues } from './physics/simulations/types';
-import { SnapshotRenderer, type ActiveVectorLabel } from './render3d/snapshotRenderer';
-import { Stage3D } from './render3d/stage3d';
+import type { ActiveVectorLabel, SnapshotRenderer } from './render3d/snapshotRenderer';
+import type { Stage3D } from './render3d/stage3d';
 import { store, type AppMode, type StageViewMode, type TopicSubTab } from './state/store';
+import { initUrlStateSync } from './state/urlSync';
 import { mountCommandPalette } from './ui/commandPalette';
 import { setSafeHtml } from './ui/domSafe';
-import { renderFormulaStudio } from './ui/formulaStudioUI';
 import { renderHomeView } from './ui/homeUI';
 import { ICONS } from './ui/icons';
 import { katexToHtml, renderRichMath } from './ui/katexHelper';
 import { closeLegalModal, isLegalModalOpen, mountLegalDialog, renderLegalFooterHtml } from './ui/legalUI';
+import { getMeasurementSessionData } from './ui/measurementLabUI';
+import {
+  closeProtocolExportModal,
+  isProtocolExportModalOpen,
+  openProtocolExportModal,
+} from './ui/protocolExportUI';
+import { closeShareQrModal, isShareQrModalOpen, openShareQrModal } from './ui/shareQrModal';
 import {
   renderActiveConfigStrip,
   renderCoordLegend,
@@ -33,18 +56,32 @@ import {
   syncLabControlValues,
   updateLiveCausalHighlight,
 } from './ui/labModeUI';
-import { renderMindmapView } from './ui/mindmapUI';
-import {
-  renderSandboxControls,
-  renderSandboxRightPanel,
-  updateLiveSandboxMeters,
-} from './ui/sandboxUI';
 import { renderTeachRightPanel, updateLiveTeachMission } from './ui/teachModeUI';
 import { fourierAudio } from './ui/webAudioSynth';
 import { renderTopicsLibrary } from './ui/topicsLibraryUI';
 import { DerivativeCascadeCanvas } from './vis2d/derivativeCascadeCanvas';
 import { GraphCanvas } from './vis2d/graphCanvas';
 import { Stage2D } from './vis2d/stage2d';
+
+type FormulaStudioMod = typeof import('./ui/formulaStudioUI');
+type MindmapMod = typeof import('./ui/mindmapUI');
+type SandboxUiMod = typeof import('./ui/sandboxUI');
+type AbiTrainerMod = typeof import('./ui/abiTrainerUI');
+
+function createEmptySnapshot(experimentId: string): ExperimentSnapshot {
+  return {
+    experimentId,
+    time: 0,
+    bodies: [],
+    vectors: [],
+    trails: [],
+    readouts: [],
+    plot: { title: '', xLabel: 't', yLabel: 'y', xMin: 0, xMax: 1, yMin: 0, yMax: 1, series: [] },
+    metrics: {},
+    statusText: 'Lade Simulation …',
+    causalStepIndex: 0,
+  };
+}
 
 function exportSnapshotCsv(snap: ExperimentSnapshot): void {
   const s = snap.plot.series[0];
@@ -70,6 +107,9 @@ function bootstrap(): void {
   const app = document.getElementById('app');
   if (!app) return;
 
+  // Restore URL deep-link / F5 reload state BEFORE reading initial store values
+  initUrlStateSync();
+
   const initialState = store.get();
   document.documentElement.setAttribute('data-theme', initialState.theme);
 
@@ -91,12 +131,15 @@ function bootstrap(): void {
         <button class="mode-btn" data-nav="topics">${ICONS.topics}<span>Themen</span></button>
         <button class="mode-btn" data-nav="formula">${ICONS.formula}<span>Formeln</span></button>
         <button class="mode-btn" data-nav="mindmap">${ICONS.mindmap}<span>Mindmap</span></button>
+        <button class="mode-btn" data-nav="abi">${ICONS.exam}<span>Klausur</span></button>
       </nav>
 
       <div class="topbar-actions">
         <button class="icon-btn" id="btn-cmd-open" title="Schnellsuche (Strg/⌘+K)">${ICONS.search}<span>Suche</span> <kbd class="keycap">⌘K</kbd></button>
         <button class="icon-btn" id="btn-shortcuts-open" title="Tastaturkürzel anzeigen (?)" aria-label="Tastaturkürzel anzeigen" aria-haspopup="dialog">${ICONS.keyboard}<kbd class="keycap">?</kbd></button>
-        <button class="icon-btn" id="btn-theme-toggle" title="Farbschema wechseln">${ICONS.moon}<span>Obsidian</span></button>
+        <select class="theme-select" id="theme-select" aria-label="Farbschema wählen" title="Farbschema (Obsidian, Daylight, Okabe-Ito, Beamer)">
+          ${THEME_ORDER.map((id) => `<option value="${id}" ${id === initialState.theme ? 'selected' : ''}>${THEME_LABELS[id]}</option>`).join('')}
+        </select>
       </div>
     </header>
 
@@ -120,6 +163,8 @@ function bootstrap(): void {
       </nav>
 
       <div class="topic-subbar-right">
+        <button class="icon-btn" id="btn-share-qr" title="Versuchsaufbau als Link & Offline-QR teilen">${ICONS.share}<span>Teilen</span></button>
+        <button class="icon-btn" id="btn-protocol-export" title="Versuchsprotokoll (PDF, LaTeX, Markdown, PNG)">${ICONS.export}<span>Protokoll</span></button>
         <button class="icon-btn" id="btn-inspector-toggle" title="Vollbild-Fokus umschalten (F)" aria-pressed="false">${ICONS.focus}<span>Fokus</span></button>
       </div>
     </div>
@@ -144,6 +189,24 @@ function bootstrap(): void {
                 <button class="seg-btn" id="btn-stage-play" title="Start / Pause (Leertaste)" aria-pressed="true">${ICONS.pause}<span>Pause</span></button>
                 <button class="seg-btn" id="btn-stage-speed" title="Simulationsgeschwindigkeit umschalten (0,1× bis 10×)">1×</button>
                 <button class="seg-btn" id="btn-stage-reset" title="Zurücksetzen (R)">${ICONS.reset}<span>Reset</span></button>
+              </div>
+              <div class="tool-segment" id="fidelity-capsule" role="group" aria-label="Modelltreue Ideal oder Real">
+                <button class="seg-btn active" data-fidelity="ideal" title="Idealisierte Schul-Gleichungen">Ideal</button>
+                <button class="seg-btn" data-fidelity="real" title="Reale Effekte: Luftreibung, R_i, Relativität, Cunningham, Rauschen">Real</button>
+              </div>
+              <span class="fidelity-indicator hidden" id="fidelity-indicator"></span>
+              <div class="tool-segment" id="unit-capsule" role="group" aria-label="Einheitensystem">
+                <button class="seg-btn active" data-unit-sys="domain" title="Gebräuchliche Facheinheiten (km/h, eV, cm, bar)">Fach</button>
+                <button class="seg-btn" data-unit-sys="si" title="Kohärente SI-Basiseinheiten (m/s, J, m, Pa)">SI</button>
+              </div>
+              <div class="tool-segment hidden" id="scale-capsule" role="group" aria-label="Darstellungsmaßstab">
+                <button class="seg-btn active" data-scale-mode="schematic" title="Didaktisch gespreizte Darstellung">Schem.</button>
+                <button class="seg-btn" data-scale-mode="trueScale" title="Maßstabsgetreue Geometrie mit Maßstabsleiste">Maßstab</button>
+              </div>
+              <div class="tool-segment hidden" id="colormap-capsule" role="group" aria-label="Farbskala 2D-Feld">
+                <button class="seg-btn active" data-colormap="rdbu" title="Divergierende RdBu-Skala">RdBu</button>
+                <button class="seg-btn" data-colormap="viridis" title="Perzeptiv-lineare Viridis-Skala">Viridis</button>
+                <button class="seg-btn" data-colormap="inferno" title="Thermografie-Inferno-Skala">Inferno</button>
               </div>
               <div class="tool-segment hidden" id="view-switch-capsule" role="group" aria-label="Ansicht 3D oder 2D">
                 <button class="seg-btn active" data-stage-view="3d" title="3D-Ansicht (3)">3D</button>
@@ -170,6 +233,7 @@ function bootstrap(): void {
               <div class="callout-layer" id="vector-label-layer"></div>
 
               <div class="stage-status-badge hidden" id="stage-status-badge"></div>
+              <div class="stage-scale-bar hidden" id="stage-scale-bar"></div>
               <div class="vector-popover hidden" id="vector-inspector-popover"></div>
               <div class="camera-presets-bar hidden" id="camera-presets-bar"></div>
               <div class="coord-legend hidden" id="coord-legend"></div>
@@ -221,7 +285,9 @@ function bootstrap(): void {
       </section>
 
       <section class="fullmode-panel hidden" id="formula-panel"></section>
+      <section class="fullmode-panel hidden" id="abi-panel"></section>
     </main>
+    <div id="print-protocol-root" aria-hidden="true"></div>
 
     <div class="cmd-backdrop hidden" id="cmd-backdrop"></div>
     <div class="shortcuts-backdrop hidden" id="shortcuts-backdrop" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
@@ -307,30 +373,52 @@ function bootstrap(): void {
   const rightTabBarEl = document.getElementById('right-tab-bar')!;
   const rightBodyEl = document.getElementById('right-body')!;
   const formulaPanelEl = document.getElementById('formula-panel')!;
+  const abiPanelEl = document.getElementById('abi-panel')!;
   const cmdBackdropEl = document.getElementById('cmd-backdrop')!;
-  const themeBtn = document.getElementById('btn-theme-toggle')!;
+  const themeSelectEl = document.getElementById('theme-select') as HTMLSelectElement;
   const inspectorBtn = document.getElementById('btn-inspector-toggle')!;
+  const shareQrBtn = document.getElementById('btn-share-qr')!;
+  const protocolExportBtn = document.getElementById('btn-protocol-export')!;
+  const fidelityCapsuleEl = document.getElementById('fidelity-capsule')!;
+  const fidelityIndicatorEl = document.getElementById('fidelity-indicator')!;
+  const unitCapsuleEl = document.getElementById('unit-capsule')!;
+  const scaleCapsuleEl = document.getElementById('scale-capsule')!;
+  const colormapCapsuleEl = document.getElementById('colormap-capsule')!;
+  const stageScaleBarEl = document.getElementById('stage-scale-bar')!;
 
-  // Native Three.js Stage + Pure Snapshot Renderer + 2D Precision Stage + 2D Graph & Derivative Cascade
-  const stage = new Stage3D(stageHost, initialState.theme);
-  const renderer3d = new SnapshotRenderer(stage.contentRoot, stage.materials);
+  // Lazy 3D WebGL stage + eager lightweight 2D canvases (no WebGL context created until a 3D experiment opens!)
+  let stage: Stage3D | null = null;
+  let renderer3d: SnapshotRenderer | null = null;
+  let stage3dPromise: Promise<void> | null = null;
+
   const stage2d = new Stage2D(stage2dCanvas, initialState.theme);
+  stage2d.setColormap(initialState.colormap);
   const graph = new GraphCanvas(graphCanvasEl, initialState.theme);
+  graph.setUnitSystem(initialState.unitSystem);
   const cascade = new DerivativeCascadeCanvas(cascadeCanvasEl, initialState.theme);
   const focusGraph = new GraphCanvas(focusGraphCanvasEl, initialState.theme);
+  focusGraph.setUnitSystem(initialState.unitSystem);
   const focusCascade = new DerivativeCascadeCanvas(focusCascadeCanvasEl, initialState.theme);
   let graphDisplayMode: 'plot' | 'cascade' = 'plot';
   let focusGraphOpen = true;
   let focusGraphExpanded = false;
 
-  let activeExpId = initialState.experimentId;
-  let activeRuntime: ExperimentRuntime = createExperimentRuntime(activeExpId);
-  activeRuntime.reset(store.getCurrentParams());
+  // Lazy non-sim modules & async simulation runtimes
+  let formulaMod: FormulaStudioMod | null = null;
+  let formulaPromise: Promise<FormulaStudioMod> | null = null;
+  let mindmapMod: MindmapMod | null = null;
+  let mindmapPromise: Promise<MindmapMod> | null = null;
+  let sandboxUiMod: SandboxUiMod | null = null;
+  let sandboxRuntime: ExperimentRuntime | null = null;
+  let sandboxPromise: Promise<void> | null = null;
+  let abiMod: AbiTrainerMod | null = null;
+  let abiPromise: Promise<AbiTrainerMod> | null = null;
 
-  const sandboxRuntime: ExperimentRuntime = createSandboxRuntime(() => store.get().sandbox);
-  sandboxRuntime.reset({});
+  let activeExpId = '';
+  let loadingExpId = '';
+  let activeRuntime: ExperimentRuntime | null = null;
 
-  let latestSnapshot: ExperimentSnapshot = activeRuntime.snapshot(store.getCurrentParams());
+  let latestSnapshot: ExperimentSnapshot = createEmptySnapshot(initialState.experimentId);
   let latestVectorLabels: ActiveVectorLabel[] = [];
   let sidebarSearch = '';
   let calloutSig = '';
@@ -342,15 +430,191 @@ function bootstrap(): void {
   const getActiveRuntimeAndSnap = (): ExperimentSnapshot => {
     const s = store.get();
     if (s.mode === 'sandbox') {
-      return sandboxRuntime.snapshot({});
+      return sandboxRuntime ? sandboxRuntime.snapshot({}) : createEmptySnapshot('sandbox');
     }
-    return activeRuntime.snapshot(store.getCurrentParams());
+    return activeRuntime ? activeRuntime.snapshot(store.getEffectiveParams()) : createEmptySnapshot(s.experimentId);
   };
 
   const setStatusRich = (raw: string) => {
     if (raw === lastStatusRaw) return;
     lastStatusRaw = raw;
     setSafeHtml(hudStatus, renderRichMath(raw));
+  };
+
+  const ensureStage3D = (): Promise<void> => {
+    if (stage && renderer3d) return Promise.resolve();
+    if (!stage3dPromise) {
+      stage3dPromise = Promise.all([
+        import('./render3d/stage3d'),
+        import('./render3d/snapshotRenderer'),
+      ]).then(([{ Stage3D: Stage3DCtor }, { SnapshotRenderer: SnapshotRendererCtor }]) => {
+        const curTheme = store.get().theme;
+        stage = new Stage3DCtor(stageHost, curTheme, (ctxStatus) => {
+          if (ctxStatus === 'lost') {
+            setStatusRich('WebGL-Kontext vorübergehend unterbrochen — Wiederherstellung läuft …');
+          } else {
+            lastStatusRaw = '';
+            setStatusRich(latestSnapshot.statusText);
+            syncAllUI();
+          }
+        });
+        renderer3d = new SnapshotRendererCtor(stage.contentRoot, stage.materials);
+        const s = store.get();
+        if (s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox') {
+          const preset = latestSnapshot.cameraPresets?.[0];
+          if (preset) stage.fitView(preset.position, preset.target);
+          latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+          stage.resize();
+        }
+      });
+    }
+    return stage3dPromise;
+  };
+
+  const ensureExperimentLoaded = (expId: string, fitCamera = true): void => {
+    if (activeExpId === expId && activeRuntime) return;
+    if (loadingExpId === expId) return;
+    loadingExpId = expId;
+    void loadExperimentRuntime(expId).then((rt) => {
+      if (store.get().experimentId !== expId) return;
+      loadingExpId = '';
+      activeExpId = expId;
+      activeRuntime = rt;
+      activeRuntime.reset(store.getEffectiveParams());
+      graphDisplayMode = 'plot';
+      calloutSig = '';
+      vecLabelSig = '';
+      lastStatusRaw = '';
+      latestSnapshot = getActiveRuntimeAndSnap();
+      const s = store.get();
+      const want2D = Boolean(latestSnapshot.view2D && (latestSnapshot.only2D || latestSnapshot.defaultView === '2d'));
+      if (want2D && s.stageView !== '2d') {
+        store.update({ stageView: '2d' });
+        return;
+      }
+      if (!want2D && s.stageView === '2d' && !latestSnapshot.view2D) {
+        store.update({ stageView: '3d' });
+        return;
+      }
+      if (fitCamera && stage) {
+        const preset = latestSnapshot.cameraPresets?.[0];
+        if (preset) stage.fitView(preset.position, preset.target);
+        else stage.fitView();
+      }
+      syncAllUI();
+    });
+  };
+
+  const ensureSandboxLoaded = (): void => {
+    if (sandboxRuntime && sandboxUiMod) return;
+    if (!sandboxPromise) {
+      sandboxPromise = Promise.all([
+        import('./physics/sandbox/sandboxEngine'),
+        import('./ui/sandboxUI'),
+      ]).then(([{ createSandboxRuntime }, uiMod]) => {
+        sandboxUiMod = uiMod;
+        sandboxRuntime = createSandboxRuntime(() => store.get().sandbox);
+        sandboxRuntime.reset({});
+        if (store.get().mode === 'sandbox') {
+          syncAllUI();
+        }
+      });
+    }
+  };
+
+  const ensureFormulaLoaded = (): void => {
+    if (formulaMod) {
+      formulaMod.renderFormulaStudio(formulaPanelEl);
+      return;
+    }
+    setSafeHtml(formulaPanelEl, '<div class="fref-shell"><div class="fref-empty">Formelsammlung wird geladen …</div></div>');
+    if (!formulaPromise) {
+      formulaPromise = import('./ui/formulaStudioUI').then((m) => {
+        formulaMod = m;
+        return m;
+      });
+    }
+    void formulaPromise.then((m) => {
+      if (store.get().mode === 'formula') {
+        m.renderFormulaStudio(formulaPanelEl);
+      }
+    });
+  };
+
+  const ensureMindmapLoaded = (): void => {
+    if (mindmapMod) {
+      mindmapMod.renderMindmapView(mindmapPanelEl);
+      return;
+    }
+    setSafeHtml(mindmapPanelEl, '<div class="fref-empty" style="padding:24px;">Mindmap wird geladen …</div>');
+    if (!mindmapPromise) {
+      mindmapPromise = import('./ui/mindmapUI').then((m) => {
+        mindmapMod = m;
+        return m;
+      });
+    }
+    void mindmapPromise.then((m) => {
+      if (store.get().mode === 'mindmap') {
+        m.renderMindmapView(mindmapPanelEl);
+      }
+    });
+  };
+
+  const ensureAbiTrainerLoaded = (): void => {
+    if (abiMod) {
+      abiMod.renderAbiTrainerView(abiPanelEl);
+      return;
+    }
+    setSafeHtml(abiPanelEl, '<div class="fref-empty" style="padding:24px;">Klausur- &amp; Abitur-Trainer wird geladen …</div>');
+    if (!abiPromise) {
+      abiPromise = import('./ui/abiTrainerUI').then((m) => {
+        abiMod = m;
+        return m;
+      });
+    }
+    void abiPromise.then((m) => {
+      if (store.get().mode === 'abi') {
+        m.renderAbiTrainerView(abiPanelEl);
+      }
+    });
+  };
+
+  const openCurrentProtocolExport = (): void => {
+    const s = store.get();
+    const captureStagePng = (): string | null => {
+      if (s.stageView === '2d' && latestSnapshot.view2D) {
+        try {
+          return stage2dCanvas.toDataURL('image/png');
+        } catch {
+          return null;
+        }
+      }
+      return stage?.capturePng() ?? null;
+    };
+    const captureGraphPng = (): string | null => {
+      const targetCanvas =
+        !s.inspectorOpen && focusGraphOpen
+          ? graphDisplayMode === 'cascade' && latestSnapshot.derivativeCascade
+            ? focusCascadeCanvasEl
+            : focusGraphCanvasEl
+          : graphDisplayMode === 'cascade' && latestSnapshot.derivativeCascade
+            ? cascadeCanvasEl
+            : graphCanvasEl;
+      try {
+        if (targetCanvas.width > 0 && targetCanvas.height > 0) {
+          return targetCanvas.toDataURL('image/png');
+        }
+      } catch {
+        return null;
+      }
+      return null;
+    };
+    openProtocolExportModal({
+      snap: latestSnapshot,
+      captureStagePng,
+      captureGraphPng,
+      getMeasurementData: () => getMeasurementSessionData(latestSnapshot.experimentId),
+    });
   };
 
   const focusCameraPresetById = (presetId?: string, params?: ParamValues) => {
@@ -361,7 +625,7 @@ function bootstrap(): void {
     const snap = getActiveRuntimeAndSnap();
     const pr = snap.cameraPresets?.find((p) => p.id === presetId);
     if (pr) {
-      stage.animateTo(pr.position, pr.target);
+      stage?.animateTo(pr.position, pr.target);
       store.update({ activeCameraPreset: pr.id, stageView: '3d' });
     }
   };
@@ -387,7 +651,7 @@ function bootstrap(): void {
       btn.addEventListener('click', () => {
         const preset = presets.find((p) => p.id === btn.dataset.camPreset);
         if (preset) {
-          stage.animateTo(preset.position, preset.target);
+          stage?.animateTo(preset.position, preset.target);
           store.update({ activeCameraPreset: preset.id });
         }
       });
@@ -419,7 +683,7 @@ function bootstrap(): void {
         if (ann.focusPresetId) {
           const preset = latestSnapshot.cameraPresets?.find((p) => p.id === ann.focusPresetId);
           if (preset) {
-            stage.animateTo(preset.position, preset.target);
+            stage?.animateTo(preset.position, preset.target);
             store.update({ activeCameraPreset: preset.id });
           }
         }
@@ -441,7 +705,7 @@ function bootstrap(): void {
       const el = document.createElement('button');
       el.type = 'button';
       el.className = `vector-label-pin ${selId === vl.id ? 'selected' : ''}`;
-      el.style.color = ACCENTS[vl.accent].hex;
+      el.style.color = getAccentHex(vl.accent, store.get().theme);
       el.title = 'Klicken für Vektor-Erklärung & Ausblenden';
       setSafeHtml(el, katexToHtml(vl.label, false));
       el.addEventListener('click', (e) => {
@@ -456,9 +720,9 @@ function bootstrap(): void {
 
   const updateProjectedCallouts = (snap: ExperimentSnapshot) => {
     const s = store.get();
-    const show = s.layers.showAnnotations && s.stageView === '3d';
+    const show = Boolean(stage) && s.layers.showAnnotations && s.stageView === '3d';
     calloutLayer.classList.toggle('hidden', !show);
-    if (!show) return;
+    if (!show || !stage) return;
 
     const anns = snap.annotations ?? [];
     syncCalloutNodes(anns);
@@ -498,9 +762,9 @@ function bootstrap(): void {
 
   const updateProjectedVectorLabels = (labels: ActiveVectorLabel[]) => {
     const s = store.get();
-    const show = s.layers.showVectorLabels && s.stageView === '3d';
+    const show = Boolean(stage) && s.layers.showVectorLabels && s.stageView === '3d';
     vectorLabelLayer.classList.toggle('hidden', !show);
-    if (!show) return;
+    if (!show || !stage) return;
 
     syncVectorLabelNodes(labels);
     for (const vl of labels) {
@@ -519,7 +783,56 @@ function bootstrap(): void {
     }
   };
 
+  const getRenderSnapshot3D = (): ExperimentSnapshot => {
+    const s = store.get();
+    const g = s.ghost;
+    if (!g || g.expId !== s.experimentId || g.trails.length === 0) {
+      return latestSnapshot;
+    }
+    return {
+      ...latestSnapshot,
+      trails: [
+        ...g.trails.map((tr, i) => ({
+          ...tr,
+          id: `ghost-${i}-${tr.id}`,
+          accent: 'neutral' as const,
+          spectralNm: undefined,
+        })),
+        ...latestSnapshot.trails,
+      ],
+    };
+  };
+
+  const captureCurrentGhost = (): void => {
+    const s = store.get();
+    if (s.mode === 'sandbox') return;
+    const spec = EXPERIMENT_BY_ID[s.experimentId];
+    const firstVal = latestSnapshot.readouts[0];
+    const label = firstVal
+      ? `${s.fidelity === 'real' ? 'Real' : 'Ideal'} · ${firstVal.value} ${firstVal.unit}`
+      : spec?.shortTitle ?? s.experimentId;
+    store.update({
+      ghost: {
+        expId: s.experimentId,
+        label,
+        plotSeries: latestSnapshot.plot.series.map((ser) => ({
+          ...ser,
+          points: ser.points.map(([x, y]) => [x, y] as [number, number]),
+        })),
+        trails: latestSnapshot.trails.map((tr) => ({
+          ...tr,
+          points: tr.points.map((pt) => [pt[0], pt[1], pt[2]] as [number, number, number]),
+        })),
+        readouts: latestSnapshot.readouts.map((r) => ({ ...r })),
+        params: { ...store.getCurrentParams() },
+        fidelity: s.fidelity,
+      },
+    });
+  };
+
   const renderPrimaryGraphOrCascade = () => {
+    const s = store.get();
+    const ghostSeries = s.ghost?.expId === s.experimentId ? s.ghost.plotSeries : undefined;
     const hasCascade = Boolean(latestSnapshot.derivativeCascade);
     const useCascade = hasCascade && graphDisplayMode === 'cascade';
     graphModeSwitchEl.classList.toggle('hidden', !hasCascade);
@@ -531,7 +844,7 @@ function bootstrap(): void {
     if (useCascade && latestSnapshot.derivativeCascade) {
       cascade.render(latestSnapshot.derivativeCascade);
     } else {
-      graph.render(latestSnapshot.plot, hasCascade ? 128 : 0);
+      graph.render(latestSnapshot.plot, hasCascade ? 128 : 0, ghostSeries);
     }
   };
 
@@ -557,14 +870,15 @@ function bootstrap(): void {
     focusGraphCanvasEl.classList.toggle('hidden', useCascade);
     focusCascadeCanvasEl.classList.toggle('hidden', !useCascade);
     if (show) {
+      const ghostSeries = s.ghost?.expId === s.experimentId ? s.ghost.plotSeries : undefined;
       if (useCascade && latestSnapshot.derivativeCascade) {
         focusCascade.render(latestSnapshot.derivativeCascade);
       } else {
-        focusGraph.render(latestSnapshot.plot);
+        focusGraph.render(latestSnapshot.plot, 0, ghostSeries);
       }
       renderFocusEvaluationStrip(focusEvalStripEl, latestSnapshot);
     }
-    requestAnimationFrame(() => stage.resize());
+    requestAnimationFrame(() => stage?.resize());
   };
 
   const toggleFocusGraph = () => {
@@ -576,13 +890,15 @@ function bootstrap(): void {
   const resetActiveSim = () => {
     const s = store.get();
     if (s.mode === 'sandbox') {
-      sandboxRuntime.reset({});
+      sandboxRuntime?.reset({});
     } else {
-      activeRuntime.reset(store.getCurrentParams());
+      activeRuntime?.reset(store.getEffectiveParams());
     }
     latestSnapshot = getActiveRuntimeAndSnap();
-    latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
-    stage.markDirty();
+    if (stage && renderer3d) {
+      latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
+      stage.markDirty();
+    }
     if (s.stageView === '2d' && latestSnapshot.view2D) {
       stage2d.render(latestSnapshot.view2D);
     }
@@ -598,8 +914,8 @@ function bootstrap(): void {
     syncFocusGraphOverlay();
     renderCoordLegend(coordLegendEl, latestSnapshot);
     renderVectorInspectorPopover(vectorPopoverEl, latestSnapshot);
-    if (s.mode === 'sandbox') {
-      updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
+    if (s.mode === 'sandbox' && sandboxUiMod) {
+      sandboxUiMod.updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
     }
   };
 
@@ -618,24 +934,75 @@ function bootstrap(): void {
   const syncAllUI = () => {
     const s = store.get();
     document.documentElement.setAttribute('data-theme', s.theme);
-    setSafeHtml(
-      themeBtn,
-      s.theme === 'obsidian' ? `${ICONS.moon}<span>Obsidian</span>` : `${ICONS.sun}<span>Daylight</span>`
-    );
+    if (themeSelectEl.value !== s.theme) themeSelectEl.value = s.theme;
+    stage?.setTheme(s.theme);
+    stage2d.setTheme(s.theme);
+    stage2d.setColormap(s.colormap);
+    graph.setTheme(s.theme);
+    graph.setUnitSystem(s.unitSystem);
+    cascade.setTheme(s.theme);
+    focusGraph.setTheme(s.theme);
+    focusGraph.setUnitSystem(s.unitSystem);
+    focusCascade.setTheme(s.theme);
+
+    // Sync Model Fidelity, Unit System, Scale Mode, Colormap & Scale Bar controls
+    const inLabSim = s.mode === 'lab' || s.mode === 'teach';
+    fidelityCapsuleEl.classList.toggle('hidden', !inLabSim);
+    fidelityCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-fidelity]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.fidelity === s.fidelity);
+    });
+    const showFidelityInfo = inLabSim && s.fidelity === 'real';
+    fidelityIndicatorEl.classList.toggle('hidden', !showFidelityInfo);
+    fidelityIndicatorEl.classList.toggle('is-real', showFidelityInfo);
+    if (showFidelityInfo) {
+      fidelityIndicatorEl.textContent = getActiveRealEffectsSummary(s.experimentId);
+      fidelityIndicatorEl.title = fidelityIndicatorEl.textContent;
+    }
+
+    unitCapsuleEl.classList.toggle('hidden', !inLabSim);
+    unitCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-unit-sys]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.unitSys === s.unitSystem);
+    });
+
+    const scaleRelevant = inLabSim && isScaleRelevantExperiment(s.experimentId);
+    scaleCapsuleEl.classList.toggle('hidden', !scaleRelevant);
+    scaleCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-scale-mode]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.scaleMode === s.scaleMode);
+    });
+    const scaleSpec = scaleRelevant ? getScaleBarSpec(s.experimentId, store.getCurrentParams(), s.scaleMode) : null;
+    stage2d.setScaleBar(scaleSpec);
+    const show3dScaleBar = Boolean(scaleSpec) && s.stageView === '3d' && !latestSnapshot.only2D;
+    stageScaleBarEl.classList.toggle('hidden', !show3dScaleBar);
+    if (show3dScaleBar && scaleSpec) {
+      setSafeHtml(
+        stageScaleBarEl,
+        `<span class="stage-scale-bar-label">${scaleSpec.label}</span>
+         <span class="stage-scale-bar-line" style="width:${scaleSpec.barPx}px;"></span>
+         <span class="stage-scale-bar-note">${scaleSpec.note}</span>`
+      );
+    }
+
+    const showColormap = inLabSim && latestSnapshot.view2D?.kind === 'waveTopDown';
+    colormapCapsuleEl.classList.toggle('hidden', !showColormap);
+    colormapCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-colormap]').forEach((b) => {
+      b.classList.toggle('active', b.dataset.colormap === s.colormap);
+    });
 
     const backEnabled = store.canGoBack() || s.mode !== 'home';
     navBackBtn.disabled = !backEnabled;
     navBackBtn.setAttribute('aria-disabled', String(!backEnabled));
 
-    // Topbar 4-item active highlight (Startseite | Themen | Formeln | Mindmap)
+    // Topbar 5-item active highlight (Startseite | Themen | Formeln | Mindmap | Klausur)
     const activeTopNav =
       s.mode === 'home'
         ? 'home'
         : s.mode === 'mindmap'
           ? 'mindmap'
-          : s.mode === 'formula' && s.formulaScope === 'all'
-            ? 'formula'
-            : 'topics';
+          : s.mode === 'abi'
+            ? 'abi'
+            : s.mode === 'formula' && s.formulaScope === 'all'
+              ? 'formula'
+              : 'topics';
     app.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       const isAct = btn.dataset.nav === activeTopNav;
       btn.classList.toggle('active', isAct);
@@ -652,6 +1019,7 @@ function bootstrap(): void {
     mindmapPanelEl.classList.toggle('hidden', s.mode !== 'mindmap');
     labSplitEl.classList.toggle('hidden', !isStageMode);
     formulaPanelEl.classList.toggle('hidden', s.mode !== 'formula');
+    abiPanelEl.classList.toggle('hidden', s.mode !== 'abi');
 
     if (inTopic) {
       const spec = EXPERIMENT_BY_ID[s.experimentId];
@@ -664,6 +1032,7 @@ function bootstrap(): void {
         if (isAct) btn.setAttribute('aria-current', 'page');
         else btn.removeAttribute('aria-current');
       });
+      protocolExportBtn.classList.toggle('hidden', !isStageMode);
       inspectorBtn.classList.toggle('hidden', !isStageMode);
       inspectorBtn.classList.toggle('active-subtle', !s.inspectorOpen && isStageMode);
       inspectorBtn.setAttribute('aria-pressed', String(!s.inspectorOpen && isStageMode));
@@ -680,13 +1049,27 @@ function bootstrap(): void {
     } else if (s.mode === 'topics') {
       renderTopicsLibrary(topicsPanelEl);
     } else if (s.mode === 'mindmap') {
-      renderMindmapView(mindmapPanelEl);
+      ensureMindmapLoaded();
     } else if (s.mode === 'formula') {
-      renderFormulaStudio(formulaPanelEl);
+      ensureFormulaLoaded();
+    } else if (s.mode === 'abi') {
+      ensureAbiTrainerLoaded();
     } else if (isStageMode) {
       rightColumnEl.classList.toggle('hidden', !s.inspectorOpen);
       btnLayersToggle.classList.toggle('active-subtle', s.layerDrawerOpen);
       btnLayersToggle.setAttribute('aria-expanded', String(s.layerDrawerOpen));
+
+      if (s.mode === 'sandbox') {
+        if (!sandboxRuntime || !sandboxUiMod) {
+          ensureSandboxLoaded();
+          setStatusRich('Werkbank wird geladen …');
+          return;
+        }
+      } else if (!activeRuntime || activeExpId !== s.experimentId) {
+        ensureExperimentLoaded(s.experimentId, true);
+        setStatusRich('Simulation wird geladen …');
+        return;
+      }
 
       latestSnapshot = getActiveRuntimeAndSnap();
       const has2D = Boolean(latestSnapshot.view2D);
@@ -707,7 +1090,10 @@ function bootstrap(): void {
       });
 
       stage2dCanvas.classList.toggle('hidden', effectiveView !== '2d');
-      stage2dCanvas.classList.toggle('interactive-2d', effectiveView === '2d' && Boolean(activeRuntime.onPointer2D));
+      stage2dCanvas.classList.toggle(
+        'interactive-2d',
+        effectiveView === '2d' && Boolean(activeRuntime?.onPointer2D)
+      );
       stage2dCanvas.parentElement?.classList.toggle('is-2d-active', effectiveView === '2d');
       zoomCapsule.classList.toggle('hidden', effectiveView !== '3d');
       btnLayersToggle.classList.toggle('hidden', effectiveView !== '3d');
@@ -722,6 +1108,7 @@ function bootstrap(): void {
         calloutLayer.classList.add('hidden');
         vectorLabelLayer.classList.add('hidden');
       } else {
+        void ensureStage3D();
         renderCameraPresets(latestSnapshot);
         renderCoordLegend(coordLegendEl, latestSnapshot);
       }
@@ -741,18 +1128,25 @@ function bootstrap(): void {
       graphPanelHostEl.classList.toggle('hidden', !showFullCockpitControls);
       rightBodyEl.classList.toggle('hidden', showFullCockpitControls);
 
-      if (s.mode === 'sandbox') {
+      if (s.mode === 'sandbox' && sandboxUiMod) {
         hudTitle.textContent = 'Werkbank';
-        renderSandboxControls(controlsDockEl, resetActiveSim);
-        renderSandboxRightPanel(rightTabBarEl, rightBodyEl, resetActiveSim, latestSnapshot);
+        sandboxUiMod.renderSandboxControls(controlsDockEl, resetActiveSim);
+        sandboxUiMod.renderSandboxRightPanel(rightTabBarEl, rightBodyEl, resetActiveSim, latestSnapshot);
       } else {
         const spec = EXPERIMENT_BY_ID[s.experimentId];
         setSafeHtml(hudTitle, renderRichMath(spec.title));
-        renderLabControls(controlsDockEl, resetActiveSim, () => exportSnapshotCsv(latestSnapshot));
+        renderLabControls(
+          controlsDockEl,
+          resetActiveSim,
+          () => exportSnapshotCsv(latestSnapshot),
+          openCurrentProtocolExport,
+          captureCurrentGhost,
+          latestSnapshot
+        );
         if (s.mode === 'teach') {
           renderTeachRightPanel(rightTabBarEl, rightBodyEl, latestSnapshot, focusCameraPresetById);
         } else {
-          renderLabRightPanel(rightTabBarEl, rightBodyEl, latestSnapshot);
+          renderLabRightPanel(rightTabBarEl, rightBodyEl, latestSnapshot, openCurrentProtocolExport);
         }
       }
 
@@ -765,14 +1159,16 @@ function bootstrap(): void {
         renderActiveConfigStrip(activeConfigEl);
       }
       renderFocusControlBar(focusControlBarEl, resetActiveSim, focusGraphOpen, toggleFocusGraph);
-    syncFocusGraphOverlay();
-      latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
-      stage.markDirty();
+      syncFocusGraphOverlay();
+      if (effectiveView === '3d' && stage && renderer3d) {
+        latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
+        stage.markDirty();
+      }
       if (effectiveView === '2d' && latestSnapshot.view2D) {
         stage2d.render(latestSnapshot.view2D);
       }
       requestAnimationFrame(() => {
-        stage.resize();
+        stage?.resize();
         if (showFullCockpitControls && s.inspectorOpen) {
           renderPrimaryGraphOrCascade();
         }
@@ -781,10 +1177,10 @@ function bootstrap(): void {
     }
   };
 
-  // Topbar 4-item bindings
+  // Topbar 5-item bindings
   app.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = btn.dataset.nav as 'home' | 'topics' | 'formula' | 'mindmap';
+      const target = btn.dataset.nav as 'home' | 'topics' | 'formula' | 'mindmap' | 'abi';
       if (target === 'formula') {
         store.update({ mode: 'formula', formulaScope: 'all' });
       } else {
@@ -792,6 +1188,9 @@ function bootstrap(): void {
       }
     });
   });
+
+  shareQrBtn.addEventListener('click', () => openShareQrModal());
+  protocolExportBtn.addEventListener('click', () => openCurrentProtocolExport());
 
   navBackBtn.addEventListener('click', () => {
     store.goBack();
@@ -846,6 +1245,16 @@ function bootstrap(): void {
     }
 
     if (e.key === 'Escape') {
+      if (isShareQrModalOpen()) {
+        e.preventDefault();
+        closeShareQrModal();
+        return;
+      }
+      if (isProtocolExportModalOpen()) {
+        e.preventDefault();
+        closeProtocolExportModal();
+        return;
+      }
       if (isLegalModalOpen()) {
         e.preventDefault();
         closeLegalModal();
@@ -985,15 +1394,40 @@ function bootstrap(): void {
     store.update({ cmdOpen: true });
   });
 
-  themeBtn.addEventListener('click', () => {
-    const next = store.get().theme === 'obsidian' ? 'daylight' : 'obsidian';
-    stage.setTheme(next);
-    stage2d.setTheme(next);
-    graph.setTheme(next);
-    cascade.setTheme(next);
-    focusGraph.setTheme(next);
-    focusCascade.setTheme(next);
+  themeSelectEl.addEventListener('change', () => {
+    const next = themeSelectEl.value as ThemeId;
     store.update({ theme: next });
+  });
+
+  fidelityCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-fidelity]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.fidelity === 'real' ? 'real' : 'ideal';
+      if (store.get().fidelity !== next) {
+        store.update({ fidelity: next });
+        resetActiveSim();
+      }
+    });
+  });
+
+  unitCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-unit-sys]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.unitSys === 'si' ? 'si' : 'domain';
+      store.update({ unitSystem: next });
+    });
+  });
+
+  scaleCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-scale-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = btn.dataset.scaleMode === 'trueScale' ? 'trueScale' : 'schematic';
+      store.update({ scaleMode: next });
+    });
+  });
+
+  colormapCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-colormap]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = (btn.dataset.colormap as ColormapId) || 'rdbu';
+      store.update({ colormap: next });
+    });
   });
 
   focusGraphSizeBtn.addEventListener('click', () => {
@@ -1036,7 +1470,7 @@ function bootstrap(): void {
     const moved = Math.hypot(e.clientX - ptrDownPos.x, e.clientY - ptrDownPos.y);
     ptrDownPos = null;
     if (moved > 6) return;
-    if (store.get().stageView !== '3d') return;
+    if (store.get().stageView !== '3d' || !stage || !renderer3d) return;
 
     const rect = stageHost.getBoundingClientRect();
     const ndcX = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
@@ -1059,16 +1493,19 @@ function bootstrap(): void {
 
   // Micro-Zoom Controls
   document.getElementById('btn-zoom-in')?.addEventListener('click', () => {
+    if (!stage) return;
     stage.zoomBy(0.76);
     zoomPctEl.textContent = `${stage.getZoomPercent()}%`;
     if (store.get().activeCameraPreset !== '') store.update({ activeCameraPreset: '' });
   });
   document.getElementById('btn-zoom-out')?.addEventListener('click', () => {
+    if (!stage) return;
     stage.zoomBy(1.3);
     zoomPctEl.textContent = `${stage.getZoomPercent()}%`;
     if (store.get().activeCameraPreset !== '') store.update({ activeCameraPreset: '' });
   });
   document.getElementById('btn-zoom-fit')?.addEventListener('click', () => {
+    if (!stage) return;
     const firstPreset = latestSnapshot.cameraPresets?.[0];
     if (firstPreset) {
       stage.fitView(firstPreset.position, firstPreset.target);
@@ -1082,7 +1519,7 @@ function bootstrap(): void {
   let stage2dDragging = false;
   const forwardPointer2D = (type: 'down' | 'move' | 'up', e: PointerEvent) => {
     const s = store.get();
-    if (s.mode === 'sandbox' || s.stageView !== '2d' || !activeRuntime.onPointer2D) return;
+    if (s.mode === 'sandbox' || s.stageView !== '2d' || !activeRuntime?.onPointer2D) return;
     const rect = stage2dCanvas.getBoundingClientRect();
     if (rect.width < 10 || rect.height < 10) return;
     const normX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
@@ -1101,13 +1538,13 @@ function bootstrap(): void {
     }
   };
   stage2dCanvas.addEventListener('pointerdown', (e) => {
-    if (!activeRuntime.onPointer2D) return;
+    if (!activeRuntime?.onPointer2D) return;
     stage2dDragging = true;
     stage2dCanvas.setPointerCapture?.(e.pointerId);
     forwardPointer2D('down', e);
   });
   stage2dCanvas.addEventListener('pointermove', (e) => {
-    if (!activeRuntime.onPointer2D) return;
+    if (!activeRuntime?.onPointer2D) return;
     forwardPointer2D('move', e);
   });
   stage2dCanvas.addEventListener('pointerup', (e) => {
@@ -1124,25 +1561,11 @@ function bootstrap(): void {
 
   // Store reactivity
   store.subscribe((s, changed) => {
-    if (s.experimentId !== activeExpId) {
-      activeExpId = s.experimentId;
-      activeRuntime = createExperimentRuntime(activeExpId);
-      activeRuntime.reset(store.getCurrentParams());
-      graphDisplayMode = 'plot';
-      calloutSig = '';
-      vecLabelSig = '';
-      lastStatusRaw = '';
-      latestSnapshot = getActiveRuntimeAndSnap();
-      const want2D = Boolean(latestSnapshot.view2D && (latestSnapshot.only2D || latestSnapshot.defaultView === '2d'));
-      if (want2D && s.stageView !== '2d') {
-        store.update({ stageView: '2d' });
-        return;
-      }
-      const preset = latestSnapshot.cameraPresets?.[0];
-      if (preset) {
-        stage.fitView(preset.position, preset.target);
-      } else {
-        stage.fitView();
+    const isStageMode = s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox';
+
+    if (s.mode === 'lab' || s.mode === 'teach') {
+      if (s.experimentId !== activeExpId || !activeRuntime) {
+        ensureExperimentLoaded(s.experimentId, true);
       }
     }
 
@@ -1150,8 +1573,10 @@ function bootstrap(): void {
       calloutSig = '';
       vecLabelSig = '';
       lastStatusRaw = '';
-      // Fit camera cleanly to overview when switching into sandbox or back from sandbox so macro zoom never carries over
-      if (s.mode === 'sandbox' || s.mode === 'lab' || s.mode === 'teach') {
+      if (s.mode === 'sandbox') {
+        ensureSandboxLoaded();
+      }
+      if (isStageMode && stage) {
         latestSnapshot = getActiveRuntimeAndSnap();
         const preset = latestSnapshot.cameraPresets?.[0];
         if (preset) {
@@ -1163,14 +1588,17 @@ function bootstrap(): void {
     if (changed.size === 1 && changed.has('selectedVectorId')) {
       renderVectorInspectorPopover(vectorPopoverEl, latestSnapshot);
       vecLabelSig = '';
-      stage.markDirty();
+      stage?.markDirty();
       return;
     }
 
     if (changed.size === 1 && changed.has('paramsByExp')) {
+      if (!activeRuntime) return;
       latestSnapshot = getActiveRuntimeAndSnap();
-      latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
-      stage.markDirty();
+      if (stage && renderer3d) {
+        latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
+        stage.markDirty();
+      }
       if (s.stageView === '2d' && latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
       if (s.rightTab === 'controls') renderPrimaryGraphOrCascade();
       setStatusRich(latestSnapshot.statusText);
@@ -1197,14 +1625,17 @@ function bootstrap(): void {
     }
 
     if (changed.size === 1 && changed.has('sandbox')) {
+      if (!sandboxRuntime || !sandboxUiMod) return;
       latestSnapshot = getActiveRuntimeAndSnap();
       if (!latestSnapshot.view2D && s.stageView === '2d') {
         store.update({ stageView: '3d' });
         return;
       }
       viewSwitchCapsule.classList.toggle('hidden', !latestSnapshot.view2D);
-      latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
-      stage.markDirty();
+      if (stage && renderer3d) {
+        latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
+        stage.markDirty();
+      }
       if (s.stageView === '2d' && latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
       if (s.rightTab === 'controls') renderPrimaryGraphOrCascade();
       setStatusRich(latestSnapshot.statusText);
@@ -1217,16 +1648,16 @@ function bootstrap(): void {
         renderActiveConfigStrip(activeConfigEl);
       }
       renderFocusControlBar(focusControlBarEl, resetActiveSim, focusGraphOpen, toggleFocusGraph);
-    syncFocusGraphOverlay();
+      syncFocusGraphOverlay();
       renderCameraPresets(latestSnapshot);
       const activeEl = document.activeElement;
       const isDraggingRange =
         activeEl instanceof HTMLInputElement && activeEl.type === 'range';
       if (!isDraggingRange) {
-        renderSandboxControls(controlsDockEl, resetActiveSim);
-        renderSandboxRightPanel(rightTabBarEl, rightBodyEl, resetActiveSim, latestSnapshot);
+        sandboxUiMod.renderSandboxControls(controlsDockEl, resetActiveSim);
+        sandboxUiMod.renderSandboxRightPanel(rightTabBarEl, rightBodyEl, resetActiveSim, latestSnapshot);
       } else {
-        updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
+        sandboxUiMod.updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
       }
       return;
     }
@@ -1243,25 +1674,46 @@ function bootstrap(): void {
     syncAllUI();
   });
 
+  // Immediately stop WebAudio synth whenever tab/app goes into background
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      fourierAudio.stop();
+    }
+  });
+
+  // Re-render 2D & Graph canvases once bundled local fonts finish loading so measureMathText() is exact
+  document.fonts?.ready.then(() => {
+    const s = store.get();
+    if (s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox') {
+      if (s.stageView === '2d' && latestSnapshot.view2D) {
+        stage2d.render(latestSnapshot.view2D);
+      }
+      if (s.rightTab === 'controls' && s.inspectorOpen) {
+        renderPrimaryGraphOrCascade();
+      }
+      syncFocusGraphOverlay();
+    }
+  });
+
   // ResizeObserver for crisp WebGL & 2D Canvas sizing + prevent dual-sidebar squeeze on tablets
   const ro = new ResizeObserver(() => {
     if (window.innerWidth <= 1180 && store.get().sidebarOpen && store.get().inspectorOpen) {
       requestAnimationFrame(() => store.update({ sidebarOpen: false }));
       return;
     }
-    stage.resize();
-    if (store.get().stageView === '2d' && latestSnapshot.view2D) {
+    stage?.resize();
+    const s = store.get();
+    if (s.stageView === '2d' && latestSnapshot.view2D) {
       stage2d.render(latestSnapshot.view2D);
     }
-    if (store.get().rightTab === 'controls') {
-      graph.render(latestSnapshot.plot);
+    if (s.rightTab === 'controls' && s.inspectorOpen) {
+      renderPrimaryGraphOrCascade();
     }
+    syncFocusGraphOverlay();
   });
   ro.observe(stageHost);
   ro.observe(graphPanelHostEl);
 
-  const initPreset = latestSnapshot.cameraPresets?.[0];
-  if (initPreset) stage.fitView(initPreset.position, initPreset.target);
   syncAllUI();
 
   // Native requestAnimationFrame fixed-timestep simulation loop (pure Three.js, zero React)
@@ -1272,6 +1724,7 @@ function bootstrap(): void {
   const tick = (now: number) => {
     requestAnimationFrame(tick);
     if (document.hidden) {
+      fourierAudio.stop();
       prevTime = now;
       return;
     }
@@ -1285,13 +1738,16 @@ function bootstrap(): void {
       fourierAudio.stop();
       return;
     }
+    if (s.mode === 'sandbox' ? !sandboxRuntime : !activeRuntime) {
+      return;
+    }
 
     if (s.playing) {
       const dtSim = dtReal * s.timeScale;
       if (s.mode === 'sandbox') {
-        sandboxRuntime.step(dtSim, {});
+        sandboxRuntime?.step(dtSim, {});
       } else {
-        activeRuntime.step(dtSim, store.getCurrentParams());
+        activeRuntime?.step(dtSim, store.getEffectiveParams());
       }
       latestSnapshot = getActiveRuntimeAndSnap();
     }
@@ -1315,9 +1771,9 @@ function bootstrap(): void {
       }
       calloutLayer.classList.add('hidden');
       vectorLabelLayer.classList.add('hidden');
-    } else if (stage.needsRender(s.playing)) {
+    } else if (stage && renderer3d && stage.needsRender(s.playing)) {
       if (s.playing) {
-        latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+        latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
       }
       stage.render(frameDeltaMs);
       updateProjectedCallouts(latestSnapshot);
@@ -1333,15 +1789,18 @@ function bootstrap(): void {
         if (graphDisplayMode === 'cascade' && latestSnapshot.derivativeCascade) {
           focusCascade.render(latestSnapshot.derivativeCascade);
         } else {
-          focusGraph.render(latestSnapshot.plot);
+          const ghostSeries = s.ghost?.expId === s.experimentId ? s.ghost.plotSeries : undefined;
+          focusGraph.render(latestSnapshot.plot, 0, ghostSeries);
         }
       }
     }
 
     if (now - lastHudSync > 180) {
       lastHudSync = now;
-      const zText = `${stage.getZoomPercent()}%`;
-      if (zoomPctEl.textContent !== zText) zoomPctEl.textContent = zText;
+      if (stage) {
+        const zText = `${stage.getZoomPercent()}%`;
+        if (zoomPctEl.textContent !== zText) zoomPctEl.textContent = zText;
+      }
       if (s.playing) {
         setStatusRich(latestSnapshot.statusText);
         renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
@@ -1351,7 +1810,7 @@ function bootstrap(): void {
           renderFocusEvaluationStrip(focusEvalStripEl, latestSnapshot);
         }
         if (s.mode === 'sandbox') {
-          updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
+          sandboxUiMod?.updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
         } else {
           updateLiveCausalHighlight(rightBodyEl, latestSnapshot.causalStepIndex);
           updateLiveTeachMission(rightBodyEl, latestSnapshot);

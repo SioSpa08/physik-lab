@@ -1,6 +1,12 @@
 import { CONST } from '../constants';
 import { stepCircuitMNA, type CircuitElement } from '../circuits/mnaSolver';
-import { rk4Step } from '../integrators/rk4';
+import { rk4Integrate } from '../integrators/rk4';
+import {
+  classicalVelocityFromVoltage,
+  lorentzGammaFromVoltage,
+  relativisticMomentumFromVoltage,
+  relativisticVelocityFromVoltage,
+} from '../relativity';
 import { buildBananaPost, buildElectronGun, buildLabStand, buildPowerBase, buildWireLoopCarriers } from './apparatusParts';
 import type {
   Annotation3D,
@@ -506,13 +512,36 @@ export function createMillikanRuntime(): ExperimentRuntime {
   let t = 0;
   let y = 1.65;
   let vy = 0;
+  let stopwatchS = 0;
+  let lastTransitS = 0;
+  let inTimingZone = false;
+  let rngState = 133791;
   let histV: Array<[number, number]> = [];
+
+  const nextGaussian = (): number => {
+    // Deterministic Box-Muller via LCG for reproducible Brownian motion
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    const u1 = Math.max(1e-7, rngState / 4294967296);
+    rngState = (rngState * 1664525 + 1013904223) >>> 0;
+    const u2 = rngState / 4294967296;
+    return Math.sqrt(-2 * Math.log(u1)) * Math.cos(2 * Math.PI * u2);
+  };
+
+  const cunninghamFactor = (rM: number): number => {
+    const lambdaAir = 6.6e-8; // mean free path in dry air at 1013 hPa, 293 K (m)
+    const kn = lambdaAir / Math.max(1e-9, rM);
+    return 1 + kn * (1.257 + 0.4 * Math.exp(-1.1 / Math.max(1e-6, kn)));
+  };
 
   return {
     reset() {
       t = 0;
       y = 1.65;
       vy = 0;
+      stopwatchS = 0;
+      lastTransitS = 0;
+      inTimingZone = false;
+      rngState = 133791;
       histV = [[0, 0]];
     },
     step(dt, params) {
@@ -521,11 +550,13 @@ export function createMillikanRuntime(): ExperimentRuntime {
       const radiusUm = num(params, 'radiusUm', 0.85);
       const buoyancy = bool(params, 'buoyancy', true);
       const autoHover = bool(params, 'autoHover', false);
+      const realMode = bool(params, 'cunningham', false) || str(params, '__fidelity', 'ideal') === 'real';
 
       const rhoOil = 886;
       const rhoAir = buoyancy ? 1.225 : 0;
       const eta = 1.81e-5; // air dynamic viscosity Pa*s
       const rM = radiusUm * 1e-6;
+      const cc = realMode ? cunninghamFactor(rM) : 1.0;
       const vol = (4 / 3) * Math.PI * rM * rM * rM;
       const mEff = vol * (rhoOil - rhoAir);
       const q = nCharge * CONST.e;
@@ -535,14 +566,39 @@ export function createMillikanRuntime(): ExperimentRuntime {
 
       const fG = mEff * CONST.g;
       const fEl = q * (uEff / dM);
-      // Real Stokes terminal velocity v_terminal = (F_el - F_G) / (6*pi*eta*r)
-      const vTerminalMmS = ((fEl - fG) / (6 * Math.PI * eta * rM)) * 1000;
+      // Stokes terminal velocity with optional Cunningham slip correction C_c
+      const vTerminalMS = ((fEl - fG) * cc) / (6 * Math.PI * eta * rM);
+      const vTerminalMmS = vTerminalMS * 1000;
       const vVisTarget = Math.max(-1.6, Math.min(1.6, vTerminalMmS * 4.5));
       vy += (vVisTarget - vy) * Math.min(1, dt * 8);
-      y = Math.max(0.82, Math.min(2.48, y + vy * dt * 0.45));
+
+      // Subtle thermal Brownian displacement in real mode: sigma_y = sqrt(2 D dt) scaled to chamber coordinates
+      let brownianDy = 0;
+      if (realMode) {
+        const dDiff = (CONST.kB * 293.15 * cc) / (6 * Math.PI * eta * rM);
+        const sigmaM = Math.sqrt(2 * dDiff * Math.max(1e-4, dt));
+        // Chamber 1.0 visual unit corresponds to ~0.5 mm ocular span -> scale to crisp visible micro-jitter
+        brownianDy = nextGaussian() * sigmaM * 1800;
+      }
+
+      const prevY = y;
+      y = Math.max(0.82, Math.min(2.48, y + vy * dt * 0.45 + brownianDy));
       t += dt;
 
-      histV.push([t, vTerminalMmS * 1000]); // um/s
+      // Rise/fall ocular hairline stopwatch across calibrated zone y in [1.15, 2.15] (Delta h = 0.50 mm)
+      const nowInZone = y >= 1.15 && y <= 2.15;
+      if (nowInZone) {
+        if (!inTimingZone && Math.abs(y - prevY) > 1e-5) {
+          stopwatchS = 0;
+          inTimingZone = true;
+        }
+        if (inTimingZone) stopwatchS += dt;
+      } else if (inTimingZone) {
+        if (stopwatchS > 0.05) lastTransitS = stopwatchS;
+        inTimingZone = false;
+      }
+
+      histV.push([t, vTerminalMS * 1e6]); // um/s
       if (histV.length > 200) histV.shift();
     },
     snapshot(params) {
@@ -551,11 +607,13 @@ export function createMillikanRuntime(): ExperimentRuntime {
       const radiusUm = num(params, 'radiusUm', 0.85);
       const buoyancy = bool(params, 'buoyancy', true);
       const autoHover = bool(params, 'autoHover', false);
+      const realMode = bool(params, 'cunningham', false) || str(params, '__fidelity', 'ideal') === 'real';
 
       const rhoOil = 886;
       const rhoAir = buoyancy ? 1.225 : 0;
       const eta = 1.81e-5;
       const rM = radiusUm * 1e-6;
+      const cc = realMode ? cunninghamFactor(rM) : 1.0;
       const vol = (4 / 3) * Math.PI * rM * rM * rM;
       const mEff = vol * (rhoOil - rhoAir);
       const q = nCharge * CONST.e;
@@ -564,9 +622,11 @@ export function createMillikanRuntime(): ExperimentRuntime {
       const uEff = autoHover ? uHover : num(params, 'voltage', 240);
       const fG = mEff * CONST.g;
       const fEl = q * (uEff / dM);
-      const vSinkUmS = (fG / (6 * Math.PI * eta * rM)) * 1e6;
-      const vNowUmS = ((fEl - fG) / (6 * Math.PI * eta * rM)) * 1e6;
+      const vSinkUmS = ((fG * cc) / (6 * Math.PI * eta * rM)) * 1e6;
+      const vNowUmS = (((fEl - fG) * cc) / (6 * Math.PI * eta * rM)) * 1e6;
       const hovering = Math.abs(uEff - uHover) < 4.5;
+      // Physical rise/fall transit time across Δh = 0.50 mm (500 µm)
+      const physTransitS = Math.abs(vNowUmS) > 1.0 ? 500 / Math.abs(vNowUmS) : Infinity;
 
       const bodies: SceneBody3D[] = [
         // Heavy instrument base flush at y = 0 + 3 insulated ceramic standoff pillars supporting bottom plate
@@ -671,6 +731,8 @@ export function createMillikanRuntime(): ExperimentRuntime {
         vectors,
         trails: [
           { id: 'mil-light-beam', points: [[2.22, 1.65, -0.43], [0, y, 0]], accent: 'electric', layer: 'measuring' },
+          { id: 'mil-hairline-hi', points: [[-0.55, 2.15, 0.35], [0.55, 2.15, 0.35]], accent: 'neutral', layer: 'measuring' },
+          { id: 'mil-hairline-lo', points: [[-0.55, 1.15, 0.35], [0.55, 1.15, 0.35]], accent: 'neutral', layer: 'measuring' },
         ],
         annotations: [
           { id: 'ann-atom', position: [0, 3.45, 0], title: 'Ölzerstäuber', detail: 'Spritzt feine geladene Öltröpfchen ($r \\approx 0{,}5\\text{–}1{,}2\\,\\mu\\text{m}$) durch das Mittelloch der oberen Platte.' },
@@ -703,7 +765,12 @@ export function createMillikanRuntime(): ExperimentRuntime {
         readouts: [
           { label: 'Spannung $U$', value: uEff.toFixed(1), unit: 'V', accent: 'electric' },
           { label: 'Schwebespannung $U_{\\text{S}}$', value: uHover.toFixed(1), unit: 'V', accent: 'forceEl' },
-          { label: 'Tempo $v$ / $v_{\\text{Sink}}$', value: `${vNowUmS.toFixed(1)} / ${vSinkUmS.toFixed(1)}`, unit: 'µm/s', accent: 'motion' },
+          {
+            label: realMode ? `Stoppuhr ($C_c = ${cc.toFixed(2).replace('.', ',')}$)` : 'Stoppuhr ($\\Delta h = 0{,}5\\,\\text{mm}$)',
+            value: Number.isFinite(physTransitS) ? physTransitS.toFixed(2).replace('.', ',') : '∞ (schwebt)',
+            unit: Number.isFinite(physTransitS) ? 's' : '',
+            accent: 'motion',
+          },
           {
             label: hovering ? 'Gemessene Ladung $Q$' : 'Wahrer Zustand $Q$',
             value: hovering ? `${((mEff * CONST.g * dM) / (uEff * CONST.e)).toFixed(2)}` : `${nCharge} (erst schweben)`,
@@ -713,11 +780,11 @@ export function createMillikanRuntime(): ExperimentRuntime {
         ],
         causalStepIndex: hovering ? 2 : 1,
         statusText: hovering
-          ? `Schwebezustand erreicht: $F_{\\text{el}} = F_{\\text{G}}$ ${buoyancy ? '$- F_{\\text{A}}$' : ''} bei $U = ${uEff.toFixed(1).replace('.', ',')}\\,\\text{V}$ $\\implies Q = ${nCharge}\\,e$.`
+          ? `Schwebezustand erreicht: $F_{\\text{el}} = F_{\\text{G}}$ ${buoyancy ? '$- F_{\\text{A}}$' : ''} bei $U = ${uEff.toFixed(1).replace('.', ',')}\\,\\text{V}$ $\\implies Q = ${nCharge}\\,e$${realMode ? ` (Cunningham $C_c = ${cc.toFixed(3).replace('.', ',')}$, Brownsche Zitterbewegung aktiv)` : ''}.`
           : uEff < 0
-            ? `Spannung umgepolt ($U = ${uEff.toFixed(0)}\\,\\text{V}$): $\\vec{F}_{\\text{el}}$ und $\\vec{F}_{\\text{G}}$ ziehen gemeinsam abwärts (Steig-Sink-Methode).`
-            : `${fEl > fG ? 'Tröpfchen steigt' : 'Tröpfchen sinkt'} ($v = ${vNowUmS.toFixed(1).replace('.', ',')}\\,\\mu\\text{m/s}$) · Schwebespannung $U_{\\text{S}} = ${uHover.toFixed(1).replace('.', ',')}\\,\\text{V}$.`,
-        metrics: { absVy: Math.abs(vy), nCharge, uHover, uEff },
+            ? `Spannung umgepolt ($U = ${uEff.toFixed(0)}\\,\\text{V}$): Steig-Sink-Stoppuhr $\\Delta t(0{,}5\\,\\text{mm}) = ${Number.isFinite(physTransitS) ? physTransitS.toFixed(2).replace('.', ',') : '∞'}\\,\\text{s}$ ($v = ${vNowUmS.toFixed(1).replace('.', ',')}\\,\\mu\\text{m/s}$).`
+            : `${fEl > fG ? 'Tröpfchen steigt' : 'Tröpfchen sinkt'} ($v = ${vNowUmS.toFixed(1).replace('.', ',')}\\,\\mu\\text{m/s}$, Stoppuhr $\\Delta t = ${Number.isFinite(physTransitS) ? physTransitS.toFixed(2).replace('.', ',') : '∞'}\\,\\text{s}$) · $U_{\\text{S}} = ${uHover.toFixed(1).replace('.', ',')}\\,\\text{V}$.`,
+        metrics: { absVy: Math.abs(vy), nCharge, uHover, uEff, cunninghamCc: cc, vSinkUmS, stopwatchS: lastTransitS || stopwatchS },
       };
     },
   };
@@ -947,66 +1014,143 @@ export function createHallCoilRuntime(): ExperimentRuntime {
 export function createParticleBeamRuntime(
   variant: 'braun' | 'fadenstrahl' | 'cyclotron'
 ): ExperimentRuntime {
-  let t = 0;
-  let cycX = 0.08;
+  const CYC_R_MAX_M = 1.6; // Physical extraction radius of cyclotron Dees (m)
+  const CYC_GAP_M = 0.08; // Physical RF accelerating gap width (m)
+  const CYC_VIS_SCALE = 2.55 / CYC_R_MAX_M; // Projection meter -> 3D units
+
+  const CYC_PARTICLES = {
+    proton: { name: 'Proton (p⁺)', m0: CONST.m_p, q: CONST.e },
+    deuteron: { name: 'Deuteron (²H⁺)', m0: 2.013553212745 * CONST.u, q: CONST.e },
+    alpha: { name: 'α-Teilchen (⁴He²⁺)', m0: 4.001506179127 * CONST.u, q: 2 * CONST.e },
+  };
+
+  let t = 0; // visual elapsed seconds
+  let cycTPhys = 0; // physical elapsed seconds
+  // Exact SI cyclotron state: position (m), relativistic momentum (kg*m/s), RF phase (rad)
+  let cycX = 0;
   let cycZ = 0;
-  let cycVx = 0;
-  let cycVz = 0.45;
+  let cycPx = 0;
+  let cycPz = 0;
+  let cycPhiRf = 0;
+  let cycMaxGamma = 1.0;
+  let cycPhaseDephased = false;
+  let cycLastSig = '';
   let cycTrail: Vec3[] = [];
   let cycGammaHist: Array<[number, number]> = [];
 
+  const getCycCfg = (params: ParamValues) => {
+    const pRaw = str(params, 'particleKind', 'proton');
+    const particleKind: keyof typeof CYC_PARTICLES =
+      pRaw === 'deuteron' ? 'deuteron' : pRaw === 'alpha' ? 'alpha' : 'proton';
+    const particle = CYC_PARTICLES[particleKind];
+    const modeRaw = str(params, 'cyclotronMode', 'relativistic');
+    const cycMode: 'classical' | 'relativistic' | 'synchro' =
+      modeRaw === 'classical' || modeRaw === 'synchro' ? modeRaw : 'relativistic';
+    const bT = Math.max(0.4, Math.min(3.0, num(params, 'bField', 1.5)));
+    const uDeeMV = Math.max(1.0, Math.min(20.0, num(params, 'uDee', 10.0)));
+    const uDeeV = uDeeMV * 1e6;
+    const omega0 = (particle.q * bT) / particle.m0; // exact classical angular cyclotron frequency rad/s
+    const f0MHz = omega0 / (2 * Math.PI * 1e6);
+    const sig = `${particleKind}|${cycMode}|${bT.toFixed(2)}|${uDeeMV.toFixed(1)}`;
+    return { particleKind, particle, cycMode, bT, uDeeMV, uDeeV, omega0, f0MHz, sig };
+  };
+
+  const resetCyclotron = (params: ParamValues) => {
+    const cfg = getCycCfg(params);
+    t = 0;
+    cycTPhys = 0;
+    cycX = 0;
+    cycZ = 0;
+    // Small physical injection kinetic energy 0.25 MeV at ion source
+    const eInjJ = 0.25e6 * CONST.e;
+    cycPx = Math.sqrt(2 * cfg.particle.m0 * eInjJ);
+    cycPz = 0;
+    cycPhiRf = 0;
+    cycMaxGamma = 1.0;
+    cycPhaseDephased = false;
+    cycLastSig = cfg.sig;
+    cycTrail = [[0, 1.5, 0]];
+    cycGammaHist = [[0, 1.0]];
+  };
+
   return {
-    reset() {
+    reset(params) {
       t = 0;
-      cycX = 0.08;
-      cycZ = 0;
-      cycVx = 0;
-      cycVz = 0.45;
-      cycTrail = [[cycX, 1.5, cycZ]];
-      cycGammaHist = [[0, 1.0]];
+      if (variant === 'cyclotron') {
+        resetCyclotron(params);
+      }
     },
     step(dt, params) {
       t += dt;
       if (variant === 'cyclotron') {
-        const bNorm = num(params, 'bField', 1.2);
-        const uKick = num(params, 'uDee', 1.8);
-        const relativistic = bool(params, 'relativistic', true);
-
-        const next = rk4Step(
-          (_tt, s) => {
-            const x = s[0];
-            const vx = s[2];
-            const vz = s[3];
-            const v2 = vx * vx + vz * vz;
-            const cEff = 4.2;
-            const beta = Math.min(0.95, Math.sqrt(v2) / cEff);
-            const gamma = relativistic ? 1 / Math.sqrt(1 - beta * beta) : 1.0;
-            const inGap = Math.abs(x) < 0.14;
-            const ax = inGap ? (Math.sign(vx || 1) * uKick * 5.2) / gamma : (vz * bNorm * 1.9) / gamma;
-            const az = inGap ? 0 : (-vx * bNorm * 1.9) / gamma;
-            return [vx, vz, ax, az];
-          },
-          t,
-          [cycX, cycZ, cycVx, cycVz],
-          dt * 0.55
-        );
-        cycX = next[0];
-        cycZ = next[1];
-        cycVx = next[2];
-        cycVz = next[3];
-
-        const rNow = Math.hypot(cycX, cycZ);
-        if (rNow > 2.65) {
-          this.reset(params);
+        const cfg = getCycCfg(params);
+        if (cfg.sig !== cycLastSig || (cycPx === 0 && cycPz === 0)) {
+          resetCyclotron(params);
           return;
         }
-        cycTrail.push([cycX, 1.5, cycZ]);
-        if (cycTrail.length > 360) cycTrail.shift();
+        // Map 1 simulation second = 100 ns physical time (so ~2.3 proton revolutions/s at B=1.5 T)
+        const dtPhys = Math.min(0.05, dt) * 1.0e-7;
+        const m0 = cfg.particle.m0;
+        const q = cfg.particle.q;
+        const mc = m0 * CONST.c;
+        const halfGap = CYC_GAP_M * 0.5;
+        const ePeak = (2 * cfg.uDeeV) / CYC_GAP_M; // C1 raised-cosine profile integrates exactly to U_0!
 
-        const beta = Math.min(0.95, Math.hypot(cycVx, cycVz) / 4.2);
-        const gamma = relativistic ? 1 / Math.sqrt(1 - beta * beta) : 1.0;
-        cycGammaHist.push([t, gamma]);
-        if (cycGammaHist.length > 220) cycGammaHist.shift();
+        const deriv = (_tt: number, s: readonly number[]): number[] => {
+          const x = s[0];
+          const px = s[2];
+          const pz = s[3];
+          const phi = s[4];
+          const p2 = px * px + pz * pz;
+          const gamma = cfg.cycMode === 'classical' ? 1.0 : Math.sqrt(1 + p2 / (mc * mc));
+          const invMass = 1 / (gamma * m0);
+          const vx = px * invMass;
+          const vz = pz * invMass;
+
+          let ex = 0;
+          if (Math.abs(x) < halfGap) {
+            const w = 0.5 * (1 + Math.cos((Math.PI * x) / halfGap));
+            ex = ePeak * w * Math.cos(phi);
+          }
+          // Homogeneous B = (0, -B, 0) fills entire magnet: v x B = (-vz*B, 0, +vx*B)
+          const dpx = q * (ex - vz * cfg.bT);
+          const dpz = q * (vx * cfg.bT);
+          const dPhi = cfg.cycMode === 'synchro' ? cfg.omega0 / gamma : cfg.omega0;
+          return [vx, vz, dpx, dpz, dPhi];
+        };
+
+        const next = rk4Integrate(
+          deriv,
+          cycTPhys,
+          [cycX, cycZ, cycPx, cycPz, cycPhiRf],
+          dtPhys,
+          24,
+          dtPhys / 24
+        );
+        cycTPhys += dtPhys;
+        cycX = next[0];
+        cycZ = next[1];
+        cycPx = next[2];
+        cycPz = next[3];
+        cycPhiRf = next[4];
+
+        const pNow = Math.hypot(cycPx, cycPz);
+        const gammaNow = cfg.cycMode === 'classical' ? 1.0 : Math.sqrt(1 + (pNow / mc) * (pNow / mc));
+        if (gammaNow > cycMaxGamma) cycMaxGamma = gammaNow;
+        if (cfg.cycMode === 'relativistic' && cycMaxGamma > 1.04 && gammaNow < cycMaxGamma - 0.015) {
+          cycPhaseDephased = true;
+        }
+
+        const rPhysM = Math.hypot(cycX, cycZ);
+        if (rPhysM > CYC_R_MAX_M) {
+          resetCyclotron(params);
+          return;
+        }
+        cycTrail.push([cycX * CYC_VIS_SCALE, 1.5, cycZ * CYC_VIS_SCALE]);
+        if (cycTrail.length > 420) cycTrail.shift();
+
+        cycGammaHist.push([cycTPhys * 1e9, gammaNow]); // time in ns
+        if (cycGammaHist.length > 240) cycGammaHist.shift();
       }
     },
     snapshot(params): ExperimentSnapshot {
@@ -1022,9 +1166,11 @@ export function createParticleBeamRuntime(
         const plateLenCm = num(params, 'plateLen', 8.5);
         const entryDeg = num(params, 'entryAngle', 0);
         const bCompMt = num(params, 'bCompMt', 0);
+        const relActive = str(params, 'relMode', 'classical') === 'relativistic' || str(params, '__fidelity', 'ideal') === 'real';
 
         const beamActive = uHeater >= 2.2;
-        const v0 = Math.sqrt((2 * CONST.e * uB) / CONST.m_e);
+        const gammaRel = relActive ? lorentzGammaFromVoltage(uB) : 1.0;
+        const v0 = relActive ? relativisticVelocityFromVoltage(uB) : classicalVelocityFromVoltage(uB);
         const entryRad = (entryDeg * Math.PI) / 180;
         const vx0 = v0 * Math.cos(entryRad);
         const vy0 = v0 * Math.sin(entryRad);
@@ -1034,8 +1180,10 @@ export function createParticleBeamRuntime(
         const screenDistM = 0.14;
         const tTransitS = lM / Math.max(1e5, vx0);
         const eField = uY / dM;
-        const ayEl = (CONST.e * eField) / CONST.m_e;
-        const ayLor = (-CONST.e * vx0 * (bCompMt * 1e-3)) / CONST.m_e;
+        // Transverse effective mass in relativistic beam is gamma * m_e
+        const mTrans = gammaRel * CONST.m_e;
+        const ayEl = (CONST.e * eField) / mTrans;
+        const ayLor = (-CONST.e * vx0 * (bCompMt * 1e-3)) / mTrans;
         const ay = ayEl + ayLor;
 
         const axisY = 1.65;
@@ -1731,8 +1879,8 @@ export function createParticleBeamRuntime(
             ? 'Heizspannung $U_{\\text{H}} < 2{,}2\\,\\text{V}$: Glühkathode zu kalt — kein glühelektrischer Effekt, kein Elektronenstrahl.'
             : collided
               ? `Grenzfall Plattenkollision: Strahl trifft bei $x = ${collideXCm.toFixed(1).replace('.', ',')}\\,\\text{cm}$ die Platte ($|y| \\ge \\frac{d}{2}$). Erhöhe $U_{\\text{B}}$ oder senke $U_{\\text{y}}$.`
-              : `Glühelektrischer Effekt aktiv ($U_{\\text{H}} = ${uHeater.toFixed(1).replace('.', ',')}\\,\\text{V}$) · $v_0 = ${(v0 / 1e7).toFixed(2).replace('.', ',')} \\cdot 10^7\\,\\text{m/s}$ · $y_{\\text{ges}} = ${(yScreenM * 100).toFixed(2).replace('.', ',')}\\,\\text{cm}$.`,
-          metrics: { v0, yEndCm: yExitM * 100, collided: collided ? 1 : 0, uHeater },
+              : `Glühelektrischer Effekt aktiv ($U_{\\text{H}} = ${uHeater.toFixed(1).replace('.', ',')}\\,\\text{V}$) · $v_0 = ${(v0 / 1e7).toFixed(2).replace('.', ',')} \\cdot 10^7\\,\\text{m/s}$${relActive ? ` ($\\gamma = ${gammaRel.toFixed(4).replace('.', ',')}$)` : ''} · $y_{\\text{ges}} = ${(yScreenM * 100).toFixed(2).replace('.', ',')}\\,\\text{cm}$.`,
+          metrics: { v0, yEndCm: yExitM * 100, collided: collided ? 1 : 0, uHeater, gamma: gammaRel, beta: v0 / CONST.c },
         };
       }
 
@@ -1748,15 +1896,17 @@ export function createParticleBeamRuntime(
         const helixDeg = num(params, 'helixAngle', 0);
         const setupMode = str(params, 'beamMode', bool(params, 'wienFilter', false) ? 'wien' : 'circle');
         const eWien = num(params, 'eWien', 12000);
+        const relActive = str(params, 'relMode', 'classical') === 'relativistic' || str(params, '__fidelity', 'ideal') === 'real';
 
-        const v0 = Math.sqrt((2 * CONST.e * uB) / CONST.m_e);
+        const gammaRel = relActive ? lorentzGammaFromVoltage(uB) : 1.0;
+        const v0 = relActive ? relativisticVelocityFromVoltage(uB) : classicalVelocityFromVoltage(uB);
+        const pTotal = relActive ? relativisticMomentumFromVoltage(uB) : CONST.m_e * v0;
         const bT = bMt * 1e-3;
         const helixRad = (helixDeg * Math.PI) / 180;
-        const vPerp = v0 * Math.cos(helixRad);
         const vPar = v0 * Math.sin(helixRad);
-        const rM = (CONST.m_e * vPerp) / (CONST.e * Math.max(1e-5, bT));
+        const rM = (pTotal * Math.cos(helixRad)) / (CONST.e * Math.max(1e-5, bT));
         const rCm = rM * 100;
-        const pitchCm = ((2 * Math.PI * CONST.m_e * vPar) / (CONST.e * Math.max(1e-5, bT))) * 100;
+        const pitchCm = ((2 * Math.PI * gammaRel * CONST.m_e * vPar) / (CONST.e * Math.max(1e-5, bT))) * 100;
         const vWien = eWien / Math.max(1e-5, bT);
         const rScene = Math.max(0.32, Math.min(1.48, rCm * 0.25));
 
@@ -1934,7 +2084,7 @@ export function createParticleBeamRuntime(
 
         const rCurve: Array<[number, number]> = [];
         for (let bm = 0.6; bm <= 3.0; bm += 0.1) {
-          rCurve.push([bm, ((CONST.m_e * vPerp) / (CONST.e * bm * 1e-3)) * 100]);
+          rCurve.push([bm, ((pTotal * Math.cos(helixRad)) / (CONST.e * bm * 1e-3)) * 100]);
         }
 
         return {
@@ -1992,22 +2142,37 @@ export function createParticleBeamRuntime(
                 : helixDeg > 2
                   ? `Schräger Eintritt ($${helixDeg}^\\circ$): 3D-Schraubenbahn mit Radius $r = ${rCm.toFixed(2).replace('.', ',')}\\,\\text{cm}$ und Ganghöhe $h = ${pitchCm.toFixed(2).replace('.', ',')}\\,\\text{cm}$.`
                   : `Fadenstrahlrohr ($U_{\\text{H}} = ${uHeater.toFixed(1).replace('.', ',')}\\,\\text{V}$): $r = ${rCm.toFixed(2).replace('.', ',')}\\,\\text{cm}$, $\\frac{e}{m_{\\text{e}}} = \\frac{2 U_{\\text{B}}}{B^2 r^2}$.`,
-          metrics: { rCm, v0, vWien, helixDeg, uHeater },
+          metrics: { rCm, v0, vWien, helixDeg, uHeater, gamma: gammaRel },
         };
       }
 
       // =====================================================================
-      // ZYKLOTRON (Relativistische Massenzunahme m(v) = γ·m₀)
+      // ZYKLOTRON (Echte SI-Dynamik: Klassisch / Relativistisch festes f / Synchrozyklotron)
       // =====================================================================
-      const beta = Math.min(0.95, Math.hypot(cycVx, cycVz) / 4.2);
-      const gamma = bool(params, 'relativistic', true) ? 1 / Math.sqrt(1 - beta * beta) : 1;
-      const rNow = Math.hypot(cycX, cycZ);
+      const cfg = getCycCfg(params);
+      const mc = cfg.particle.m0 * CONST.c;
+      const pNow = Math.hypot(cycPx, cycPz);
+      const gamma = cfg.cycMode === 'classical' ? 1.0 : Math.sqrt(1 + (pNow / mc) * (pNow / mc));
+      const vx = cycPx / (gamma * cfg.particle.m0);
+      const vz = cycPz / (gamma * cfg.particle.m0);
+      const vMag = Math.hypot(vx, vz);
+      const beta = vMag / CONST.c;
+      const eKinMeV =
+        cfg.cycMode === 'classical'
+          ? (0.5 * cfg.particle.m0 * vMag * vMag) / (CONST.e * 1e6)
+          : ((gamma - 1) * cfg.particle.m0 * CONST.c * CONST.c) / (CONST.e * 1e6);
+      const rPhysM = Math.hypot(cycX, cycZ);
+      const fInstMHz = cfg.cycMode === 'synchro' ? cfg.f0MHz / gamma : cfg.f0MHz;
+      const fParticleMHz = cfg.f0MHz / gamma;
 
-      // RF electric field polarity synced to proton crossing direction across gap!
-      const rfSign = cycVx >= 0 ? 1 : -1;
+      // Actual instantaneous RF voltage sign cos(phi_RF)
+      const rfCos = Math.cos(cycPhiRf);
+      const rfSign = rfCos >= 0 ? 1 : -1;
+      const cycXVis = cycX * CYC_VIS_SCALE;
+      const cycZVis = cycZ * CYC_VIS_SCALE;
+
       const bodies: SceneBody3D[] = [
         { id: 'cyc-base', kind: 'cylinder', position: [0, 0.14, 0], scale: [3.55, 0.28, 3.55], material: 'bakeliteDark', layer: 'apparatus' },
-        // Bottom & top heavy iron magnet poles + wound copper excitation coils + 4 steel return yoke pillars
         { id: 'cyc-pole-bot', kind: 'cylinder', position: [0, 0.56, 0], scale: [2.85, 0.52, 2.85], material: 'ironCore', layer: 'apparatus' },
         { id: 'cyc-coil-bot', kind: 'torus', position: [0, 0.62, 0], rotation: [Math.PI / 2, 0, 0], scale: [3.05, 3.05, 0.24], material: 'brushedCopper', layer: 'apparatus' },
         { id: 'cyc-coil-top', kind: 'torus', position: [0, 2.48, 0], rotation: [Math.PI / 2, 0, 0], scale: [3.05, 3.05, 0.2], material: 'brushedCopper', layer: 'housing', autoFade: { focusPoint: [0, 1.5, 0], nearDist: 2.0, farDist: 5.5, minOpacity: 0.18 } },
@@ -2016,7 +2181,6 @@ export function createParticleBeamRuntime(
         { id: 'cyc-yoke-2', kind: 'cylinder', position: [3.25, 1.45, -1.6], scale: [0.16, 2.35, 0.16], material: 'darkSteel', layer: 'apparatus' },
         { id: 'cyc-yoke-3', kind: 'cylinder', position: [-3.25, 1.45, 1.6], scale: [0.16, 2.35, 0.16], material: 'darkSteel', layer: 'apparatus' },
         { id: 'cyc-yoke-4', kind: 'cylinder', position: [3.25, 1.45, 1.6], scale: [0.16, 2.35, 0.16], material: 'darkSteel', layer: 'apparatus' },
-        // Central ion source + hollow Faraday Dee electrodes + RF oscillator coax feedthroughs
         { id: 'cyc-source', kind: 'cylinder', position: [0, 1.32, 0], scale: [0.14, 0.42, 0.14], material: 'tungstenHot', layer: 'apparatus' },
         { id: 'dee-left', kind: 'box', position: [-1.46, 1.5, 0], scale: [2.56, 0.34, 4.8], material: 'translucent:magnetic', layer: 'housing' },
         { id: 'dee-right', kind: 'box', position: [1.46, 1.5, 0], scale: [2.56, 0.34, 4.8], material: 'translucent:magnetic', layer: 'housing' },
@@ -2024,12 +2188,19 @@ export function createParticleBeamRuntime(
         { id: 'cyc-rf-r', kind: 'cylinder', position: [3.05, 1.5, 0], rotation: [0, 0, Math.PI / 2], scale: [0.08, 1.1, 0.08], material: rfSign > 0 ? 'enamelBlue' : 'enamelRed', layer: 'apparatus' },
         { id: 'cyc-rf-iso-l', kind: 'cylinder', position: [-3.3, 1.5, 0], rotation: [0, 0, Math.PI / 2], scale: [0.15, 0.24, 0.15], material: 'ceramicWhite', layer: 'apparatus' },
         { id: 'cyc-rf-iso-r', kind: 'cylinder', position: [3.3, 1.5, 0], rotation: [0, 0, Math.PI / 2], scale: [0.15, 0.24, 0.15], material: 'ceramicWhite', layer: 'apparatus' },
-        // Electrostatic extraction deflector septum & beam port
         { id: 'cyc-deflector', kind: 'box', position: [2.65, 1.5, 1.35], rotation: [0, -0.45, 0], scale: [0.88, 0.36, 0.08], material: 'brass', layer: 'apparatus' },
         { id: 'cyc-port', kind: 'hollowCylinder', position: [2.95, 1.5, 1.95], rotation: [Math.PI / 2, 0, -0.55], scale: [0.22, 0.72, 0.22], material: 'enamelSilver', geo: { innerRadius: 0.7 }, layer: 'apparatus' },
         { id: 'cyc-rim', kind: 'hollowCylinder', position: [0, 1.5, 0], scale: [2.95, 0.42, 2.95], material: 'brushedCopper', geo: { innerRadius: 0.94 }, layer: 'apparatus' },
-        { id: 'cyc-proton', kind: 'sphere', position: [cycX, 1.5, cycZ], scale: [0.13, 0.13, 0.13], material: 'glow:positive', layer: 'micro' },
+        { id: 'cyc-proton', kind: 'sphere', position: [cycXVis, 1.5, cycZVis], scale: [0.13, 0.13, 0.13], material: cycPhaseDephased ? 'glow:lorentz' : 'glow:positive', layer: 'micro' },
       ];
+
+      const tNs = cycTPhys * 1e9;
+      const modeTitle =
+        cfg.cycMode === 'classical'
+          ? 'Klassisch (m = m₀, f_HF = f₀)'
+          : cfg.cycMode === 'synchro'
+            ? 'Synchrozyklotron (f_HF = f₀ / γ nachgeführt)'
+            : 'Relativistisch (festes f_HF = f₀)';
 
       return {
         experimentId: 'em-cyclotron',
@@ -2040,36 +2211,37 @@ export function createParticleBeamRuntime(
             id: 'cyc-e-hf',
             origin: [rfSign * -0.14, 1.5, 0.65],
             dir: [rfSign, 0, 0],
-            length: 0.48,
+            length: Math.max(0.18, 0.56 * Math.abs(rfCos)),
             accent: 'electric',
             label: '\\vec{E}_{\\text{HF}}',
             layer: 'fieldVectors',
-            formula: 'f_{\\text{HF}} = \\frac{q \\cdot B}{2\\pi m}',
-            description: 'Hochfrequenz-Wechselfeld im Spalt zwischen den Duanten beschleunigt das Teilchen zweimal pro Umlauf.',
+            formula: 'U(t) = U_0 \\cos(2\\pi f_{\\text{HF}} t)',
+            magnitudeText: `${(cfg.uDeeMV * rfCos).toFixed(1).replace('.', ',')} MV`,
+            description: 'Reales Hochfrequenz-Wechselfeld im Spalt zwischen den Duanten.',
           },
           {
             id: 'cyc-v',
-            origin: [cycX, 1.5, cycZ],
-            dir: [cycVx, 0, cycVz],
+            origin: [cycXVis, 1.5, cycZVis],
+            dir: [vx, 0, vz],
             length: 0.72,
             accent: 'motion',
             label: '\\vec{v}',
             layer: 'kinematicVectors',
-            formula: 'r = \\frac{m(v) \\cdot v}{q \\cdot B}',
-            magnitudeText: `${beta.toFixed(2).replace('.', ',')} c`,
-            description: 'Momentane Teilchengeschwindigkeit: wächst bei jedem Durchgang durch den Beschleunigungsspalt.',
+            formula: 'r = \\frac{\\gamma m_0 v}{q B}',
+            magnitudeText: `${beta.toFixed(3).replace('.', ',')} c`,
+            description: `Teilchengeschwindigkeit (${cfg.particle.name}): E_kin = ${eKinMeV.toFixed(1).replace('.', ',')} MeV.`,
           },
           {
             id: 'cyc-fl',
-            origin: [cycX, 1.5, cycZ],
-            dir: [cycVz, 0, -cycVx],
+            origin: [cycXVis, 1.5, cycZVis],
+            dir: [-vz, 0, vx],
             length: 0.56,
             accent: 'lorentz',
             label: '\\vec{F}_{\\text{L}}',
             layer: 'forceVectors',
             formula: 'F_{\\text{L}} = q \\cdot v \\cdot B',
             magnitudeText: `γ = ${gamma.toFixed(3).replace('.', ',')}`,
-            description: 'Lorentzkraft senkrecht zur Bahn hält das Proton in den feldfreien Duanten auf Halbkreisen.',
+            description: 'Lorentzkraft senkrecht zur Bahn hält das Teilchen auf Halbkreisen mit Radius r = p/(qB).',
           },
           {
             id: 'cyc-b',
@@ -2080,14 +2252,15 @@ export function createParticleBeamRuntime(
             label: '\\vec{B}',
             layer: 'fieldVectors',
             thickness: 0.82,
-            formula: 'f_{\\text{Zyk}} = \\frac{q \\cdot B}{2\\pi \\cdot \\gamma m_0}',
+            formula: 'f_{\\text{Zyk}} = \\frac{q B}{2\\pi \\gamma m_0}',
+            magnitudeText: `${cfg.bT.toFixed(2).replace('.', ',')} T`,
             description: 'Homogenes Magnetfeld senkrecht zur Bahnebene der Duanten.',
           },
         ],
-        trails: [{ id: 'cyc-spiral', points: cycTrail, accent: 'positive' }],
+        trails: [{ id: 'cyc-spiral', points: cycTrail, accent: cycPhaseDephased ? 'lorentz' : 'positive' }],
         annotations: [
-          { id: 'ann-cyc-gap', position: [0, 2.0, 0], title: 'HF-Beschleunigungsspalt', detail: 'Das elektrische Wechselfeld polt bei jeder Halbumdrehung um und beschleunigt das Teilchen weiter.' },
-          { id: 'ann-cyc-dee', position: [-1.8, 1.9, 0], title: 'Duant (Faraday-Käfig)', detail: 'Im Inneren herrscht $E = 0$: nur das Magnetfeld $\\vec{B}$ krümmt die Bahn.' },
+          { id: 'ann-cyc-gap', position: [0, 2.0, 0], title: `HF-Spalt ($f_{\\text{HF}} = ${fInstMHz.toFixed(2).replace('.', ',')}\\,\\text{MHz}$)`, detail: `Wechselspannung $U(t) = ${cfg.uDeeMV.toFixed(0)}\\,\\text{MV} \\cdot \\cos(\\phi_{\\text{HF}})$ — kein automatisches Umschalten.` },
+          { id: 'ann-cyc-dee', position: [-1.8, 1.9, 0], title: 'Duant (Faraday-Käfig)', detail: `Teilchenumlauf $f_{\\text{Teilchen}} = ${fParticleMHz.toFixed(2).replace('.', ',')}\\,\\text{MHz}$ im homogenen Feld $B = ${cfg.bT.toFixed(2).replace('.', ',')}\\,\\text{T}$.` },
         ],
         cameraPresets: [
           { id: 'overview', label: 'Gesamt', position: [0.4, 6.2, 6.2], target: [0, 1.4, 0] },
@@ -2095,27 +2268,33 @@ export function createParticleBeamRuntime(
           { id: 'gap', label: 'Spalt Detail', position: [0, 3.0, 3.2], target: [0, 1.5, 0] },
         ],
         coordinateLegend: { xAxis: '+x: Spaltachse', yAxis: '+y: B-Feldachse', zAxis: '+z: Duanten-Achse' },
+        statusBadge:
+          cfg.cycMode === 'relativistic' && cycPhaseDephased
+            ? { label: 'Außer Phase (Relativität!)', detail: `f_Teilchen = ${fParticleMHz.toFixed(1).replace('.', ',')} MHz < f_HF → Abbremsung`, tone: 'alert' }
+            : cfg.cycMode === 'synchro'
+              ? { label: 'Synchrozyklotron synchron', detail: `f_HF nachgeführt auf ${fInstMHz.toFixed(2).replace('.', ',')} MHz`, tone: 'ok' }
+              : cfg.cycMode === 'classical'
+                ? { label: 'Klassisch in Phase', detail: `f_HF = f₀ = ${cfg.f0MHz.toFixed(2).replace('.', ',')} MHz konstant`, tone: 'ok' }
+                : { label: 'Phase driftet (γ steigt)', detail: `Δf = ${(cfg.f0MHz - fParticleMHz).toFixed(2).replace('.', ',')} MHz`, tone: 'warn' },
         plot: {
-          title: 'Relativistische Massenzunahme γ(t) = m(v) / m₀',
-          xLabel: 'Zeit t [rel.]',
-          yLabel: 'Faktor γ',
-          xMin: Math.max(0, t - 8),
-          xMax: Math.max(8, t),
-          yMin: 0.95,
-          yMax: Math.max(1.6, gamma * 1.2),
-          series: [{ id: 'gam', label: 'm(v)/m₀ = γ', accent: 'lorentz', points: cycGammaHist }],
+          title: 'Relativistischer Lorentzfaktor γ(t) = m(v) / m₀',
+          xLabel: 'Zeit t [ns]',
+          yLabel: 'Lorentzfaktor γ',
+          xMin: Math.max(0, tNs - 600),
+          xMax: Math.max(600, tNs),
+          yMin: 0.98,
+          yMax: Math.max(1.3, cycMaxGamma * 1.12),
+          series: [{ id: 'gam', label: 'γ(t) = m(v)/m₀', accent: 'lorentz', points: cycGammaHist }],
         },
         readouts: [
-          { label: 'Tempo β = v/c', value: beta.toFixed(2), unit: 'c', accent: 'motion' },
-          { label: 'Rel. Masse m/m₀', value: gamma.toFixed(3), unit: '·m₀', accent: 'lorentz' },
-          { label: 'Radius r', value: rNow.toFixed(2), unit: 'rel.', accent: 'positive' },
-          { label: 'Takt-Frequenz f/f₀', value: (1 / gamma).toFixed(3), unit: '', accent: 'electric' },
+          { label: 'Energie $E_{\\text{kin}}$', value: eKinMeV.toFixed(1).replace('.', ','), unit: 'MeV', accent: 'positive' },
+          { label: 'Lorentz $\\gamma$ ($\\beta$)', value: `${gamma.toFixed(3).replace('.', ',')} (${beta.toFixed(2).replace('.', ',')} c)`, unit: '', accent: 'lorentz' },
+          { label: 'Bahnradius $r$', value: (rPhysM * 100).toFixed(1).replace('.', ','), unit: 'cm', accent: 'motion' },
+          { label: '$f_{\\text{HF}}$ / $f_{\\text{Teilchen}}$', value: `${fInstMHz.toFixed(2).replace('.', ',')} / ${fParticleMHz.toFixed(2).replace('.', ',')}`, unit: 'MHz', accent: 'electric' },
         ],
-        causalStepIndex: gamma > 1.08 ? 3 : 1,
-        statusText: bool(params, 'relativistic', true)
-          ? `Relativistische Masse aktiv: γ = ${gamma.toFixed(3)} → Zyklotronfrequenz sinkt auf ${(100 / gamma).toFixed(1)} % (Synchrotron nötig!).`
-          : 'Klassische Näherung (m = m₀): Umlauffrequenz bleibt exakt konstant unabhängig vom Radius.',
-        metrics: { beta, gamma, rNow },
+        causalStepIndex: cycPhaseDephased ? 3 : gamma > 1.08 ? 3 : 1,
+        statusText: `${modeTitle} · ${cfg.particle.name}: $E_{\\text{kin}} = ${eKinMeV.toFixed(1).replace('.', ',')}\\,\\text{MeV}$, $\\gamma = ${gamma.toFixed(3).replace('.', ',')}$, $r = ${(rPhysM * 100).toFixed(1).replace('.', ',')}\\,\\text{cm}$.${cycPhaseDephased ? ' Das Teilchen geriet real außer Phase und wird im HF-Spalt abgebremst!' : ''}`,
+        metrics: { beta, gamma, rNow: rPhysM, eKinMeV, f0MHz: cfg.f0MHz, fInstMHz, dephased: cycPhaseDephased ? 1 : 0 },
       };
     },
   };
@@ -2161,9 +2340,10 @@ export function createRCRLRuntime(): ExperimentRuntime {
 
   const buildElements = (params: ParamValues): CircuitElement[] => {
     const cfg = getEffectiveParams(params);
+    const realMode = str(params, '__fidelity', 'ideal') === 'real';
     if (cfg.mode === 'RC') {
       return [
-        { id: 'V1', type: 'voltage', nodeA: 1, nodeB: 0, value: cfg.u0, prevVoltage: cfg.u0, prevCurrent: 0 },
+        { id: 'V1', type: 'voltage', nodeA: 1, nodeB: 0, value: cfg.u0, internalResistanceOhm: realMode ? 0.5 : 1e-4, prevVoltage: cfg.u0, prevCurrent: 0 },
         { id: 'SW1', type: 'switch', nodeA: 1, nodeB: 2, value: 0, closed: cfg.closed, prevVoltage: 0, prevCurrent: 0 },
         { id: 'SW_DIS', type: 'switch', nodeA: 2, nodeB: 0, value: 0, closed: !cfg.closed, prevVoltage: 0, prevCurrent: 0 },
         { id: 'R1', type: 'resistor', nodeA: 2, nodeB: 3, value: cfg.rEff, prevVoltage: 0, prevCurrent: 0 },
@@ -2171,10 +2351,10 @@ export function createRCRLRuntime(): ExperimentRuntime {
       ];
     }
     return [
-      { id: 'V1', type: 'voltage', nodeA: 1, nodeB: 0, value: cfg.u0, prevVoltage: cfg.u0, prevCurrent: 0 },
+      { id: 'V1', type: 'voltage', nodeA: 1, nodeB: 0, value: cfg.u0, internalResistanceOhm: realMode ? 0.5 : 1e-4, prevVoltage: cfg.u0, prevCurrent: 0 },
       { id: 'SW1', type: 'switch', nodeA: 1, nodeB: 2, value: 0, closed: cfg.closed, prevVoltage: 0, prevCurrent: 0 },
       { id: 'R1', type: 'resistor', nodeA: 2, nodeB: 3, value: cfg.rEff, prevVoltage: 0, prevCurrent: 0 },
-      { id: 'L1', type: 'inductor', nodeA: 3, nodeB: 0, value: cfg.lH, prevVoltage: 0, prevCurrent: 0 },
+      { id: 'L1', type: 'inductor', nodeA: 3, nodeB: 0, value: cfg.lH, windingResistanceOhm: realMode ? 1.2 : 0, prevVoltage: 0, prevCurrent: 0 },
       { id: 'Rglow', type: 'resistor', nodeA: 3, nodeB: 0, value: 2200, prevVoltage: 0, prevCurrent: 0 },
     ];
   };
@@ -2210,13 +2390,20 @@ export function createRCRLRuntime(): ExperimentRuntime {
       }
       lastSwitch = cfg.closed;
 
+      const realMode = str(params, '__fidelity', 'ideal') === 'real';
       for (const el of elements) {
-        if (el.id === 'V1') el.value = cfg.u0;
+        if (el.id === 'V1') {
+          el.value = cfg.u0;
+          el.internalResistanceOhm = realMode ? 0.5 : 1e-4;
+        }
         if (el.id === 'SW1') el.closed = cfg.closed;
         if (el.id === 'SW_DIS') el.closed = !cfg.closed;
         if (el.id === 'R1') el.value = cfg.rEff;
         if (el.id === 'C1') el.value = cfg.cMf * 1e-3;
-        if (el.id === 'L1') el.value = cfg.lH;
+        if (el.id === 'L1') {
+          el.value = cfg.lH;
+          el.windingResistanceOhm = realMode ? 1.2 : 0;
+        }
       }
 
       const res = stepCircuitMNA(elements, 4, t, dt);

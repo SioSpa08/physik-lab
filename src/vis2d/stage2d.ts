@@ -1,4 +1,12 @@
-import { ACCENTS, THEMES, wavelengthToHex, type ThemeId } from '../design/tokens';
+import {
+  ACCENTS,
+  sampleColormapRgb,
+  THEMES,
+  wavelengthToHex,
+  type ColormapId,
+  type ThemeId,
+} from '../design/tokens';
+import type { ScaleBarSpec } from '../physics/siUnits';
 import type { View2DSpec } from '../physics/simulations/types';
 import { drawMathText } from './canvasMath';
 import { renderFoundation2D, renderIceBrake2D, renderScience2D } from './science2dRenderer';
@@ -14,6 +22,8 @@ export class Stage2D {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private theme: ThemeId;
+  private colormap: ColormapId = 'rdbu';
+  private scaleBar: ScaleBarSpec | null = null;
 
   constructor(canvas: HTMLCanvasElement, initialTheme: ThemeId = 'obsidian') {
     this.canvas = canvas;
@@ -25,6 +35,14 @@ export class Stage2D {
 
   public setTheme(theme: ThemeId): void {
     this.theme = theme;
+  }
+
+  public setColormap(map: ColormapId): void {
+    this.colormap = map;
+  }
+
+  public setScaleBar(spec: ScaleBarSpec | null): void {
+    this.scaleBar = spec;
   }
 
   public render(spec: View2DSpec): void {
@@ -63,6 +81,50 @@ export class Stage2D {
     else if (spec.kind === 'science2D') renderScience2D(ctx, w, h, spec, t);
     else if (spec.kind === 'expansion2D') renderExpansion2D(ctx, w, h, spec, t);
 
+    if (this.scaleBar) {
+      this.renderScaleBarOverlay(ctx, w, h, this.scaleBar, t);
+    }
+
+    ctx.restore();
+  }
+
+  private renderScaleBarOverlay(
+    ctx: CanvasRenderingContext2D,
+    _w: number,
+    h: number,
+    bar: ScaleBarSpec,
+    t: (typeof THEMES)['obsidian']
+  ): void {
+    const x0 = 22;
+    const y0 = h - 52;
+    const bw = Math.max(40, Math.min(130, bar.barPx));
+    ctx.save();
+    ctx.fillStyle = t.bgSurface;
+    ctx.globalAlpha = 0.9;
+    ctx.fillRect(x0 - 6, y0 - 18, Math.max(bw + 16, 148), 32);
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = t.borderStrong;
+    ctx.lineWidth = 1;
+    ctx.strokeRect(x0 - 6 + 0.5, y0 - 18 + 0.5, Math.max(bw + 16, 148) - 1, 31);
+
+    ctx.strokeStyle = t.textPrimary;
+    ctx.lineWidth = this.theme === 'projector' ? 2.2 : 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x0, y0 - 3);
+    ctx.lineTo(x0, y0 + 2);
+    ctx.lineTo(x0 + bw, y0 + 2);
+    ctx.lineTo(x0 + bw, y0 - 3);
+    ctx.stroke();
+
+    ctx.fillStyle = t.textPrimary;
+    ctx.font = '600 9.5px "JetBrains Mono", monospace';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    ctx.fillText(bar.label, x0, y0 - 4);
+    ctx.fillStyle = t.textMuted;
+    ctx.font = '400 8.5px "IBM Plex Sans", sans-serif';
+    ctx.textBaseline = 'top';
+    ctx.fillText(bar.note, x0, y0 + 4);
     ctx.restore();
   }
 
@@ -502,18 +564,8 @@ export class Stage2D {
       for (let ix = 0; ix < spec.gridX; ix++) {
         const val = spec.heights[iz * spec.gridX + ix] ?? 0;
         const norm = Math.max(-1, Math.min(1, val / 0.34));
-        if (norm >= 0) {
-          const r = Math.round(20 + norm * 56);
-          const g = Math.round(28 + norm * 140);
-          const b = Math.round(40 + norm * 184);
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
-        } else {
-          const k = -norm;
-          const r = Math.round(20 + k * 195);
-          const g = Math.round(28 + k * 120);
-          const b = Math.round(40 - k * 10);
-          ctx.fillStyle = `rgb(${r},${g},${b})`;
-        }
+        const rgb = sampleColormapRgb(this.colormap, norm * 0.5 + 0.5);
+        ctx.fillStyle = `rgb(${rgb.r},${rgb.g},${rgb.b})`;
         ctx.fillRect(padX + ix * cw, padY + iz * ch, cw + 0.8, ch + 0.8);
       }
     }
@@ -540,7 +592,7 @@ export class Stage2D {
 
     ctx.fillStyle = t.textSecondary;
     ctx.font = '500 10.5px "JetBrains Mono", monospace';
-    ctx.fillText(`2D-Draufsicht · ${spec.modeLabel} · λ = ${spec.wavelength.toFixed(1)} cm (Blau = Wellenberg, Amber = Wellental)`, padX, h - 14);
+    ctx.fillText(`2D-Draufsicht · ${spec.modeLabel} · λ = ${spec.wavelength.toFixed(1)} cm · Colormap: ${this.colormap.toUpperCase()}`, padX, h - 14);
   }
 
   private renderFieldCut(
@@ -923,6 +975,45 @@ export class Stage2D {
             ctx.beginPath();
             if (horiz) ctx.arc(cx - 21 + k * 14, cy, 7, Math.PI, 0);
             else ctx.arc(cx, cy - 21 + k * 14, 7, -Math.PI / 2, Math.PI / 2);
+            ctx.stroke();
+          }
+        } else if (kind === 'diode' || kind === 'led') {
+          const col = kind === 'led' ? ACCENTS.forceEl.hex : t.textPrimary;
+          ctx.strokeStyle = col;
+          ctx.fillStyle = kind === 'led' ? col : t.bgSurface;
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          if (horiz) {
+            ctx.moveTo(cx - 12, cy - 11);
+            ctx.lineTo(cx - 12, cy + 11);
+            ctx.lineTo(cx + 10, cy);
+            ctx.closePath();
+          } else {
+            ctx.moveTo(cx - 11, cy - 12);
+            ctx.lineTo(cx + 11, cy - 12);
+            ctx.lineTo(cx, cy + 10);
+            ctx.closePath();
+          }
+          ctx.fill();
+          ctx.stroke();
+          // Cathode bar
+          ctx.beginPath();
+          if (horiz) {
+            ctx.moveTo(cx + 11, cy - 11);
+            ctx.lineTo(cx + 11, cy + 11);
+          } else {
+            ctx.moveTo(cx - 11, cy + 11);
+            ctx.lineTo(cx + 11, cy + 11);
+          }
+          ctx.stroke();
+          if (kind === 'led') {
+            // Optical emission arrows
+            ctx.lineWidth = 1.2;
+            ctx.beginPath();
+            ctx.moveTo(cx + 2, cy - 13);
+            ctx.lineTo(cx + 10, cy - 22);
+            ctx.moveTo(cx + 9, cy - 11);
+            ctx.lineTo(cx + 17, cy - 20);
             ctx.stroke();
           }
         }

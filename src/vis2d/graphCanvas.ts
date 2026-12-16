@@ -1,15 +1,24 @@
-import { ACCENTS, THEMES, type ThemeId } from '../design/tokens';
-import type { Plot2DConfig } from '../physics/simulations/types';
+import {
+  getAccentDashPattern,
+  getAccentHex,
+  getThemeCanvasMetrics,
+  THEMES,
+  type ThemeId,
+} from '../design/tokens';
+import { convertPlotUnitSystem, type UnitSystem } from '../physics/siUnits';
+import type { Plot2DConfig, PlotSeries2D } from '../physics/simulations/types';
 import { drawMathText, measureMathText } from './canvasMath';
 
 /**
  * High-DPI 2D Precision Oscilloscope & Graph Canvas Renderer.
- * Renders real-time physics curves and conservation bar charts at 60 FPS without DOM thrash.
+ * Renders real-time physics curves, optional Ghost reference overlays (A vs. B),
+ * Okabe-Ito colorblind-safe dash styles, Beamer high-contrast scaling, and SI unit conversion.
  */
 export class GraphCanvas {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private theme: ThemeId;
+  private unitSystem: UnitSystem = 'domain';
 
   constructor(canvas: HTMLCanvasElement, initialTheme: ThemeId = 'obsidian') {
     this.canvas = canvas;
@@ -25,7 +34,13 @@ export class GraphCanvas {
     this.theme = theme;
   }
 
-  public render(plot: Plot2DConfig, rightTitleInset = 0): void {
+  public setUnitSystem(system: UnitSystem): void {
+    this.unitSystem = system;
+  }
+
+  public render(rawPlot: Plot2DConfig, rightTitleInset = 0, ghostSeries?: PlotSeries2D[]): void {
+    const plot = convertPlotUnitSystem(rawPlot, this.unitSystem);
+    const metrics = getThemeCanvasMetrics(this.theme);
     const rect = this.canvas.getBoundingClientRect();
     const cssW = Math.max(120, Math.floor(rect.width));
     const cssH = Math.max(100, Math.floor(rect.height));
@@ -55,32 +70,55 @@ export class GraphCanvas {
     const plotH = Math.max(40, cssH - padT - padB);
 
     // Row 1: Graph title with proper mathematical subscripts (cleanly clipped to full canvas width)
-    const titleFont = '600 11px "IBM Plex Sans", -apple-system, sans-serif';
+    const titlePx = Math.round(11 * metrics.fontScale);
+    const legPx = Math.round(9.5 * metrics.fontScale);
+    const tickPx = Math.round(9.5 * metrics.fontScale);
+    const titleFont = `600 ${titlePx}px "IBM Plex Sans", -apple-system, sans-serif`;
     ctx.fillStyle = t.textPrimary;
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
     const maxTitleW = Math.max(60, cssW - padL - padR - rightTitleInset);
     let titleText = plot.title;
-    if (measureMathText(ctx, titleText, titleFont, 11) > maxTitleW) {
-      while (titleText.length > 6 && measureMathText(ctx, `${titleText}…`, titleFont, 11) > maxTitleW) {
+    if (measureMathText(ctx, titleText, titleFont, titlePx) > maxTitleW) {
+      while (titleText.length > 6 && measureMathText(ctx, `${titleText}…`, titleFont, titlePx) > maxTitleW) {
         titleText = titleText.slice(0, -1);
       }
       titleText = `${titleText}…`;
     }
-    drawMathText(ctx, titleText, padL, 6, titleFont, 11, 'left');
+    drawMathText(ctx, titleText, padL, 5, titleFont, titlePx, 'left');
 
     // Row 2: Compact Legend below title (left-aligned, never colliding with title!)
     if (hasLegend) {
       let lx = padL;
-      const legFont = '500 9.5px "JetBrains Mono", monospace';
+      const legFont = `500 ${legPx}px "JetBrains Mono", monospace`;
       for (const s of plot.series) {
-        const tw = measureMathText(ctx, s.label, legFont, 9.5);
-        if (lx + 14 + tw > cssW - padR + 4) break;
-        ctx.fillStyle = ACCENTS[s.accent].hex;
-        ctx.fillRect(lx, 24, 8, 3);
+        const tw = measureMathText(ctx, s.label, legFont, legPx);
+        if (lx + 16 + tw > cssW - padR + 4) break;
+        const col = getAccentHex(s.accent, this.theme);
+        const dash = getAccentDashPattern(s.accent, this.theme);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = Math.max(2, 2.2 * metrics.lineWidthMul);
+        ctx.setLineDash(dash.length > 0 ? [4, 2] : []);
+        ctx.beginPath();
+        ctx.moveTo(lx, 25);
+        ctx.lineTo(lx + 11, 25);
+        ctx.stroke();
+        ctx.setLineDash([]);
         ctx.fillStyle = t.textSecondary;
-        drawMathText(ctx, s.label, lx + 11, 21, legFont, 9.5, 'left');
-        lx += 11 + tw + 11;
+        drawMathText(ctx, s.label, lx + 14, 21, legFont, legPx, 'left');
+        lx += 14 + tw + 11;
+      }
+      if (ghostSeries && ghostSeries.length > 0 && lx + 64 < cssW - padR) {
+        ctx.strokeStyle = t.textMuted;
+        ctx.setLineDash([4, 3]);
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(lx, 25);
+        ctx.lineTo(lx + 11, 25);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.fillStyle = t.textMuted;
+        drawMathText(ctx, 'Referenz (A)', lx + 14, 21, legFont, legPx, 'left');
       }
     }
 
@@ -103,7 +141,7 @@ export class GraphCanvas {
 
       const yVal = plot.yMax - (i / 4) * (plot.yMax - plot.yMin);
       ctx.fillStyle = t.textMuted;
-      ctx.font = '400 9.5px "JetBrains Mono", monospace';
+      ctx.font = `400 ${tickPx}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'right';
       ctx.textBaseline = 'middle';
       ctx.fillText(this.fmtAxis(yVal), padL - 6, y);
@@ -118,7 +156,7 @@ export class GraphCanvas {
 
       const xVal = plot.xMin + (i / 4) * (plot.xMax - plot.xMin);
       ctx.fillStyle = t.textMuted;
-      ctx.font = '400 9.5px "JetBrains Mono", monospace';
+      ctx.font = `400 ${tickPx}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
       ctx.fillText(this.fmtAxis(xVal), x, padT + plotH + 4);
@@ -150,9 +188,9 @@ export class GraphCanvas {
     // Optional vertical cursor marker
     if (typeof plot.cursorX === 'number' && Number.isFinite(plot.cursorX)) {
       const cx = mapX(plot.cursorX);
-      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.strokeStyle = getAccentHex('electric', this.theme);
       ctx.setLineDash([4, 4]);
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.2 * metrics.lineWidthMul;
       ctx.beginPath();
       ctx.moveTo(cx, padT);
       ctx.lineTo(cx, padT + plotH);
@@ -160,12 +198,36 @@ export class GraphCanvas {
       ctx.setLineDash([]);
     }
 
+    // Optional Ghost reference curves (dashed, dimmed behind live curves for A vs. B comparison)
+    if (ghostSeries && ghostSeries.length > 0) {
+      for (const gs of ghostSeries) {
+        if (gs.points.length < 2) continue;
+        ctx.save();
+        ctx.strokeStyle = getAccentHex(gs.accent, this.theme);
+        ctx.globalAlpha = 0.45;
+        ctx.lineWidth = 1.6 * metrics.lineWidthMul;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath();
+        for (let i = 0; i < gs.points.length; i++) {
+          const px = mapX(gs.points[i][0]);
+          const py = mapY(gs.points[i][1]);
+          if (i === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
     // Series curves + live point indicator marker
     for (const s of plot.series) {
       if (s.points.length < 2) continue;
-      ctx.strokeStyle = ACCENTS[s.accent].hex;
-      ctx.lineWidth = 1.85;
+      const col = getAccentHex(s.accent, this.theme);
+      const dash = getAccentDashPattern(s.accent, this.theme);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.85 * metrics.lineWidthMul;
       ctx.lineJoin = 'round';
+      ctx.setLineDash(dash);
       ctx.beginPath();
       for (let i = 0; i < s.points.length; i++) {
         const px = mapX(s.points[i][0]);
@@ -174,6 +236,7 @@ export class GraphCanvas {
         else ctx.lineTo(px, py);
       }
       ctx.stroke();
+      ctx.setLineDash([]);
 
       // Highlight live point at cursorX (interpolated) or rightmost sample point
       let markerPt: [number, number] | null = null;
@@ -196,9 +259,9 @@ export class GraphCanvas {
       if (markerPt) {
         const mx = mapX(markerPt[0]);
         const my = mapY(markerPt[1]);
-        ctx.fillStyle = ACCENTS[s.accent].hex;
+        ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.arc(mx, my, 3.2, 0, Math.PI * 2);
+        ctx.arc(mx, my, 3.2 * Math.min(1.35, metrics.lineWidthMul), 0, Math.PI * 2);
         ctx.fill();
         ctx.strokeStyle = t.bgSurface;
         ctx.lineWidth = 1.1;
@@ -263,7 +326,7 @@ export class GraphCanvas {
       const bx = cx - barW / 2;
       const by = padT + plotH - h;
 
-      ctx.fillStyle = ACCENTS[b.accent].hex;
+      ctx.fillStyle = getAccentHex(b.accent, this.theme);
       ctx.fillRect(bx, by, barW, h);
 
       ctx.fillStyle = t.textPrimary;

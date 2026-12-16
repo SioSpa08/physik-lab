@@ -1,5 +1,7 @@
 import { CONST } from '../constants';
 import { rk4Step } from '../integrators/rk4';
+import { yoshidaStep } from '../integrators/symplectic';
+import { lorentzGammaFromBeta, relativisticDopplerRatio } from '../relativity';
 import { buildBananaPost, buildLabStand } from './apparatusParts';
 import type {
   ExperimentRuntime,
@@ -25,10 +27,25 @@ function bool(p: ParamValues, key: string, fallback: boolean): boolean {
 }
 
 /** 2.1 Feder- & Fadenpendel mit Zeigerdiagramm & Energiebalken */
+/** Exact complete elliptic integral period multiplier T(phi0)/T0 = 1 / AGM(1, cos(phi0/2)). */
+function exactPendulumPeriodRatio(phi0Rad: number): number {
+  const half = Math.min(Math.PI * 0.495, Math.abs(phi0Rad) * 0.5);
+  let a = 1;
+  let b = Math.max(1e-6, Math.cos(half));
+  for (let i = 0; i < 6; i++) {
+    const aNext = 0.5 * (a + b);
+    const bNext = Math.sqrt(a * b);
+    a = aNext;
+    b = bNext;
+  }
+  return 1 / Math.max(1e-6, a);
+}
+
+/** 2.1 Federpendel & Fadenpendel mit exakter DGL (sin φ vs. Kleinwinkel), symplektischem Integrator & Zeigerdiagramm */
 export function createPendulumRuntime(): ExperimentRuntime {
   let t = 0;
-  let y = 1.2;
-  let v = 0;
+  let y = 1.1; // m for spring, or rad (phi) for string pendulum
+  let v = 0; // m/s for spring, or rad/s (omega) for string pendulum
   let histY: Array<[number, number]> = [];
   let histV: Array<[number, number]> = [];
   let histVReal: Array<[number, number]> = [];
@@ -36,59 +53,110 @@ export function createPendulumRuntime(): ExperimentRuntime {
   let lastAmp = 1.1;
   let lastOmega = Math.sqrt(12 / 0.8);
   let lastKind = 'spring';
+  let lastModel = 'exact';
+  let lastDamp = 0;
 
   const syncOscParams = (params: ParamValues) => {
     const kind = str(params, 'pendulumKind', 'spring');
+    const pendulumModel = str(params, 'pendulumModel', 'exact') === 'smallAngle' ? 'smallAngle' : 'exact';
     const m = num(params, 'mass', 0.8);
     const D = num(params, 'springD', 12);
     const L = num(params, 'length', 1.4);
     const A = num(params, 'amplitude', 1.1);
-    const omega = Math.sqrt(kind === 'spring' ? D / Math.max(0.1, m) : CONST.g / Math.max(0.2, L));
+    const realFidelity = str(params, '__fidelity', 'ideal') === 'real';
+    const dampParam = num(params, 'damping', 0);
+    const damping = dampParam > 0 ? dampParam : realFidelity ? 0.08 : 0;
+    const omega0 = Math.sqrt(kind === 'spring' ? D / Math.max(0.1, m) : CONST.g / Math.max(0.2, L));
+    // For string pendulum, map amplitude slider (0.3..1.5) to physical initial angle phi0 in rad (0.27..1.35 rad ≈ 15°..77°)
+    const phi0 = kind === 'string' ? Math.min(2.2, A * 0.9) : A;
 
-    // Preserve current oscillation phase when amplitude, D, m, L, or kind changes mid-run so energy & amplitude update live!
-    if (Math.abs(A - lastAmp) > 1e-4 || Math.abs(omega - lastOmega) > 1e-4 || kind !== lastKind) {
-      const phase = Math.atan2(y, v / Math.max(0.01, lastOmega));
-      y = A * Math.sin(phase);
-      v = A * omega * Math.cos(phase);
+    if (
+      Math.abs(A - lastAmp) > 1e-4 ||
+      Math.abs(omega0 - lastOmega) > 1e-4 ||
+      kind !== lastKind ||
+      pendulumModel !== lastModel ||
+      Math.abs(damping - lastDamp) > 1e-4
+    ) {
+      if (kind !== lastKind || pendulumModel !== lastModel || Math.abs(damping - lastDamp) > 1e-4) {
+        y = phi0;
+        v = 0;
+      } else {
+        const phase = Math.atan2(y, v / Math.max(0.01, lastOmega));
+        y = phi0 * Math.sin(phase);
+        v = phi0 * omega0 * Math.cos(phase);
+      }
       lastAmp = A;
-      lastOmega = omega;
+      lastOmega = omega0;
       lastKind = kind;
+      lastModel = pendulumModel;
+      lastDamp = damping;
     }
-    return { kind, m, D, L, A, omega };
+    return { kind, pendulumModel, m, D, L, A, phi0, omega: omega0, damping };
   };
 
   return {
     reset(params) {
       t = 0;
       const kind = str(params, 'pendulumKind', 'spring');
+      const pendulumModel = str(params, 'pendulumModel', 'exact') === 'smallAngle' ? 'smallAngle' : 'exact';
       const m = num(params, 'mass', 0.8);
       const D = num(params, 'springD', 12);
       const L = num(params, 'length', 1.4);
       const A = num(params, 'amplitude', 1.1);
+      const realFidelity = str(params, '__fidelity', 'ideal') === 'real';
+      const dampParam = num(params, 'damping', 0);
+      const damping = dampParam > 0 ? dampParam : realFidelity ? 0.08 : 0;
       const omega = Math.sqrt(kind === 'spring' ? D / Math.max(0.1, m) : CONST.g / Math.max(0.2, L));
+      const phi0 = kind === 'string' ? Math.min(2.2, A * 0.9) : A;
       lastAmp = A;
       lastOmega = omega;
       lastKind = kind;
-      y = A;
+      lastModel = pendulumModel;
+      lastDamp = damping;
+      y = phi0;
       v = 0;
+      const a0 =
+        kind === 'string' && pendulumModel === 'exact'
+          ? -omega * omega * Math.sin(y)
+          : -omega * omega * y;
       histY = [[0, y]];
       histV = [[0, 0]];
       histVReal = [[0, 0]];
-      histA = [[0, -omega * omega * y]];
+      histA = [[0, a0]];
     },
     step(dt, params) {
-      const { omega } = syncOscParams(params);
+      const { kind, pendulumModel, omega, damping } = syncOscParams(params);
       const omega2 = omega * omega;
+      const useExactSin = kind === 'string' && pendulumModel === 'exact';
 
-      const next = rk4Step((_tt, s) => [s[1], -omega2 * s[0]], t, [y, v], dt);
-      t += dt;
-      y = next[0];
-      v = next[1];
+      if (damping <= 1e-9) {
+        // Conservative undamped branch -> 4th-order symplectic Yoshida integrator!
+        const accel = (q: number[]) => [useExactSin ? -omega2 * Math.sin(q[0]) : -omega2 * q[0]];
+        const sub = Math.max(4, Math.min(24, Math.ceil(Math.abs(dt) / 0.005)));
+        const res = yoshidaStep([y], [v], accel, dt, sub);
+        t += dt;
+        y = res.q[0];
+        v = res.v[0];
+      } else {
+        const next = rk4Step(
+          (_tt, s) => [
+            s[1],
+            (useExactSin ? -omega2 * Math.sin(s[0]) : -omega2 * s[0]) - 2 * damping * s[1],
+          ],
+          t,
+          [y, v],
+          dt
+        );
+        t += dt;
+        y = next[0];
+        v = next[1];
+      }
 
+      const accNow = (useExactSin ? -omega2 * Math.sin(y) : -omega2 * y) - 2 * damping * v;
       histY.push([t, y]);
       histV.push([t, v / omega]);
       histVReal.push([t, v]);
-      histA.push([t, -omega2 * y]);
+      histA.push([t, accNow]);
       if (histY.length > 220) {
         histY.shift();
         histV.shift();
@@ -97,17 +165,27 @@ export function createPendulumRuntime(): ExperimentRuntime {
       }
     },
     snapshot(params): ExperimentSnapshot {
-      const { kind, m, D, L, A, omega } = syncOscParams(params);
-      const periodT = (2 * Math.PI) / omega;
-      const eKin = 0.5 * m * v * v;
-      const ePot = 0.5 * m * omega * omega * y * y;
-      const eTot = Math.max(0.001, eKin + ePot);
+      const { kind, pendulumModel, m, D, L, A, phi0, omega, damping } = syncOscParams(params);
+      const useExactSin = kind === 'string' && pendulumModel === 'exact';
+      const periodT0 = (2 * Math.PI) / omega;
+      const periodTExact = useExactSin ? periodT0 * exactPendulumPeriodRatio(phi0) : periodT0;
+      const periodT = useExactSin ? periodTExact : periodT0;
+      const periodShiftPct = ((periodTExact - periodT0) / periodT0) * 100;
+
+      const eKin = kind === 'string' ? 0.5 * m * L * L * v * v : 0.5 * m * v * v;
+      const ePot =
+        kind === 'string'
+          ? useExactSin
+            ? m * CONST.g * L * (1 - Math.cos(y))
+            : 0.5 * m * CONST.g * L * y * y
+          : 0.5 * D * y * y;
+      const eTot = Math.max(1e-6, eKin + ePot);
 
       const rPh = 0.95;
-      const ampSafe = Math.max(0.15, A);
+      const ampSafe = Math.max(0.15, phi0);
       const nY = Math.max(-1.25, Math.min(1.25, y / ampSafe));
       const nV = Math.max(-1.25, Math.min(1.25, v / (omega * ampSafe)));
-      // Phasor rotates strictly synchronized with live RK4 state (y, v/omega)!
+      // Phasor rotates strictly synchronized with live state (y, v/omega)!
       const phX = -3.4 - nV * rPh;
       const phY = 2.2 + nY * rPh;
       const springMassY = Math.max(0.75, Math.min(3.55, phY));
@@ -159,7 +237,7 @@ export function createPendulumRuntime(): ExperimentRuntime {
           layer: 'measuring',
         });
       } else {
-        const theta = Math.max(-0.85, Math.min(0.85, y * 0.52));
+        const theta = Math.max(-1.5, Math.min(1.5, y));
         const len3d = Math.min(3.55, 1.45 + L * 0.78);
         const bx = Math.sin(theta) * len3d;
         const by = 4.33 - Math.cos(theta) * len3d;
@@ -201,12 +279,13 @@ export function createPendulumRuntime(): ExperimentRuntime {
           });
         }
       } else {
-        const thetaNow = Math.max(-0.85, Math.min(0.85, y * 0.52));
+        const thetaNow = Math.max(-1.5, Math.min(1.5, y));
         const len3d = Math.min(3.55, 1.45 + L * 0.78);
         const bxNow = Math.sin(thetaNow) * len3d;
         const byNow = 4.33 - Math.cos(thetaNow) * len3d;
         const fgMag = m * CONST.g;
-        const fsMag = m * (CONST.g * Math.cos(thetaNow) + (v * v) / Math.max(0.25, L));
+        const vTang = L * v;
+        const fsMag = m * (CONST.g * Math.cos(thetaNow) + (vTang * vTang) / Math.max(0.25, L));
         pendVectors.push(
           {
             id: 'pend-fg',
@@ -304,14 +383,32 @@ export function createPendulumRuntime(): ExperimentRuntime {
           ],
         },
         readouts: [
-          { label: 'Periodendauer T', value: periodT.toFixed(2), unit: 's', accent: 'magnetic' },
-          { label: 'Kreisfrequenz ω', value: omega.toFixed(2), unit: 'rad/s', accent: 'electric' },
-          { label: 'Elongation y', value: y.toFixed(2), unit: 'm', accent: 'electric' },
-          { label: 'Gesamtenergie E', value: eTot.toFixed(2), unit: 'J', accent: 'forceEl' },
+          {
+            label: kind === 'string' && useExactSin ? '$T(\\varphi_0)$ vs. $T_0$' : 'Periodendauer $T$',
+            value:
+              kind === 'string' && useExactSin
+                ? `${periodTExact.toFixed(3).replace('.', ',')} / ${periodT0.toFixed(3).replace('.', ',')}`
+                : periodT.toFixed(3).replace('.', ','),
+            unit: 's',
+            accent: 'magnetic',
+          },
+          { label: 'Kreisfrequenz $\\omega_0$', value: omega.toFixed(2).replace('.', ','), unit: 'rad/s', accent: 'electric' },
+          {
+            label: kind === 'string' ? 'Winkel $\\varphi$' : 'Elongation $y$',
+            value: kind === 'string' ? `${((y * 180) / Math.PI).toFixed(1).replace('.', ',')}` : y.toFixed(2).replace('.', ','),
+            unit: kind === 'string' ? '°' : 'm',
+            accent: 'electric',
+          },
+          { label: 'Gesamtenergie $E$', value: eTot.toFixed(3).replace('.', ','), unit: 'J', accent: 'forceEl' },
         ],
-        causalStepIndex: Math.abs(y) < A * 0.25 ? 2 : 1,
-        statusText: kind === 'spring' ? `T_Feder = 2π·√(m/D) = ${periodT.toFixed(2)} s` : `T_Faden = 2π·√(l/g) = ${periodT.toFixed(2)} s (unabhängig von m!)`,
-        metrics: { periodT, omega, eTot },
+        causalStepIndex: Math.abs(y) < phi0 * 0.25 ? 2 : 1,
+        statusText:
+          kind === 'spring'
+            ? `Federpendel (symplektisch): $T = 2\\pi\\sqrt{m/D} = ${periodT.toFixed(3).replace('.', ',')}\\,\\text{s}$${damping > 0 ? ` · Dämpfung $\\gamma = ${damping.toFixed(2).replace('.', ',')}\\,\\text{s}^{-1}$` : ''}`
+            : useExactSin
+              ? `Fadenpendel exakt ($\\ddot{\\varphi} = -\\frac{g}{l}\\sin\\varphi$, $\\varphi_0 = ${((phi0 * 180) / Math.PI).toFixed(0)}^\\circ$): $T(\\varphi_0) = ${periodTExact.toFixed(3).replace('.', ',')}\\,\\text{s}$ vs. Kleinwinkel $T_0 = ${periodT0.toFixed(3).replace('.', ',')}\\,\\text{s}$ ($+${periodShiftPct.toFixed(1).replace('.', ',')} %)`
+              : `Fadenpendel Kleinwinkel ($\\sin\\varphi \\approx \\varphi$): $T_0 = 2\\pi\\sqrt{l/g} = ${periodT0.toFixed(3).replace('.', ',')}\\,\\text{s}$`,
+        metrics: { periodT, periodT0, periodTExact, omega, eTot, eKin, ePot, damping },
       };
     },
   };
@@ -1292,14 +1389,144 @@ export function createDopplerRuntime(): ExperimentRuntime {
       t += dt;
     },
     snapshot(params): ExperimentSnapshot {
-      const fSource = num(params, 'fSource', 440); // Hz
-      const mach = num(params, 'mach', 0.45); // v_Q / c_wave
+      const dopplerMode = str(params, 'dopplerMode', 'acoustic') === 'relativistic' ? 'relativistic' : 'acoustic';
+      const fSource = num(params, 'fSource', 440); // Hz (acoustic) or THz (optical)
+      const machRaw = num(params, 'mach', 0.45); // v_Q / c_wave
+      const vObsMach = num(params, 'vObserver', 0); // observer velocity / c (+ = approaching source)
+
+      if (dopplerMode === 'relativistic') {
+        const beta = Math.min(0.95, Math.max(0, machRaw));
+        const gamma = lorentzGammaFromBeta(beta);
+        const fApproach = fSource * relativisticDopplerRatio(beta, 0); // theta = 0 (approaching -> blueshift)
+        const fRecede = fSource * relativisticDopplerRatio(beta, Math.PI); // theta = pi (receding -> redshift)
+        const fTransverse = fSource * relativisticDopplerRatio(beta, Math.PI / 2); // theta = 90° -> f_S / gamma!
+
+        const cVis = 1.55;
+        const vVis = beta * cVis;
+        const cycleSpan = 8.0;
+        const srcX = beta < 0.02 ? 0 : -3.8 + ((t * vVis) % cycleSpan);
+        const waveY = 1.2;
+
+        const bodies: SceneBody3D[] = [
+          { id: 'dop-track', kind: 'box', position: [0, 0.06, 0], scale: [9.4, 0.12, 5.4], material: 'bakeliteDark', layer: 'apparatus' },
+          { id: 'dop-src', kind: 'sphere', position: [srcX, waveY, 0], scale: [0.22, 0.22, 0.22], material: 'glow:electric', layer: 'apparatus' },
+          // Approaching (+x), Receding (-x), and Transverse (90°, +z) optical detectors
+          ...buildLabStand('dop-obs-r-st', 3.9, 0.0, 0.9, 0.2),
+          { id: 'dop-obs-r', kind: 'sphere', position: [3.9, 1.15, 0.0], scale: [0.16, 0.16, 0.16], material: 'glow:magnetic', layer: 'apparatus' },
+          ...buildLabStand('dop-obs-l-st', -3.9, 0.0, 0.9, 0.2),
+          { id: 'dop-obs-l', kind: 'sphere', position: [-3.9, 1.15, 0.0], scale: [0.16, 0.16, 0.16], material: 'glow:lorentz', layer: 'apparatus' },
+          ...buildLabStand('dop-obs-t-st', 0.0, 2.2, 0.9, 0.2),
+          { id: 'dop-obs-t', kind: 'sphere', position: [0.0, 1.15, 2.2], scale: [0.16, 0.16, 0.16], material: 'accent:forceEl', layer: 'apparatus' },
+        ];
+
+        const ringCount = 8;
+        // Time dilation stretches the source's emission interval in the lab frame by gamma!
+        const dtEmit = 0.42 * gamma;
+        for (let k = 0; k < ringCount; k++) {
+          const age = (t + k * dtEmit) % (ringCount * dtEmit);
+          const rWave = Math.max(0.06, cVis * age);
+          const emitX = beta < 0.02 ? 0 : srcX - vVis * age;
+          if (emitX < -5.8 || rWave > 4.8) continue;
+          bodies.push({
+            id: `dop-ring-${k}`,
+            kind: 'torus',
+            position: [emitX, waveY, 0],
+            rotation: [Math.PI / 2, 0, 0],
+            scale: [rWave, rWave, 0.055],
+            material: 'translucent:electric',
+            layer: 'fieldVectors',
+          });
+        }
+
+        const curveBlue: Array<[number, number]> = [];
+        const curveRed: Array<[number, number]> = [];
+        const curveTrans: Array<[number, number]> = [];
+        for (let b = 0; b <= 0.92; b += 0.02) {
+          curveBlue.push([b, relativisticDopplerRatio(b, 0)]);
+          curveRed.push([b, relativisticDopplerRatio(b, Math.PI)]);
+          curveTrans.push([b, relativisticDopplerRatio(b, Math.PI / 2)]);
+        }
+
+        return {
+          experimentId: 'wave-doppler',
+          time: t,
+          bodies,
+          vectors: [
+            {
+              id: 'dop-vq',
+              origin: [srcX, waveY + 0.35, 0],
+              dir: [1, 0, 0],
+              length: Math.max(0.25, Math.min(2.0, beta * 1.6)),
+              accent: 'motion',
+              label: '\\vec{v}',
+              layer: 'kinematicVectors',
+              formula: 'f_{\\text{B}} = f_0 \\sqrt{\\frac{1 \\pm \\beta}{1 \\mp \\beta}}',
+              magnitudeText: `${beta.toFixed(2).replace('.', ',')} c (γ = ${gamma.toFixed(2).replace('.', ',')})`,
+              description: 'Relativistische Quellgeschwindigkeit im Vakuum (stets v < c, kein Mach-Kegel).',
+            },
+            {
+              id: 'dop-c',
+              origin: [srcX, waveY, 0.35],
+              dir: [0, 0, 1],
+              length: 1.0,
+              accent: 'electric',
+              label: '\\vec{c}',
+              layer: 'kinematicVectors',
+              formula: 'c = 299\\,792\\,458\\,\\text{m/s}',
+              magnitudeText: 'c (invariant)',
+              description: 'Lichtgeschwindigkeit im Vakuum — unabhängig vom Bewegungszustand der Quelle.',
+            },
+          ],
+          trails: [],
+          annotations: [
+            { id: 'ann-dop-src', position: [srcX, waveY + 0.72, 0], title: `Lichtquelle ($\\beta = ${beta.toFixed(2).replace('.', ',')}$)`, detail: `Zeitdilatation dehnt den Sendetakt um $\\gamma = ${gamma.toFixed(2).replace('.', ',')}$.` },
+            { id: 'ann-dop-t', position: [0.0, 1.75, 2.2], title: 'Transversal ($90^\\circ$)', detail: `Reine Zeitdilatations-Rotverschiebung: $f_\\perp = f_0 / \\gamma = ${fTransverse.toFixed(0)}\\,\\text{THz}$ (klassisch 0!).` },
+          ],
+          cameraPresets: [
+            { id: 'overview', label: 'Gesamt', position: [0, 6.2, 6.8], target: [0, 1.0, 0] },
+            { id: 'top', label: 'Draufsicht', position: [0, 9.5, 0.01], target: [0, 1.0, 0] },
+          ],
+          coordinateLegend: { xAxis: '+x: Flugrichtung (βc)', yAxis: '+y: Höhe', zAxis: '+z: Transversal-Detektor (90°)' },
+          plot: {
+            title: 'Relativistischer Doppler-Faktor f_B / f_0 (Blau-, Rot- & Transversal-Shift)',
+            xLabel: 'Relativtempo β = v / c',
+            yLabel: 'Faktor f_B / f_0',
+            xMin: 0,
+            xMax: 0.95,
+            yMin: 0,
+            yMax: 4.5,
+            cursorX: beta,
+            series: [
+              { id: 'rel-blue', label: 'Annäherung √((1+β)/(1−β))', accent: 'magnetic', points: curveBlue },
+              { id: 'rel-trans', label: 'Transversal 90° (1/γ)', accent: 'forceEl', points: curveTrans },
+              { id: 'rel-red', label: 'Entfernung √((1−β)/(1+β))', accent: 'lorentz', points: curveRed },
+            ],
+          },
+          statusBadge: {
+            label: `Relativistischer Licht-Doppler (β = ${beta.toFixed(2).replace('.', ',')})`,
+            detail: `Blau ×${(fApproach / fSource).toFixed(2).replace('.', ',')} · Transversal ×${(1 / gamma).toFixed(2).replace('.', ',')} · Rot ×${(fRecede / fSource).toFixed(2).replace('.', ',')}`,
+            tone: 'ok',
+          },
+          readouts: [
+            { label: 'Blauverschiebung $f_+$', value: fApproach.toFixed(0), unit: 'THz', accent: 'magnetic' },
+            { label: 'Rotverschiebung $f_-$', value: fRecede.toFixed(0), unit: 'THz', accent: 'lorentz' },
+            { label: 'Transversal $f_\\perp = f_0/\\gamma$', value: fTransverse.toFixed(0), unit: 'THz', accent: 'forceEl' },
+            { label: 'Lorentzfaktor $\\gamma$', value: gamma.toFixed(3).replace('.', ','), unit: '', accent: 'electric' },
+          ],
+          causalStepIndex: 2,
+          statusText: `Relativistischer Doppler-Effekt im Vakuum ($\\beta = ${beta.toFixed(2).replace('.', ',')}$, $\\gamma = ${gamma.toFixed(3).replace('.', ',')}$): selbst bei $90^\\circ$ tritt die rein relativistische Transversal-Rotverschiebung $f_\\perp = f_0/\\gamma$ auf.`,
+          metrics: { mach: beta, beta, gamma, fApproach, fRecede, fTransverse, machAngleDeg: 90, isSupersonic: 0 },
+        };
+      }
+
+      const mach = machRaw;
       const cSound = 343; // m/s in air
       const vQ = mach * cSound;
       const isSupersonic = mach >= 1.0;
 
-      const fApproach = mach < 0.99 ? fSource / (1 - mach) : fSource * 50;
-      const fRecede = fSource / (1 + mach);
+      // Full acoustic Doppler with moving source AND moving observer (vObsMach = v_B / c, positive = approaching)
+      const fApproach = mach < 0.99 ? (fSource * Math.max(0.05, 1 + vObsMach)) / (1 - mach) : fSource * 50;
+      const fRecede = (fSource * Math.max(0.05, 1 - vObsMach)) / (1 + mach);
       const machAngleDeg = isSupersonic ? (Math.asin(1 / mach) * 180) / Math.PI : 90;
 
       // Source stays stationary for mach < 0.02; otherwise moves with exact vVis = mach * cVis

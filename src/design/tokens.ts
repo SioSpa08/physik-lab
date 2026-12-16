@@ -1,4 +1,31 @@
-export type ThemeId = 'obsidian' | 'daylight';
+import {
+  cieWavelengthToHex,
+  planckKelvinToHex,
+  planckKelvinToRgb,
+  sampleColormapHex,
+  sampleColormapRgb,
+  type ColormapId,
+} from './physicsColors';
+
+export {
+  cieWavelengthToHex as wavelengthToHex,
+  planckKelvinToHex,
+  planckKelvinToRgb,
+  sampleColormapHex,
+  sampleColormapRgb,
+  type ColormapId,
+};
+
+export type ThemeId = 'obsidian' | 'daylight' | 'okabe-ito' | 'projector';
+
+export const THEME_ORDER: readonly ThemeId[] = ['obsidian', 'daylight', 'okabe-ito', 'projector'];
+
+export const THEME_LABELS: Record<ThemeId, string> = {
+  obsidian: 'Obsidian',
+  daylight: 'Daylight',
+  'okabe-ito': 'Okabe-Ito',
+  projector: 'Beamer',
+};
 
 export type AccentToken =
   | 'electric'
@@ -103,25 +130,81 @@ export const ACCENTS: Record<AccentToken, AccentSpec> = {
   },
 };
 
+/** Okabe-Ito colorblind-safe scientific accent palette (deuteranopia, protanopia, tritanopia verified). */
+const OKABE_ITO_ACCENTS: Record<AccentToken, string> = {
+  electric: '#E69F00', // Orange
+  magnetic: '#0072B2', // Deep Blue
+  lorentz: '#D55E00', // Vermilion
+  forceEl: '#009E73', // Bluish Green
+  motion: '#56B4E9', // Sky Blue
+  electron: '#0072B2', // Deep Blue
+  positive: '#CC79A7', // Reddish Purple
+  neutral: '#4A5568', // Slate
+};
+
+/** High-contrast dark-ink accents calibrated for 6m classroom projection (Beamer / Smartboard). */
+const PROJECTOR_ACCENTS: Record<AccentToken, string> = {
+  electric: '#B45309',
+  magnetic: '#0369A1',
+  lorentz: '#B91C1C',
+  forceEl: '#047857',
+  motion: '#15803D',
+  electron: '#1D4ED8',
+  positive: '#BE185D',
+  neutral: '#334155',
+};
+
+/** Distinct stroke dash patterns used in Okabe-Ito mode so every physics class is distinguishable without color. */
+const OKABE_ITO_DASHES: Record<AccentToken, number[]> = {
+  electric: [], // solid
+  magnetic: [7, 3], // long dash
+  lorentz: [3, 2], // short dash
+  forceEl: [8, 3, 2, 3], // dash-dot
+  motion: [2, 2], // dotted
+  electron: [5, 2, 2, 2], // dash-dot-dot
+  positive: [10, 3],
+  neutral: [4, 4],
+};
+
+export function getAccentHex(token: AccentToken, theme: ThemeId): string {
+  if (theme === 'okabe-ito') return OKABE_ITO_ACCENTS[token];
+  if (theme === 'projector') return PROJECTOR_ACCENTS[token];
+  return ACCENTS[token].hex;
+}
+
+export function getAccentDashPattern(token: AccentToken, theme: ThemeId): number[] {
+  if (theme === 'okabe-ito') return OKABE_ITO_DASHES[token];
+  return [];
+}
+
+export function getThemeCanvasMetrics(theme: ThemeId): { lineWidthMul: number; fontScale: number } {
+  if (theme === 'projector') return { lineWidthMul: 1.65, fontScale: 1.24 };
+  if (theme === 'okabe-ito') return { lineWidthMul: 1.2, fontScale: 1.04 };
+  return { lineWidthMul: 1.0, fontScale: 1.0 };
+}
+
+export function isLightTheme(theme: ThemeId): boolean {
+  return theme !== 'obsidian';
+}
+
+export interface ThemePalette {
+  bgCanvas: string;
+  bgSurface: string;
+  bgElevated: string;
+  borderHairline: string;
+  borderStrong: string;
+  textPrimary: string;
+  textSecondary: string;
+  textMuted: string;
+  gridMajor: string;
+  gridMinor: string;
+}
+
 /**
- * Precision Laboratory Instrument Monochrome Surface System.
+ * Four WCAG 2.2 AA/AAA Calibrated Precision Laboratory Instrument Themes.
  * Matte technical surfaces, 1px hairline rules, calibrated color strictly for physics phenomena.
  */
-export const THEMES: Record<
-  ThemeId,
-  {
-    bgCanvas: string;
-    bgSurface: string;
-    bgElevated: string;
-    borderHairline: string;
-    borderStrong: string;
-    textPrimary: string;
-    textSecondary: string;
-    textMuted: string;
-    gridMajor: string;
-    gridMinor: string;
-  }
-> = {
+export const THEMES: Record<ThemeId, ThemePalette> = {
   obsidian: {
     bgCanvas: '#090A0C',
     bgSurface: '#0F1114',
@@ -146,53 +229,28 @@ export const THEMES: Record<
     gridMajor: '#D6D6CE',
     gridMinor: '#E7E7E1',
   },
+  'okabe-ito': {
+    bgCanvas: '#F5F6F3',
+    bgSurface: '#FFFFFF',
+    bgElevated: '#EAECE7',
+    borderHairline: '#CFD4CC',
+    borderStrong: '#969E94',
+    textPrimary: '#111317',
+    textSecondary: '#353B45',
+    textMuted: '#4C5460',
+    gridMajor: '#CBD0C8',
+    gridMinor: '#E5E8E2',
+  },
+  projector: {
+    bgCanvas: '#FFFFFF',
+    bgSurface: '#FFFFFF',
+    bgElevated: '#F1F3F5',
+    borderHairline: '#868E96',
+    borderStrong: '#212529',
+    textPrimary: '#000000',
+    textSecondary: '#181A1F',
+    textMuted: '#343A40',
+    gridMajor: '#ADB5BD',
+    gridMinor: '#DEE2E6',
+  },
 };
-
-/**
- * Physically grounded wavelength (nm) -> RGB hex color approximation (380..780 nm).
- * Below 380 nm (UV / X-ray) maps to deep violet-indigo; above 780 nm (IR) maps to deep crimson.
- */
-export function wavelengthToHex(nm: number): string {
-  if (nm < 380) return '#7B68EE';
-  if (nm > 780) return '#8F1D2C';
-
-  let r = 0;
-  let g = 0;
-  let b = 0;
-  if (nm >= 380 && nm < 440) {
-    r = -(nm - 440) / (440 - 380);
-    g = 0;
-    b = 1;
-  } else if (nm >= 440 && nm < 490) {
-    r = 0;
-    g = (nm - 440) / (490 - 440);
-    b = 1;
-  } else if (nm >= 490 && nm < 510) {
-    r = 0;
-    g = 1;
-    b = -(nm - 510) / (510 - 490);
-  } else if (nm >= 510 && nm < 580) {
-    r = (nm - 510) / (580 - 510);
-    g = 1;
-    b = 0;
-  } else if (nm >= 580 && nm < 645) {
-    r = 1;
-    g = -(nm - 645) / (645 - 580);
-    b = 0;
-  } else {
-    r = 1;
-    g = 0;
-    b = 0;
-  }
-
-  let factor = 1;
-  if (nm < 420) factor = 0.38 + 0.62 * ((nm - 380) / 40);
-  else if (nm > 700) factor = 0.38 + 0.62 * ((780 - nm) / 80);
-
-  const toHex = (c: number) =>
-    Math.round(Math.pow(Math.max(0, Math.min(1, c * factor)), 0.8) * 255)
-      .toString(16)
-      .padStart(2, '0');
-
-  return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
-}

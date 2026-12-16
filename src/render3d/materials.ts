@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   ACCENTS,
+  getAccentHex,
+  isLightTheme,
   THEMES,
   wavelengthToHex,
   type AccentToken,
@@ -481,13 +483,29 @@ export class MaterialRegistry {
   public setTheme(theme: ThemeId): void {
     this.theme = theme;
     const t = THEMES[theme];
+    const light = isLightTheme(theme);
     const bench = this.meshMaterials.get('benchSurface') as THREE.MeshStandardMaterial | undefined;
     if (bench) {
       bench.color.set(t.bgCanvas);
     }
     const obs = this.meshMaterials.get('matteObsidian') as THREE.MeshStandardMaterial | undefined;
     if (obs) {
-      obs.color.set(theme === 'obsidian' ? 0x181b21 : 0x2f343f);
+      obs.color.set(light ? 0x2f343f : 0x181b21);
+    }
+    // Synchronize calibrated accent colors (e.g. Okabe-Ito or Beamer) across all cached 3D accent & line materials
+    for (const token of Object.keys(ACCENTS) as AccentToken[]) {
+      const hex = getAccentHex(token, theme);
+      const base = this.meshMaterials.get(`accent:${token}`) as THREE.MeshStandardMaterial | undefined;
+      if (base) base.color.set(hex);
+      const glow = this.meshMaterials.get(`glow:${token}`) as THREE.MeshStandardMaterial | undefined;
+      if (glow) {
+        glow.color.set(hex);
+        glow.emissive.set(hex);
+      }
+      const tr = this.meshMaterials.get(`translucent:${token}`) as THREE.MeshStandardMaterial | undefined;
+      if (tr) tr.color.set(hex);
+      const ln = this.lineMaterials.get(token);
+      if (ln) ln.color.set(hex);
     }
   }
 

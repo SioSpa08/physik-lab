@@ -9,312 +9,13 @@ import type {
   Vec3,
   Vector3D,
 } from '../simulations/types';
+import {
+  formatSlotValue,
+  type BreadboardSlotSpec,
+  type SandboxState,
+} from './sandboxTypes';
 
-export type SandboxBenchMode = 'circuit' | 'optics' | 'mechanics';
-export type CircuitTopology = 'custom' | 'rlc' | 'seriesR' | 'parallelR';
-export type BreadboardPartKind = 'wire' | 'resistor' | 'capacitor' | 'inductor' | 'lamp' | 'open';
-export type OpticElementKind = 'grating' | 'double' | 'single' | 'none';
-
-export interface BreadboardSlotSpec {
-  id: 'A' | 'B' | 'C' | 'D';
-  kind: BreadboardPartKind;
-  /** Numeric value in component's natural unit: R/lamp in Ohm, C in mF, L in H */
-  value: number;
-}
-
-export interface SandboxState {
-  benchMode: SandboxBenchMode;
-  circuitTopology: CircuitTopology;
-  circuitPreset: string;
-  voltageV: number;
-  resistanceOhm: number;
-  resistance2Ohm: number;
-  capacitanceMf: number;
-  inductanceH: number;
-  switchClosed: boolean;
-  includeCapacitor: boolean;
-  includeInductor: boolean;
-  includeMillikan: boolean;
-  includeHallProbe: boolean;
-  bFieldMt: number;
-  /** Free modular 3D/2D breadboard slots: A (top), B (right), C (bottom load) + D (parallel across C) */
-  slots: [BreadboardSlotSpec, BreadboardSlotSpec, BreadboardSlotSpec];
-  parallelSlot: BreadboardSlotSpec;
-  // Optics bench
-  laserNm: number;
-  opticElement: OpticElementKind;
-  opticSlitUm: number;
-  polAngleDeg: number;
-  hasPolFilter: boolean;
-  hasAperture: boolean;
-  screenDistM: number;
-  // Mechanics bench
-  hasRamp: boolean;
-  hasSpring: boolean;
-  rampDeg: number;
-  springD: number;
-  cartMass: number;
-  frictionMu: number;
-  gate1X: number;
-  gate2X: number;
-}
-
-export const DEFAULT_SLOTS: [BreadboardSlotSpec, BreadboardSlotSpec, BreadboardSlotSpec] = [
-  { id: 'A', kind: 'resistor', value: 47 },
-  { id: 'B', kind: 'inductor', value: 1.5 },
-  { id: 'C', kind: 'capacitor', value: 10 },
-];
-
-export const DEFAULT_PARALLEL_SLOT: BreadboardSlotSpec = {
-  id: 'D',
-  kind: 'lamp',
-  value: 120,
-};
-
-export const DEFAULT_SANDBOX_STATE: SandboxState = {
-  benchMode: 'circuit',
-  circuitTopology: 'rlc',
-  circuitPreset: 'rlc-millikan',
-  voltageV: 12,
-  resistanceOhm: 45,
-  resistance2Ohm: 68,
-  capacitanceMf: 10,
-  inductanceH: 1.5,
-  switchClosed: true,
-  includeCapacitor: true,
-  includeInductor: true,
-  includeMillikan: true,
-  includeHallProbe: true,
-  bFieldMt: 240,
-  slots: DEFAULT_SLOTS.map((x) => ({ ...x })) as [BreadboardSlotSpec, BreadboardSlotSpec, BreadboardSlotSpec],
-  parallelSlot: { ...DEFAULT_PARALLEL_SLOT },
-  laserNm: 532,
-  opticElement: 'grating',
-  opticSlitUm: 10,
-  polAngleDeg: 25,
-  hasPolFilter: true,
-  hasAperture: true,
-  screenDistM: 1.4,
-  hasRamp: true,
-  hasSpring: true,
-  rampDeg: 20,
-  springD: 14,
-  cartMass: 1.2,
-  frictionMu: 0.03,
-  gate1X: 0.2,
-  gate2X: 1.4,
-};
-
-export function defaultValueForPart(kind: BreadboardPartKind): number {
-  if (kind === 'resistor') return 68;
-  if (kind === 'lamp') return 90;
-  if (kind === 'capacitor') return 10;
-  if (kind === 'inductor') return 1.5;
-  return 0;
-}
-
-export function formatSlotValue(slot: BreadboardSlotSpec): string {
-  if (slot.kind === 'resistor') return `${Math.round(slot.value)} Ω`;
-  if (slot.kind === 'lamp') return `${Math.round(slot.value)} Ω`;
-  if (slot.kind === 'capacitor') return `${slot.value.toFixed(0)} mF`;
-  if (slot.kind === 'inductor') return `${slot.value.toFixed(1)} H`;
-  if (slot.kind === 'wire') return 'Brücke';
-  return 'Offen';
-}
-
-export const SANDBOX_PRESETS: Array<{
-  id: string;
-  label: string;
-  category: string;
-  patch: Partial<SandboxState>;
-}> = [
-  {
-    id: 'custom-lab',
-    label: 'Freies Steckbrett ($R$ + $L$ + $C$ ∥ Lampe)',
-    category: 'Eigenbau',
-    patch: {
-      benchMode: 'circuit',
-      circuitTopology: 'custom',
-      voltageV: 12,
-      switchClosed: true,
-      includeMillikan: true,
-      includeHallProbe: true,
-      slots: [
-        { id: 'A', kind: 'resistor', value: 47 },
-        { id: 'B', kind: 'inductor', value: 1.4 },
-        { id: 'C', kind: 'capacitor', value: 10 },
-      ],
-      parallelSlot: { id: 'D', kind: 'lamp', value: 120 },
-    },
-  },
-  {
-    id: 'r-series',
-    label: 'Reihenschaltung ($R_1 + R_2$)',
-    category: 'Grundschaltung',
-    patch: {
-      benchMode: 'circuit',
-      circuitTopology: 'seriesR',
-      voltageV: 12,
-      resistanceOhm: 47,
-      resistance2Ohm: 68,
-      includeCapacitor: false,
-      includeInductor: false,
-      includeMillikan: false,
-      includeHallProbe: false,
-      switchClosed: true,
-    },
-  },
-  {
-    id: 'r-parallel',
-    label: 'Parallelschaltung ($R_1 \\parallel R_2$)',
-    category: 'Grundschaltung',
-    patch: {
-      benchMode: 'circuit',
-      circuitTopology: 'parallelR',
-      voltageV: 12,
-      resistanceOhm: 60,
-      resistance2Ohm: 120,
-      includeCapacitor: false,
-      includeInductor: false,
-      includeMillikan: false,
-      includeHallProbe: false,
-      switchClosed: true,
-    },
-  },
-  {
-    id: 'rc-millikan',
-    label: 'RC-Auf-/Entladung + Millikan-Kammer',
-    category: 'Kombination',
-    patch: {
-      benchMode: 'circuit',
-      circuitTopology: 'rlc',
-      voltageV: 15,
-      resistanceOhm: 100,
-      capacitanceMf: 12,
-      includeCapacitor: true,
-      includeInductor: false,
-      includeMillikan: true,
-      includeHallProbe: false,
-      switchClosed: true,
-    },
-  },
-  {
-    id: 'rlc-millikan',
-    label: 'RLC-Schwingkreis + Millikan + Hall-Sonde',
-    category: 'Kombination',
-    patch: {
-      benchMode: 'circuit',
-      circuitTopology: 'rlc',
-      voltageV: 12,
-      resistanceOhm: 35,
-      capacitanceMf: 10,
-      inductanceH: 1.5,
-      includeCapacitor: true,
-      includeInductor: true,
-      includeMillikan: true,
-      includeHallProbe: true,
-      bFieldMt: 240,
-      switchClosed: true,
-    },
-  },
-  {
-    id: 'rl-hall',
-    label: 'Spule $L$ + Hall-Sonde ($B$-Feld-Messung)',
-    category: 'Kombination',
-    patch: {
-      benchMode: 'circuit',
-      circuitTopology: 'rlc',
-      voltageV: 14,
-      resistanceOhm: 50,
-      inductanceH: 2.2,
-      includeCapacitor: false,
-      includeInductor: true,
-      includeMillikan: false,
-      includeHallProbe: true,
-      bFieldMt: 320,
-      switchClosed: true,
-    },
-  },
-  {
-    id: 'optics-combo',
-    label: 'Optische Bank (Laser + Gitter + Polfilter)',
-    category: 'Optik',
-    patch: {
-      benchMode: 'optics',
-      laserNm: 532,
-      opticElement: 'grating',
-      opticSlitUm: 10,
-      polAngleDeg: 30,
-      hasPolFilter: true,
-      hasAperture: true,
-      screenDistM: 1.4,
-    },
-  },
-  {
-    id: 'mech-combo',
-    label: 'Mechanik-Schiene (Rampe + Feder + Lichtschranken)',
-    category: 'Mechanik',
-    patch: {
-      benchMode: 'mechanics',
-      hasRamp: true,
-      hasSpring: true,
-      rampDeg: 22,
-      springD: 16,
-      cartMass: 1.2,
-      frictionMu: 0.03,
-      gate1X: 0.2,
-      gate2X: 1.4,
-    },
-  },
-];
-
-/** Returns an experiment-appropriate modular Workbench preset when entering Workbench from a topic. */
-export function sandboxPresetForExperiment(expId: string, domain: string): Partial<SandboxState> {
-  if (expId === 'em-millikan') {
-    const p = SANDBOX_PRESETS.find((x) => x.id === 'rc-millikan')!;
-    return { ...p.patch, circuitPreset: p.id };
-  }
-  if (expId === 'em-hall-coil' || expId === 'em-induction' || expId === 'em-transformer') {
-    const p = SANDBOX_PRESETS.find((x) => x.id === 'rl-hall')!;
-    return { ...p.patch, circuitPreset: p.id };
-  }
-  if (expId === 'em-capacitor' || expId === 'em-rc-rl') {
-    const p = SANDBOX_PRESETS.find((x) => x.id === 'custom-lab')!;
-    return { ...p.patch, circuitPreset: p.id };
-  }
-  if (expId === 'wave-oscillator') {
-    const p = SANDBOX_PRESETS.find((x) => x.id === 'rlc-millikan')!;
-    return { ...p.patch, circuitPreset: p.id };
-  }
-  if (expId === 'wave-standing-pol') {
-    return {
-      benchMode: 'optics',
-      circuitPreset: 'optics-combo',
-      opticElement: 'single',
-      hasPolFilter: true,
-      polAngleDeg: 45,
-      laserNm: 632,
-    };
-  }
-  if (expId === 'q-doubleslit' || expId === 'wave-optics') {
-    return {
-      benchMode: 'optics',
-      circuitPreset: 'optics-combo',
-      opticElement: expId === 'q-doubleslit' ? 'double' : 'grating',
-      hasPolFilter: false,
-      laserNm: 532,
-    };
-  }
-  if (domain === 'ef') {
-    const p = SANDBOX_PRESETS.find((x) => x.id === 'mech-combo')!;
-    return { ...p.patch, circuitPreset: p.id };
-  }
-  if (domain === 'if2' || domain === 'if3') {
-    const p = SANDBOX_PRESETS.find((x) => x.id === 'optics-combo')!;
-    return { ...p.patch, circuitPreset: p.id };
-  }
-  return { benchMode: 'circuit' };
-}
+export * from './sandboxTypes';
 
 function appendSlotBodies(
   bodies: SceneBody3D[],
@@ -371,6 +72,28 @@ function appendSlotBodies(
       { id: `sb-slot-${slot.id}-sock`, kind: 'cylinder', position: [x, 0.42, z], scale: [0.34, 0.34, 0.34], material: 'brass', layer: 'apparatus' },
       { id: `sb-slot-${slot.id}-fil`, kind: 'helix', position: [x, 0.86, z], scale: [0.1, 0.26, 0.1], material: bright ? 'tungstenHot' : warm ? 'tungstenWarm' : 'darkSteel', geo: { turns: 5, tubeRadius: 0.12 }, layer: 'apparatus' },
       { id: `sb-slot-${slot.id}-bulb`, kind: 'sphere', position: [x, 0.92, z], scale: [0.38, 0.42, 0.38], material: bright ? 'glow:electric' : 'labGlass', opacity: bright ? 0.62 : 0.34, castShadow: false, layer: 'housing' }
+    );
+    return;
+  }
+
+  if (slot.kind === 'diode') {
+    bodies.push(
+      { id: `sb-slot-${slot.id}-body`, kind: 'cylinder', position: [x, y, z], rotation: rot, scale: [0.2, 0.95, 0.2], material: 'matteObsidian', layer: 'apparatus' },
+      { id: `sb-slot-${slot.id}-band`, kind: 'cylinder', position: [x + dx * 0.48, y, z + dz * 0.48], rotation: rot, scale: [0.215, 0.14, 0.215], material: 'enamelSilver', layer: 'apparatus' },
+      { id: `sb-slot-${slot.id}-lead1`, kind: 'cylinder', position: [x - dx * 0.72, y, z - dz * 0.72], rotation: rot, scale: [0.04, 0.46, 0.04], material: 'brushedCopper', layer: 'apparatus' },
+      { id: `sb-slot-${slot.id}-lead2`, kind: 'cylinder', position: [x + dx * 0.72, y, z + dz * 0.72], rotation: rot, scale: [0.04, 0.46, 0.04], material: 'brushedCopper', layer: 'apparatus' }
+    );
+    return;
+  }
+
+  if (slot.kind === 'led') {
+    const lit = iBranch > 0.002;
+    const bright = iBranch > 0.015;
+    bodies.push(
+      { id: `sb-slot-${slot.id}-base`, kind: 'cylinder', position: [x, 0.42, z], scale: [0.28, 0.2, 0.28], material: 'darkSteel', layer: 'apparatus' },
+      { id: `sb-slot-${slot.id}-dome`, kind: 'sphere', position: [x, 0.86, z], scale: [0.26, 0.34, 0.26], material: bright ? 'glow:forceEl' : lit ? 'accent:forceEl' : 'labGlass', opacity: bright ? 0.92 : lit ? 0.72 : 0.4, castShadow: false, layer: 'apparatus' },
+      { id: `sb-slot-${slot.id}-lead1`, kind: 'cylinder', position: [x - dx * 0.45, 0.42, z - dz * 0.45], rotation: rot, scale: [0.035, 0.65, 0.035], material: 'brushedCopper', layer: 'apparatus' },
+      { id: `sb-slot-${slot.id}-lead2`, kind: 'cylinder', position: [x + dx * 0.45, 0.42, z + dz * 0.45], rotation: rot, scale: [0.035, 0.65, 0.035], material: 'brushedCopper', layer: 'apparatus' }
     );
     return;
   }
@@ -449,6 +172,8 @@ export function createSandboxRuntime(getState: () => SandboxState): ExperimentRu
   let iLoopNow = 0;
   let iBranch1Now = 0;
   let iBranch2Now = 0;
+  let nodeVoltagesNow: number[] = [0, 0, 0, 0, 0];
+  let uProbeNow = 0;
   let dropY = 1.55;
   let dropVy = 0;
 
@@ -484,6 +209,18 @@ export function createSandboxRuntime(getState: () => SandboxState): ExperimentRu
       );
     } else if (slot.kind === 'inductor') {
       els.push({ id, type: 'inductor', nodeA, nodeB, value: Math.max(0.1, slot.value), prevVoltage: 0, prevCurrent: 0 });
+    } else if (slot.kind === 'diode' || slot.kind === 'led') {
+      els.push({
+        id,
+        type: slot.kind,
+        nodeA,
+        nodeB,
+        value: slot.kind === 'led' ? 2.0 : 0.7,
+        forwardVoltage: slot.value > 0.2 ? slot.value : slot.kind === 'led' ? 2.0 : 0.7,
+        seriesResistance: slot.kind === 'led' ? 18 : 6,
+        prevVoltage: 0,
+        prevCurrent: 0,
+      });
     }
   };
 
@@ -493,7 +230,17 @@ export function createSandboxRuntime(getState: () => SandboxState): ExperimentRu
 
     if (s.circuitTopology === 'custom') {
       const els: CircuitElement[] = [
-        { id: 'V1', type: 'voltage', nodeA: 1, nodeB: 0, value: s.voltageV, prevVoltage: s.voltageV, prevCurrent: 0 },
+        {
+          id: 'V1',
+          type: 'voltage',
+          nodeA: 1,
+          nodeB: 0,
+          value: s.voltageV,
+          freqHz: s.sourceFreqHz ?? 0,
+          waveform: s.sourceWaveform ?? 'sine',
+          prevVoltage: s.voltageV,
+          prevCurrent: 0,
+        },
         { id: 'SW1', type: 'switch', nodeA: 1, nodeB: 2, value: 0, closed: s.switchClosed, prevVoltage: 0, prevCurrent: 0 },
       ];
       addSlotElement(els, 'SLOT_A', s.slots[0], 2, 3);
@@ -602,26 +349,33 @@ export function createSandboxRuntime(getState: () => SandboxState): ExperimentRu
           histI = [[t, 0]];
         }
         for (const el of elements) {
-          if (el.id === 'V1') el.value = s.voltageV;
+          if (el.id === 'V1') {
+            el.value = s.voltageV;
+            el.freqHz = s.sourceFreqHz ?? 0;
+            el.waveform = s.sourceWaveform ?? 'sine';
+          }
           if (el.id === 'SW1') el.closed = s.switchClosed;
           if (el.id === 'R1') el.value = Math.max(5, s.resistanceOhm);
           if (el.id === 'R2') el.value = Math.max(5, s.resistance2Ohm ?? 68);
           if (el.id === 'C1') el.value = Math.max(0.001, s.capacitanceMf * 1e-3);
           if (el.id === 'L1') el.value = Math.max(0.1, s.inductanceH);
-          if (el.id === 'SLOT_A' && s.slots[0].kind !== 'wire' && s.slots[0].kind !== 'open') {
-            el.value = s.slots[0].kind === 'capacitor' ? Math.max(0.001, s.slots[0].value * 1e-3) : Math.max(0.1, s.slots[0].value);
-          }
-          if (el.id === 'SLOT_B' && s.slots[1].kind !== 'wire' && s.slots[1].kind !== 'open') {
-            el.value = s.slots[1].kind === 'capacitor' ? Math.max(0.001, s.slots[1].value * 1e-3) : Math.max(0.1, s.slots[1].value);
-          }
-          if (el.id === 'SLOT_C' && s.slots[2].kind !== 'wire' && s.slots[2].kind !== 'open') {
-            el.value = s.slots[2].kind === 'capacitor' ? Math.max(0.001, s.slots[2].value * 1e-3) : Math.max(0.1, s.slots[2].value);
-          }
-          if (el.id === 'SLOT_D' && s.parallelSlot.kind !== 'wire' && s.parallelSlot.kind !== 'open') {
-            el.value = s.parallelSlot.kind === 'capacitor' ? Math.max(0.001, s.parallelSlot.value * 1e-3) : Math.max(0.1, s.parallelSlot.value);
-          }
+          const syncSlotEl = (sl: BreadboardSlotSpec) => {
+            if (sl.kind === 'diode' || sl.kind === 'led') {
+              el.forwardVoltage = Math.max(0.3, sl.value);
+            } else if (sl.kind !== 'wire' && sl.kind !== 'open') {
+              el.value = sl.kind === 'capacitor' ? Math.max(0.001, sl.value * 1e-3) : Math.max(0.1, sl.value);
+            }
+          };
+          if (el.id === 'SLOT_A') syncSlotEl(s.slots[0]);
+          if (el.id === 'SLOT_B') syncSlotEl(s.slots[1]);
+          if (el.id === 'SLOT_C') syncSlotEl(s.slots[2]);
+          if (el.id === 'SLOT_D') syncSlotEl(s.parallelSlot);
         }
         const res = stepCircuitMNA(elements, nodeCount, t, dt);
+        nodeVoltagesNow = res.nodeVoltages.slice();
+        const na = Math.max(0, Math.min(nodeVoltagesNow.length - 1, s.voltNodeA ?? 4));
+        const nb = Math.max(0, Math.min(nodeVoltagesNow.length - 1, s.voltNodeB ?? 0));
+        uProbeNow = (nodeVoltagesNow[na] ?? 0) - (nodeVoltagesNow[nb] ?? 0);
 
         if (s.circuitTopology === 'custom') {
           const v2 = res.nodeVoltages[2] ?? 0;
@@ -1181,7 +935,7 @@ export function createSandboxRuntime(getState: () => SandboxState): ExperimentRu
               : topo === 'parallelR'
                 ? `Parallelschaltung: $I_1 + I_2 = ${(iBranch1Now * 1000).toFixed(1).replace('.', ',')}\\,\\text{mA} + ${(iBranch2Now * 1000).toFixed(1).replace('.', ',')}\\,\\text{mA}$.`
                 : `Steckbrett: ${s.includeCapacitor ? '$C$' : ''}${s.includeInductor ? ' + $L$' : ''}${s.includeMillikan ? ' + Millikan' : ''}${s.includeHallProbe ? ' + Hall-Sonde' : ''}.`,
-        metrics: { uCapNow, uR1Now, uR2Now, iLoopNow, iBranch1Now, iBranch2Now, bCoilMt, hallUv },
+        metrics: { uCapNow, uR1Now, uR2Now, uProbeNow, iLoopNow, iBranch1Now, iBranch2Now, bCoilMt, hallUv },
       };
     },
   };

@@ -1,4 +1,4 @@
-import type { ThemeId } from '../design/tokens';
+import type { ColormapId, ThemeId } from '../design/tokens';
 import { EXPERIMENT_BY_ID, EXPERIMENTS, getDefaultParams } from '../physics/curriculum/catalog';
 import type { DomainId, GradeLevel, RelevanceFilter } from '../physics/curriculum/catalogTypes';
 import type { PathwayId } from '../physics/curriculum/connectors';
@@ -6,8 +6,15 @@ import {
   DEFAULT_SANDBOX_STATE,
   sandboxPresetForExperiment,
   type SandboxState,
-} from '../physics/sandbox/sandboxEngine';
-import type { ParamValues } from '../physics/simulations/types';
+} from '../physics/sandbox/sandboxTypes';
+import {
+  createMysteryChallenge,
+  evaluateMysteryEstimate,
+  MYSTERY_CHALLENGES,
+  type ActiveMysteryState,
+} from '../physics/mysteryChallenges';
+import type { ModelFidelity, ScaleMode, UnitSystem } from '../physics/siUnits';
+import type { ParamValues, PlotSeries2D, TelemetryReadout, Trail3D } from '../physics/simulations/types';
 import { generateAbiTask, type AbiTask } from '../physics/trainer/abiGenerator';
 
 export type AppMode = 'home' | 'topics' | 'lab' | 'mindmap' | 'sandbox' | 'formula' | 'teach' | 'abi';
@@ -72,8 +79,24 @@ export const LAYER_PRESETS: Record<
   },
 };
 
+export interface GhostSnapshot {
+  expId: string;
+  label: string;
+  plotSeries: PlotSeries2D[];
+  trails: Trail3D[];
+  readouts: TelemetryReadout[];
+  params: ParamValues;
+  fidelity: ModelFidelity;
+}
+
 export interface AppState {
   theme: ThemeId;
+  fidelity: ModelFidelity;
+  scaleMode: ScaleMode;
+  unitSystem: UnitSystem;
+  colormap: ColormapId;
+  ghost: GhostSnapshot | null;
+  mystery: ActiveMysteryState | null;
   mode: AppMode;
   experimentId: string;
   paramsByExp: Record<string, ParamValues>;
@@ -98,11 +121,13 @@ export interface AppState {
   // Mindmap state
   mindmapSelectedId: string;
   mindmapPathway: PathwayId;
+  mindmapPrereqTrace: boolean;
   // Separate Lehrmodus state (paced step-by-step — never auto-jumps!)
   teachStage: number; // 0..5
   teachSubStep: number; // incremental reveal within current stage
   teachShowHint: boolean;
   completedTeachIds: string[];
+  completedAbiIds: string[];
   teachQuizChoice: number | null;
   // 3D Sandbox / Experimentierwerkbank state
   sandbox: SandboxState;
@@ -124,11 +149,20 @@ export interface AppState {
 
 const STORAGE_KEY = 'physik-lab-state-v4';
 
-function loadPersisted(): { theme?: ThemeId; completedTeachIds?: string[] } {
+interface PersistedState {
+  theme?: ThemeId;
+  fidelity?: ModelFidelity;
+  unitSystem?: UnitSystem;
+  colormap?: ColormapId;
+  completedTeachIds?: string[];
+  completedAbiIds?: string[];
+}
+
+function loadPersisted(): PersistedState {
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY);
     if (!raw) return {};
-    return JSON.parse(raw) as { theme?: ThemeId; completedTeachIds?: string[] };
+    return JSON.parse(raw) as PersistedState;
   } catch {
     return {};
   }
@@ -140,7 +174,11 @@ function savePersisted(state: AppState): void {
       STORAGE_KEY,
       JSON.stringify({
         theme: state.theme,
+        fidelity: state.fidelity,
+        unitSystem: state.unitSystem,
+        colormap: state.colormap,
         completedTeachIds: state.completedTeachIds,
+        completedAbiIds: state.completedAbiIds,
       })
     );
   } catch {
@@ -183,8 +221,23 @@ class AppStore {
     const defaultExp = EXPERIMENT_BY_ID[defaultExpId] ?? EXPERIMENTS[0];
     const defaultFormula = defaultExp.formulas[0];
 
+    const validThemes: ThemeId[] = ['obsidian', 'daylight', 'okabe-ito', 'projector'];
+    const initialTheme: ThemeId = saved.theme && validThemes.includes(saved.theme) ? saved.theme : 'obsidian';
+    const initialFidelity: ModelFidelity = saved.fidelity === 'real' ? 'real' : 'ideal';
+    const initialUnitSystem: UnitSystem = saved.unitSystem === 'si' ? 'si' : 'domain';
+    const initialColormap: ColormapId =
+      saved.colormap === 'viridis' || saved.colormap === 'inferno' || saved.colormap === 'rdbu'
+        ? saved.colormap
+        : 'rdbu';
+
     this.state = {
-      theme: saved.theme === 'daylight' ? 'daylight' : 'obsidian',
+      theme: initialTheme,
+      fidelity: initialFidelity,
+      scaleMode: 'schematic',
+      unitSystem: initialUnitSystem,
+      colormap: initialColormap,
+      ghost: null,
+      mystery: null,
       mode: 'home',
       experimentId: defaultExpId,
       paramsByExp,
@@ -213,10 +266,12 @@ class AppStore {
       libraryView: 'cards',
       mindmapSelectedId: defaultExpId,
       mindmapPathway: 'all',
+      mindmapPrereqTrace: false,
       teachStage: 0,
       teachSubStep: 1,
       teachShowHint: false,
       completedTeachIds: Array.isArray(saved.completedTeachIds) ? saved.completedTeachIds : [],
+      completedAbiIds: Array.isArray(saved.completedAbiIds) ? saved.completedAbiIds : [],
       teachQuizChoice: null,
       sandbox: { ...DEFAULT_SANDBOX_STATE },
       selectedFormulaId: defaultFormula?.id ?? 'em-querfeld',
@@ -239,6 +294,58 @@ class AppStore {
 
   public getCurrentParams(): ParamValues {
     return this.state.paramsByExp[this.state.experimentId] ?? {};
+  }
+
+  /** Returns live experiment params augmented with model fidelity & hidden Mystery target (never written to paramsByExp). */
+  public getEffectiveParams(): ParamValues {
+    const base: ParamValues = {
+      ...this.getCurrentParams(),
+      __fidelity: this.state.fidelity,
+    };
+    const m = this.state.mystery;
+    if (m && m.expId === this.state.experimentId) {
+      base[m.hiddenParamKey] = m.targetValue;
+    }
+    return base;
+  }
+
+  public startMystery(expId = this.state.experimentId, seed = Date.now()): void {
+    const def = MYSTERY_CHALLENGES[expId];
+    const next = createMysteryChallenge(expId, seed);
+    if (!def || !next) return;
+    if (def.setupOverrides) {
+      const prev = this.state.paramsByExp[expId] ?? {};
+      this.update({
+        mystery: next,
+        paramsByExp: {
+          ...this.state.paramsByExp,
+          [expId]: { ...prev, ...def.setupOverrides },
+        },
+      });
+    } else {
+      this.update({ mystery: next });
+    }
+  }
+
+  public submitMysteryEstimate(rawEstimate: string, rawUncertainty?: string): void {
+    const cur = this.state.mystery;
+    if (!cur || cur.expId !== this.state.experimentId) return;
+    const res = evaluateMysteryEstimate(cur, rawEstimate, rawUncertainty);
+    this.update({
+      mystery: {
+        ...cur,
+        attempts: cur.attempts + 1,
+        solved: cur.solved || res.ok,
+        lastFeedback: res.feedback,
+        lastOk: res.ok,
+      },
+    });
+  }
+
+  public stopMystery(): void {
+    if (this.state.mystery) {
+      this.update({ mystery: null });
+    }
   }
 
   private snapshotNav(s: AppState): NavEntry {
@@ -336,7 +443,14 @@ class AppStore {
         }
       }
     }
-    if (changed.has('theme') || changed.has('completedTeachIds')) {
+    if (
+      changed.has('theme') ||
+      changed.has('fidelity') ||
+      changed.has('unitSystem') ||
+      changed.has('colormap') ||
+      changed.has('completedTeachIds') ||
+      changed.has('completedAbiIds')
+    ) {
       savePersisted(this.state);
     }
     for (const l of this.listeners) {
@@ -430,6 +544,8 @@ class AppStore {
       stageView: '3d',
       activeCameraPreset: 'overview',
       selectedVectorId: null,
+      ghost: null,
+      mystery: null,
       layers: { ...this.state.layers, hiddenVectorIds: [] },
       ...(firstFormula
         ? {
@@ -477,6 +593,11 @@ class AppStore {
   public markTeachCompleted(expId: string): void {
     if (this.state.completedTeachIds.includes(expId)) return;
     this.update({ completedTeachIds: [...this.state.completedTeachIds, expId] });
+  }
+
+  public markAbiCompleted(expId: string): void {
+    if (this.state.completedAbiIds.includes(expId)) return;
+    this.update({ completedAbiIds: [...this.state.completedAbiIds, expId] });
   }
 
   public subscribe(listener: StateListener): () => void {

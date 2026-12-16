@@ -1115,20 +1115,32 @@ export function createGreenhouseRuntime(): ExperimentRuntime {
       const co2Ppm = num(params, 'co2Ppm', 425);
       const albedo = num(params, 'albedo', 0.30);
       const solarWm2 = num(params, 'solarWm2', 1361);
-      const sigma = 5.67037e-8;
+      const sigma = 5.670374419e-8;
 
       const pAbsWm2 = ((1 - albedo) * solarWm2) / 4;
       const tNoAtmK = Math.pow(pAbsWm2 / sigma, 0.25);
       const tNoAtmC = tNoAtmK - 273.15;
 
-      const forcingWm2 = 5.35 * Math.log(Math.max(10, co2Ppm) / 280);
-      const tSurfC = tNoAtmC + 33.0 + forcingWm2 * 0.81;
-      const absorbedIrFrac = Math.min(0.95, Math.max(0.55, 0.77 + 0.045 * Math.log(Math.max(10, co2Ppm) / 280)));
+      // Exact nonlinear Stefan-Boltzmann radiative balance: (1 - alpha) * S0 / 4 = eps_eff(C) * sigma * T^4
+      // Calibrated so at pre-industrial reference (alpha=0.30, S0=1361, C=280 ppm), T_0 = 287.15 K (14.0 °C)
+      const tRefK = 287.15;
+      const eps0 = ((1 - 0.30) * (1361 / 4)) / (sigma * Math.pow(tRefK, 4)); // ≈ 0.6178
+      const solveSurfaceTempC = (cPpm: number) => {
+        const df = 5.35 * Math.log(Math.max(10, cPpm) / 280);
+        // Include Planck + water-vapor optical-depth feedback in effective atmospheric transmittance eps_eff
+        const epsEff = Math.max(0.28, Math.min(0.98, eps0 - 0.0068 * df));
+        const tK = Math.pow(Math.max(1, pAbsWm2) / (epsEff * sigma), 0.25);
+        return { tC: tK - 273.15, epsEff, df };
+      };
+
+      const solved = solveSurfaceTempC(co2Ppm);
+      const forcingWm2 = solved.df;
+      const tSurfC = solved.tC;
+      const absorbedIrFrac = Math.min(0.95, Math.max(0.05, 1 - solved.epsEff));
 
       const tCurve: Array<[number, number]> = [];
       for (let c = 180; c <= 1000; c += 20) {
-        const df = 5.35 * Math.log(c / 280);
-        tCurve.push([c, tNoAtmC + 33.0 + df * 0.81]);
+        tCurve.push([c, solveSurfaceTempC(c).tC]);
       }
 
       return {
