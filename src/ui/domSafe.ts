@@ -36,11 +36,18 @@ function sanitizeNodeTree(root: Element): void {
   }
 }
 
+const lastHtmlCache = new WeakMap<Element, string>();
+
 /**
  * Parses HTML into a detached document, strips executable tags/event handlers,
  * and adopts the resulting DOM nodes into `container` without raw `innerHTML` sinks.
+ * Skips DOMParser work completely when `html` matches the container's last applied markup.
  */
 export function setSafeHtml(container: Element, html: string): void {
+  if (lastHtmlCache.get(container) === html) {
+    return;
+  }
+  lastHtmlCache.set(container, html);
   if (!html) {
     container.replaceChildren();
     return;

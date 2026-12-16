@@ -108,16 +108,22 @@ export class SnapshotRenderer {
       new THREE.Vector2(0.94, 0.5),
       new THREE.Vector2(0.0, 0.5),
     ];
-    const machinedCyl = new THREE.LatheGeometry(cylProfile, 44);
+    const isLite =
+      typeof window !== 'undefined' &&
+      ((window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
+        (navigator.maxTouchPoints ?? 0) > 1 ||
+        window.innerWidth <= 1194);
+
+    const machinedCyl = new THREE.LatheGeometry(cylProfile, isLite ? 24 : 44);
     machinedCyl.computeVertexNormals();
 
     this.baseGeometries = {
-      box: new RoundedBoxGeometry(1, 1, 1, 3, 0.055),
-      sphere: new THREE.SphereGeometry(1, 36, 24),
+      box: new RoundedBoxGeometry(1, 1, 1, isLite ? 1 : 3, 0.055),
+      sphere: new THREE.SphereGeometry(1, isLite ? 20 : 36, isLite ? 14 : 24),
       cylinder: machinedCyl,
-      cone: new THREE.ConeGeometry(1, 1, 32),
-      torus: new THREE.TorusGeometry(1, 0.085, 20, 64),
-      ring: new THREE.RingGeometry(0.68, 1, 48),
+      cone: new THREE.ConeGeometry(1, 1, isLite ? 18 : 32),
+      torus: new THREE.TorusGeometry(1, 0.085, isLite ? 12 : 20, isLite ? 36 : 64),
+      ring: new THREE.RingGeometry(0.68, 1, isLite ? 28 : 48),
       plane: new THREE.PlaneGeometry(1, 1),
       disc: new THREE.CircleGeometry(1, 48),
     };

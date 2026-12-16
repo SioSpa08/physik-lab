@@ -483,9 +483,11 @@ function bootstrap(): void {
     }
 
     for (const item of visibleItems) {
-      item.el.style.display = 'flex';
-      item.el.style.left = `${item.x.toFixed(1)}px`;
-      item.el.style.top = `${item.y.toFixed(1)}px`;
+      const rx = Math.round(item.x * 2) * 0.5;
+      const ry = Math.round(item.y * 2) * 0.5;
+      const tVal = `${rx}px ${ry}px`;
+      if (item.el.style.display !== 'flex') item.el.style.display = 'flex';
+      if (item.el.style.translate !== tVal) item.el.style.translate = tVal;
     }
   };
 
@@ -501,11 +503,13 @@ function bootstrap(): void {
       if (!el) continue;
       const proj = stage.projectToScreen(vl.worldPos);
       if (!proj.visible) {
-        el.style.display = 'none';
+        if (el.style.display !== 'none') el.style.display = 'none';
       } else {
-        el.style.display = 'inline-flex';
-        el.style.left = `${proj.x.toFixed(1)}px`;
-        el.style.top = `${proj.y.toFixed(1)}px`;
+        const rx = Math.round(proj.x * 2) * 0.5;
+        const ry = Math.round(proj.y * 2) * 0.5;
+        const tVal = `${rx}px ${ry}px`;
+        if (el.style.display !== 'inline-flex') el.style.display = 'inline-flex';
+        if (el.style.translate !== tVal) el.style.translate = tVal;
       }
     }
   };
@@ -573,6 +577,7 @@ function bootstrap(): void {
     }
     latestSnapshot = getActiveRuntimeAndSnap();
     latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+    stage.markDirty();
     if (s.stageView === '2d' && latestSnapshot.view2D) {
       stage2d.render(latestSnapshot.view2D);
     }
@@ -757,6 +762,7 @@ function bootstrap(): void {
       renderFocusControlBar(focusControlBarEl, resetActiveSim, focusGraphOpen, toggleFocusGraph);
     syncFocusGraphOverlay();
       latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+      stage.markDirty();
       if (effectiveView === '2d' && latestSnapshot.view2D) {
         stage2d.render(latestSnapshot.view2D);
       }
@@ -1147,12 +1153,14 @@ function bootstrap(): void {
     if (changed.size === 1 && changed.has('selectedVectorId')) {
       renderVectorInspectorPopover(vectorPopoverEl, latestSnapshot);
       vecLabelSig = '';
+      stage.markDirty();
       return;
     }
 
     if (changed.size === 1 && changed.has('paramsByExp')) {
       latestSnapshot = getActiveRuntimeAndSnap();
       latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+      stage.markDirty();
       if (s.stageView === '2d' && latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
       if (s.rightTab === 'controls') renderPrimaryGraphOrCascade();
       setStatusRich(latestSnapshot.statusText);
@@ -1186,6 +1194,7 @@ function bootstrap(): void {
       }
       viewSwitchCapsule.classList.toggle('hidden', !latestSnapshot.view2D);
       latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+      stage.markDirty();
       if (s.stageView === '2d' && latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
       if (s.rightTab === 'controls') renderPrimaryGraphOrCascade();
       setStatusRich(latestSnapshot.statusText);
@@ -1248,10 +1257,16 @@ function bootstrap(): void {
   // Native requestAnimationFrame fixed-timestep simulation loop (pure Three.js, zero React)
   let prevTime = performance.now();
   let lastHudSync = 0;
+  let lastGraphSync = 0;
 
   const tick = (now: number) => {
     requestAnimationFrame(tick);
-    const dtReal = Math.min(0.05, Math.max(0.001, (now - prevTime) / 1000));
+    if (document.hidden) {
+      prevTime = now;
+      return;
+    }
+    const frameDeltaMs = now - prevTime;
+    const dtReal = Math.min(0.05, Math.max(0.001, frameDeltaMs / 1000));
     prevTime = now;
 
     const s = store.get();
@@ -1268,9 +1283,9 @@ function bootstrap(): void {
       } else {
         activeRuntime.step(dtSim, store.getCurrentParams());
       }
+      latestSnapshot = getActiveRuntimeAndSnap();
     }
 
-    latestSnapshot = getActiveRuntimeAndSnap();
     if (
       s.mode !== 'sandbox' &&
       activeExpId === 'wave-fourier' &&
@@ -1285,42 +1300,52 @@ function bootstrap(): void {
     const use2D = Boolean(latestSnapshot.view2D) && (Boolean(latestSnapshot.only2D) || s.stageView === '2d');
 
     if (use2D && latestSnapshot.view2D) {
-      stage2d.render(latestSnapshot.view2D);
+      if (s.playing) {
+        stage2d.render(latestSnapshot.view2D);
+      }
       calloutLayer.classList.add('hidden');
       vectorLabelLayer.classList.add('hidden');
-    } else {
-      stage.render();
-      latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+    } else if (stage.needsRender(s.playing)) {
+      if (s.playing) {
+        latestVectorLabels = renderer3d.sync(latestSnapshot, s.layers, stage.camera.position, s.selectedVectorId);
+      }
+      stage.render(frameDeltaMs);
       updateProjectedCallouts(latestSnapshot);
       updateProjectedVectorLabels(latestVectorLabels);
     }
 
-    if (s.rightTab === 'controls' && s.inspectorOpen) {
-      renderPrimaryGraphOrCascade();
-    }
-    if (!s.inspectorOpen && focusGraphOpen && (s.mode === 'lab' || s.mode === 'teach')) {
-      if (graphDisplayMode === 'cascade' && latestSnapshot.derivativeCascade) {
-        focusCascade.render(latestSnapshot.derivativeCascade);
-      } else {
-        focusGraph.render(latestSnapshot.plot);
+    if (s.playing && now - lastGraphSync >= 32) {
+      lastGraphSync = now;
+      if (s.rightTab === 'controls' && s.inspectorOpen) {
+        renderPrimaryGraphOrCascade();
+      }
+      if (!s.inspectorOpen && focusGraphOpen && (s.mode === 'lab' || s.mode === 'teach')) {
+        if (graphDisplayMode === 'cascade' && latestSnapshot.derivativeCascade) {
+          focusCascade.render(latestSnapshot.derivativeCascade);
+        } else {
+          focusGraph.render(latestSnapshot.plot);
+        }
       }
     }
 
-    if (now - lastHudSync > 110) {
+    if (now - lastHudSync > 180) {
       lastHudSync = now;
-      setStatusRich(latestSnapshot.statusText);
-      renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
-      syncStageWorkflowButton();
-      zoomPctEl.textContent = `${stage.getZoomPercent()}%`;
-      renderTelemetryStrip(telemetryEl, latestSnapshot);
-      if (!s.inspectorOpen && focusGraphOpen && (s.mode === 'lab' || s.mode === 'teach')) {
-        renderFocusEvaluationStrip(focusEvalStripEl, latestSnapshot);
-      }
-      if (s.mode === 'sandbox') {
-        updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
-      } else {
-        updateLiveCausalHighlight(rightBodyEl, latestSnapshot.causalStepIndex);
-        updateLiveTeachMission(rightBodyEl, latestSnapshot);
+      const zText = `${stage.getZoomPercent()}%`;
+      if (zoomPctEl.textContent !== zText) zoomPctEl.textContent = zText;
+      if (s.playing) {
+        setStatusRich(latestSnapshot.statusText);
+        renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
+        syncStageWorkflowButton();
+        renderTelemetryStrip(telemetryEl, latestSnapshot);
+        if (!s.inspectorOpen && focusGraphOpen && (s.mode === 'lab' || s.mode === 'teach')) {
+          renderFocusEvaluationStrip(focusEvalStripEl, latestSnapshot);
+        }
+        if (s.mode === 'sandbox') {
+          updateLiveSandboxMeters(rightBodyEl, latestSnapshot);
+        } else {
+          updateLiveCausalHighlight(rightBodyEl, latestSnapshot.causalStepIndex);
+          updateLiveTeachMission(rightBodyEl, latestSnapshot);
+        }
       }
     }
   };

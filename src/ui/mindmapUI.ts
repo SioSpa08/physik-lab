@@ -430,9 +430,16 @@ export function renderMindmapView(container: HTMLElement): void {
 
   const vpG = container.querySelector('#mm-viewport-g') as SVGGElement | null;
   const pctEl = container.querySelector('#mm-zoom-pct');
-  const applyTransform = () => {
+  let rafScheduled = false;
+  const flushTransform = () => {
+    rafScheduled = false;
     if (vpG) vpG.setAttribute('transform', `translate(${pz.tx.toFixed(1)}, ${pz.ty.toFixed(1)}) scale(${pz.scale.toFixed(3)})`);
     if (pctEl) pctEl.textContent = `${Math.round(pz.scale * 100)}%`;
+  };
+  const applyTransform = () => {
+    if (rafScheduled) return;
+    rafScheduled = true;
+    requestAnimationFrame(flushTransform);
   };
 
   container.querySelectorAll<HTMLButtonElement>('[data-mm-pathway]').forEach((btn) => {

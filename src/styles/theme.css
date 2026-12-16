@@ -889,12 +889,15 @@ body {
 
 .callout-pin {
   position: absolute;
+  left: 0;
+  top: 0;
   transform: translate(-50%, -100%);
   pointer-events: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
   cursor: pointer;
+  will-change: translate;
 }
 
 .callout-tag {
@@ -954,9 +957,12 @@ body {
 .vector-label-pin {
   appearance: none;
   position: absolute;
+  left: 0;
+  top: 0;
   transform: translate(-50%, -50%);
   pointer-events: auto;
   cursor: pointer;
+  will-change: translate;
   background: var(--bg-pin);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-xs);
@@ -4763,6 +4769,14 @@ math-field {
 
 .iso-line[data-flow] {
   stroke-dasharray: 2.5 5.5;
+}
+
+/* Animate SVG flow/pulse ONLY on active focal plates or hovered cards (zero idle paint burn!) */
+.home-hero-plate .iso-line[data-flow],
+.fref-anatomy-plate .iso-line[data-flow],
+.mm-inspector-plate .iso-line[data-flow],
+.domain-card-anatomy:hover .iso-line[data-flow],
+.sim-card:hover .iso-line[data-flow] {
   animation: iso-flow 1800ms linear infinite;
 }
 
@@ -4790,7 +4804,11 @@ math-field {
   opacity: 0.88;
 }
 
-.iso-dots circle[data-pulse] {
+.home-hero-plate .iso-dots circle[data-pulse],
+.fref-anatomy-plate .iso-dots circle[data-pulse],
+.mm-inspector-plate .iso-dots circle[data-pulse],
+.domain-card-anatomy:hover .iso-dots circle[data-pulse],
+.sim-card:hover .iso-dots circle[data-pulse] {
   animation: iso-pulse 1800ms steps(1, end) infinite;
   animation-delay: var(--pulse-at, 0ms);
 }
@@ -5248,6 +5266,26 @@ math-field {
     padding: 0 9px;
     font-size: 12px;
   }
+}
+
+/* Smooth 60-120fps scrolling on long catalogs (133 Themen cards & 201 Formeln) */
+.sim-card {
+  content-visibility: auto;
+  contain-intrinsic-size: 280px 264px;
+}
+
+.domain-card-calm {
+  content-visibility: auto;
+  contain-intrinsic-size: 320px 186px;
+}
+
+.formula-row-btn {
+  content-visibility: auto;
+  contain-intrinsic-size: 280px 68px;
+}
+
+#mm-viewport-g {
+  will-change: transform;
 }
 
 /* iPad Touch / Apple Pencil ergonomics (coarse pointers) */

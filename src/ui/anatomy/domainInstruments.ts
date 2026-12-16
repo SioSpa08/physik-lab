@@ -223,11 +223,16 @@ export function mountHomeHeroAnimation(plateEl: HTMLElement): () => void {
   const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
   let targetU = 0.62;
   let curU = 0.62;
+  let lastPaintedU = Number.NaN;
   let hovering = false;
+  let inView = true;
   let rafId = 0;
+  let lastDrawMs = 0;
   let startMs = performance.now();
 
   const applyU = (u: number) => {
+    if (Math.abs(u - lastPaintedU) < 0.0025) return;
+    lastPaintedU = u;
     const { beamD, spotPos } = buildHeroBeamPath(u);
     beamEl.setAttribute('d', beamD);
     spotEl.setAttribute('cx', spotPos[0].toFixed(1));
@@ -264,20 +269,32 @@ export function mountHomeHeroAnimation(plateEl: HTMLElement): () => void {
     };
   }
 
+  let io: IntersectionObserver | null = null;
+  if (typeof IntersectionObserver !== 'undefined') {
+    io = new IntersectionObserver((entries) => {
+      inView = entries[0]?.isIntersecting ?? true;
+    });
+    io.observe(plateEl);
+  }
+
   const tick = (now: number) => {
     if (!plateEl.isConnected) return;
+    rafId = requestAnimationFrame(tick);
+    if (!inView || document.hidden || now - lastDrawMs < 32) return;
+    lastDrawMs = now;
     const sec = (now - startMs) / 1000;
     if (!hovering) {
       targetU = Math.sin(sec * 0.65) * 0.78;
     }
-    curU += (targetU - curU) * 0.09;
+    curU += (targetU - curU) * 0.14;
     applyU(curU);
-    rafId = requestAnimationFrame(tick);
   };
+  applyU(curU);
   rafId = requestAnimationFrame(tick);
 
   return () => {
     cancelAnimationFrame(rafId);
+    io?.disconnect();
     plateEl.removeEventListener('pointerdown', onMove);
     plateEl.removeEventListener('pointermove', onMove);
     plateEl.removeEventListener('pointerleave', onLeave);

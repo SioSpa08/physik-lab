@@ -22,8 +22,10 @@ export class Stage3D {
   public readonly materials: MaterialRegistry;
   public readonly contentRoot: THREE.Group;
 
-  private composer: EffectComposer;
-  private bloomPass: UnrealBloomPass;
+  private composer: EffectComposer | null = null;
+  private bloomPass: UnrealBloomPass | null = null;
+  private useBloom = false;
+  private readonly isLiteGpu: boolean;
   private pmremGenerator: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget;
   private gridHelper: THREE.GridHelper;
@@ -35,10 +37,18 @@ export class Stage3D {
   private animTargetLook: THREE.Vector3 | null = null;
   private tmpProj = new THREE.Vector3();
   private theme: ThemeId;
+  private dirty = true;
+  private slowFrameStreak = 0;
 
   constructor(container: HTMLElement, initialTheme: ThemeId = 'obsidian') {
     this.container = container;
     this.theme = initialTheme;
+    this.isLiteGpu =
+      (typeof window !== 'undefined' &&
+        ((window.matchMedia?.('(pointer: coarse)').matches ?? false) ||
+          (navigator.maxTouchPoints ?? 0) > 1 ||
+          window.innerWidth <= 1194)) ||
+      false;
     this.materials = new MaterialRegistry(initialTheme);
 
     this.scene = new THREE.Scene();
@@ -55,10 +65,11 @@ export class Stage3D {
       antialias: true,
       powerPreference: 'high-performance',
     });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    const maxPr = this.isLiteGpu ? 1.35 : 1.75;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxPr));
     this.renderer.setSize(w, h);
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = this.isLiteGpu ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
     container.appendChild(this.renderer.domElement);
@@ -76,8 +87,9 @@ export class Stage3D {
     const keyLight = new THREE.DirectionalLight(0xfff9f0, 1.32);
     keyLight.position.set(7.5, 12.5, 8.5);
     keyLight.castShadow = true;
-    keyLight.shadow.mapSize.set(2048, 2048);
-    keyLight.shadow.radius = 2.4;
+    const shadowSize = this.isLiteGpu ? 1024 : 1536;
+    keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+    keyLight.shadow.radius = this.isLiteGpu ? 1.0 : 2.2;
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 38;
     keyLight.shadow.camera.left = -9.5;
@@ -122,17 +134,24 @@ export class Stage3D {
     this.controls.maxPolarAngle = Math.PI * 0.496;
     this.controls.update();
 
-    // Cancel camera glide immediately when user interacts manually
+    // Cancel camera glide & mark dirty when user orbits/zooms
     this.controls.addEventListener('start', () => {
       this.animTargetPos = null;
       this.animTargetLook = null;
+      this.dirty = true;
+    });
+    this.controls.addEventListener('change', () => {
+      this.dirty = true;
     });
 
-    // Subtle selective bloom (high threshold 0.98 -> ONLY glowing filaments, beams & lasers bloom)
-    this.composer = new EffectComposer(this.renderer);
-    this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.2, 0.28, 0.98);
-    this.composer.addPass(this.bloomPass);
+    // Selective bloom ONLY on full desktop GPUs; iPad/touch uses crisp direct MSAA rendering (3-4x faster!)
+    if (!this.isLiteGpu) {
+      this.composer = new EffectComposer(this.renderer);
+      this.composer.addPass(new RenderPass(this.scene, this.camera));
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.26, 0.98);
+      this.composer.addPass(this.bloomPass);
+      this.useBloom = true;
+    }
   }
 
   public setTheme(theme: ThemeId): void {
@@ -149,12 +168,26 @@ export class Stage3D {
     this.gridHelper.position.y = 0.001;
     this.scene.add(this.gridHelper);
 
-    this.bloomPass.strength = theme === 'obsidian' ? 0.2 : 0.09;
+    if (this.bloomPass) {
+      this.bloomPass.strength = theme === 'obsidian' ? 0.18 : 0.08;
+    }
+    this.dirty = true;
+  }
+
+  public markDirty(): void {
+    this.dirty = true;
+  }
+
+  public needsRender(isPlaying: boolean): boolean {
+    if (isPlaying || this.dirty || this.animTargetPos !== null) return true;
+    // Allow OrbitControls damping to settle smoothly
+    return this.controls.update();
   }
 
   public animateTo(position: Vec3, target: Vec3): void {
     this.animTargetPos = new THREE.Vector3(position[0], position[1], position[2]);
     this.animTargetLook = new THREE.Vector3(target[0], target[1], target[2]);
+    this.dirty = true;
   }
 
   public zoomBy(factor: number): void {
@@ -211,14 +244,41 @@ export class Stage3D {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(w, h);
-    this.composer.setSize(w, h);
-    this.composer.render();
+    if (this.composer && this.useBloom) {
+      this.composer.setSize(w, h);
+    }
+    this.dirty = true;
+    this.drawFrame();
   }
 
-  public render(): void {
+  private drawFrame(): void {
+    if (this.useBloom && this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
+    this.dirty = false;
+  }
+
+  public render(frameDeltaMs?: number): void {
+    // Adaptive FPS watchdog: if GPU drops below ~26fps consistently, switch to crisp direct rendering
+    if (this.useBloom && frameDeltaMs !== undefined) {
+      if (frameDeltaMs > 38) {
+        this.slowFrameStreak++;
+        if (this.slowFrameStreak >= 40) {
+          this.useBloom = false;
+          this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.25));
+          this.resize();
+        }
+      } else {
+        this.slowFrameStreak = Math.max(0, this.slowFrameStreak - 2);
+      }
+    }
+
     if (this.animTargetPos && this.animTargetLook) {
       this.camera.position.lerp(this.animTargetPos, 0.14);
       this.controls.target.lerp(this.animTargetLook, 0.14);
+      this.dirty = true;
       if (
         this.camera.position.distanceTo(this.animTargetPos) < 0.02 &&
         this.controls.target.distanceTo(this.animTargetLook) < 0.02
@@ -230,7 +290,7 @@ export class Stage3D {
       }
     }
     this.controls.update();
-    this.composer.render();
+    this.drawFrame();
   }
 
   public getTheme(): ThemeId {
