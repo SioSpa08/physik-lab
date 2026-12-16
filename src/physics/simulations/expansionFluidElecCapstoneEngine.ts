@@ -1867,15 +1867,22 @@ export function createCapTrainRuntime(): ExperimentRuntime {
     const eddyBrakeOn = bool(params, 'eddyBrakeOn', true);
     const cwFactor = Math.max(0.18, Math.min(0.48, num(params, 'cwFactor', 0.26)));
     const showFlow = bool(params, 'showFlow', true);
+    const rawMed = str(params, 'fluidMedium', 'air');
+    const fluidMedium = rawMed === 'water' || rawMed === 'helium' || rawMed === 'oil' || rawMed === 'co2' ? rawMed : 'air';
+    const rawVis = str(params, 'visMode', 'dye');
+    const visMode = rawVis === 'vorticity' || rawVis === 'speed' || rawVis === 'pressure' ? rawVis : 'dye';
+    const turbulence = Math.max(0, Math.min(22, num(params, 'turbulence', 6.5)));
+    const rhoMap: Record<string, number> = { air: 1.225, water: 998, helium: 0.178, oil: 870, co2: 1.98 };
+    const rhoRatio = Math.min(25, (rhoMap[fluidMedium] ?? 1.225) / 1.225);
     // Standard gauge 1435 mm -> track center 1500 mm; max comfort lateral accel 0.65 m/s^2
     const aLatMax = CONST.g * (cantMm / 1500) + 0.65;
     const vCurveMaxKmh = Math.sqrt(curveRadiusM * aLatMax) * 3.6;
-    return { driveAction, vTargetKmh, gradePct, curveRadiusM, cantMm, headwindKmh, eddyBrakeOn, cwFactor, showFlow, vCurveMaxKmh };
+    return { driveAction, vTargetKmh, gradePct, curveRadiusM, cantMm, headwindKmh, eddyBrakeOn, cwFactor, showFlow, fluidMedium, visMode, turbulence, rhoRatio, vCurveMaxKmh };
   };
 
   const computeForces = (v: number, cfg: ReturnType<typeof getCfg>) => {
     const { fRollN, fAeroN: baseAeroN } = evalDragRollN(v, cfg.headwindKmh);
-    const fAeroN = baseAeroN * (cfg.cwFactor / 0.26);
+    const fAeroN = baseAeroN * (cfg.cwFactor / 0.26) * cfg.rhoRatio;
     const fGradeN = MASS_KG * CONST.g * (cfg.gradePct / 100);
     let fTractionN = 0;
     let fEddyN = 0;
@@ -1983,41 +1990,21 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           return [x, y, z];
         };
 
-        const streamSpecs: Array<{ y0: number; z0: number; accent: 'electron' | 'magnetic' | 'electric' }> = [
-          // 8 over-roof streamlines
-          { y0: 1.3, z0: 0, accent: 'electron' },
-          { y0: 2.1, z0: 0, accent: 'electron' },
-          { y0: 3.0, z0: 0, accent: 'magnetic' },
-          { y0: 4.1, z0: 0, accent: 'magnetic' },
-          { y0: 1.8, z0: -0.35, accent: 'electron' },
-          { y0: 1.8, z0: 0.35, accent: 'electron' },
-          { y0: 2.8, z0: -0.9, accent: 'magnetic' },
-          { y0: 2.8, z0: 0.9, accent: 'magnetic' },
-          // 10 side-flank streamlines
-          { y0: 1.4, z0: -1.15, accent: 'magnetic' },
-          { y0: 1.4, z0: 1.15, accent: 'magnetic' },
-          { y0: 2.5, z0: -1.15, accent: 'electron' },
-          { y0: 2.5, z0: 1.15, accent: 'electron' },
-          { y0: 1.8, z0: -1.75, accent: 'electric' },
-          { y0: 1.8, z0: 1.75, accent: 'electric' },
-          { y0: 3.2, z0: -1.75, accent: 'magnetic' },
-          { y0: 3.2, z0: 1.75, accent: 'magnetic' },
-          { y0: 2.4, z0: -2.35, accent: 'magnetic' },
-          { y0: 2.4, z0: 2.35, accent: 'magnetic' },
-          // 6 ground-effect / lower streamlines
-          { y0: 0.65, z0: -1.6, accent: 'electric' },
-          { y0: 0.65, z0: 1.6, accent: 'electric' },
-          { y0: 0.85, z0: -2.1, accent: 'electric' },
-          { y0: 0.85, z0: 2.1, accent: 'electric' },
-          { y0: 0.95, z0: -2.6, accent: 'magnetic' },
-          { y0: 0.95, z0: 2.6, accent: 'magnetic' },
+        // 8 subtle side-flank 3D streamlines complementing the WebGL2 GPU Navier-Stokes center-plane CFD
+        const sideSpecs: Array<{ y0: number; z0: number; accent: 'electron' | 'magnetic' }> = [
+          { y0: 1.4, z0: -1.65, accent: 'magnetic' },
+          { y0: 1.4, z0: 1.65, accent: 'magnetic' },
+          { y0: 2.5, z0: -1.65, accent: 'electron' },
+          { y0: 2.5, z0: 1.65, accent: 'electron' },
+          { y0: 1.8, z0: -2.25, accent: 'magnetic' },
+          { y0: 1.8, z0: 2.25, accent: 'magnetic' },
+          { y0: 3.1, z0: -2.25, accent: 'electron' },
+          { y0: 3.1, z0: 2.25, accent: 'electron' },
         ];
-
-        const flowAnimSpeed = Math.max(2.2, vRelMs * 0.24);
-        streamSpecs.forEach((sp, idx) => {
+        sideSpecs.forEach((sp, idx) => {
           const pts: Vec3[] = [];
-          for (let s = 0; s <= 41; s++) {
-            const x = 12.5 - (s / 41) * 37.5;
+          for (let s = 0; s <= 32; s++) {
+            const x = 12.5 - (s / 32) * 37.5;
             pts.push(sampleTrainFlow(x, sp.y0, sp.z0));
           }
           trails.push({
@@ -2026,33 +2013,6 @@ export function createCapTrainRuntime(): ExperimentRuntime {
             accent: sp.accent,
             layer: 'fieldVectors',
           });
-
-          for (let k = 0; k < 3; k++) {
-            const phase = ((t * flowAnimSpeed + idx * 1.45 + k * 12.5) % 37.5) / 37.5;
-            const px = 12.5 - phase * 37.5;
-            const p0 = sampleTrainFlow(px, sp.y0, sp.z0);
-            const p1 = sampleTrainFlow(px - 0.55, sp.y0, sp.z0);
-            const dx = p1[0] - p0[0];
-            const dy = p1[1] - p0[1];
-            const dz = p1[2] - p0[2];
-            const yaw = Math.atan2(dz, -dx);
-            const pitch = Math.atan2(dy, Math.hypot(dx, dz));
-            const mat =
-              px > 6.2 && px < 8.8 && Math.abs(sp.z0) < 1.2
-                ? 'glow:lorentz'
-                : px > -2.0 && px <= 6.2
-                  ? 'glow:electron'
-                  : 'glow:magnetic';
-            bodies.push({
-              id: `flow-tracer-${idx}-${k}`,
-              kind: 'cylinder',
-              position: p0,
-              rotation: [0, yaw, Math.PI / 2 - pitch],
-              scale: [0.055, 1.15, 0.055],
-              material: mat,
-              layer: 'fieldVectors',
-            });
-          }
         });
 
         const qDyn = 0.5 * 1.225 * vRelMs * vRelMs;
@@ -2204,7 +2164,21 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         ],
         causalStepIndex: phase === 'brake' ? 2 : 1,
         statusText: `ICE-3 (450 t): ${vKmh.toFixed(0)} km/h · F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN · F_Wirbel = ${(f.fEddyN / 1000).toFixed(0)} kN · Schiene ${railTempC.toFixed(0)} °C`,
-        metrics: { vKmh, distM, railTempC, fAeroKn: f.fAeroN / 1000, fEddyKn: f.fEddyN / 1000, pElectricMw: f.pElectricMw, vCurveMaxKmh: cfg.vCurveMaxKmh, curveOverSpeed: curveOverSpeed ? 1 : 0 },
+        metrics: {
+          vKmh,
+          distM,
+          railTempC,
+          fAeroKn: f.fAeroN / 1000,
+          fEddyKn: f.fEddyN / 1000,
+          pElectricMw: f.pElectricMw,
+          vCurveMaxKmh: cfg.vCurveMaxKmh,
+          curveOverSpeed: curveOverSpeed ? 1 : 0,
+          cfdShowFlow: cfg.showFlow ? 1 : 0,
+          cfdFlowSpeed: Math.max(0.45, Math.min(1.9, vRelMs / 55)),
+          cfdTurbulence: cfg.turbulence,
+          cfdCw: cfg.cwFactor,
+          cfdVisModeIndex: cfg.visMode === 'vorticity' ? 1 : cfg.visMode === 'speed' ? 2 : cfg.visMode === 'pressure' ? 3 : 0,
+        },
       };
     },
   };

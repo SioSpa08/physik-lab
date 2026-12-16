@@ -3,7 +3,9 @@ import * as twgl from 'twgl.js';
 export type GpuFluidObstacle =
   | { kind: 'airfoil'; cxNorm: number; cyNorm: number; chordNorm: number; alphaRad: number; camber: number; windRad: number }
   | { kind: 'cylinder'; cxNorm: number; cyNorm: number; radiusNorm: number; shape: 'cylinder' | 'plate' | 'airfoil' }
-  | { kind: 'venturi'; r1Norm: number; r2Norm: number };
+  | { kind: 'venturi'; r1Norm: number; r2Norm: number }
+  | { kind: 'trainSide'; cwFactor: number }
+  | { kind: 'trainTop'; cwFactor: number };
 
 export interface GpuFluidParams {
   obstacle: GpuFluidObstacle;
@@ -60,6 +62,23 @@ float obstacleMask(vec2 uv, int obsType, vec4 p0, vec4 p1) {
       return smoothstep(0.008, -0.004, abs(rel.y) - halfH);
     }
     return smoothstep(0.008, -0.004, length(rel) - p0.z);
+  }
+  if (obsType == 3) {
+    // 1:1 ICE 3 longitudinal side cross-section (x in [-26, +12.5], y in [0.16, 7.2])
+    if (uv.y < 0.03) return 1.0;
+    if (uv.x < 0.127 || uv.x > 0.888) return 0.0;
+    float noseEnv = pow(clamp((uv.x - 0.127) / 0.167, 0.0, 1.0), 0.58);
+    float vTop = 0.11 + 0.424 * noseEnv;
+    if (uv.x > 0.645 && uv.x < 0.675) vTop = max(vTop, 0.646);
+    float vBot = 0.088;
+    return smoothstep(0.006, -0.004, max(vBot - uv.y, uv.y - vTop));
+  }
+  if (obsType == 4) {
+    // 1:1 ICE 3 horizontal top cross-section
+    if (uv.x < 0.127 || uv.x > 0.888) return 0.0;
+    float noseEnv = pow(clamp((uv.x - 0.127) / 0.167, 0.0, 1.0), 0.58);
+    float halfW = 0.142 * noseEnv;
+    return smoothstep(0.006, -0.004, abs(uv.y - 0.5) - halfW);
   }
   // Venturi constricted pipe walls
   float squeeze = exp(-pow((uv.x - 0.5) * 4.2, 2.0));
@@ -480,6 +499,12 @@ class GpuFluid2DEngine {
         p0: [obs.cxNorm, 1 - obs.cyNorm, obs.radiusNorm, 0],
         p1: [0, 0, shapeCode, 0],
       };
+    }
+    if (obs.kind === 'trainSide') {
+      return { obsType: 3, p0: [obs.cwFactor, 0, 0, 0], p1: [0, 0, 0, 0] };
+    }
+    if (obs.kind === 'trainTop') {
+      return { obsType: 4, p0: [obs.cwFactor, 0, 0, 0], p1: [0, 0, 0, 0] };
     }
     return {
       obsType: 2,

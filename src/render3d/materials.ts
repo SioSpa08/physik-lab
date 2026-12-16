@@ -558,6 +558,18 @@ export class MaterialRegistry {
     return mat;
   }
 
+  public createCfdPlaneMaterial(texture: THREE.CanvasTexture): THREE.MeshBasicMaterial {
+    return new THREE.MeshBasicMaterial({
+      map: texture,
+      transparent: true,
+      opacity: 0.88,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      toneMapped: false,
+    });
+  }
+
   public dispose(): void {
     for (const m of this.meshMaterials.values()) m.dispose();
     for (const m of this.opacityCache.values()) m.dispose();
