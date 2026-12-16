@@ -757,6 +757,34 @@ export class SnapshotRenderer {
         if (pb && bodyBot) pb.position.y = bodyBot.position[1];
       }
     }
+    if (snapshot.experimentId === 'cap-highspeed-train' || snapshot.experimentId === 'app-ice-brake') {
+      const distM = typeof snapshot.metrics.distM === 'number' ? snapshot.metrics.distM : snapshot.time * 40;
+      const fEddyKn = typeof snapshot.metrics.fEddyKn === 'number' ? snapshot.metrics.fEddyKn : 0;
+      const railTempC = typeof snapshot.metrics.railTempC === 'number' ? snapshot.metrics.railTempC : 22;
+
+      const sleepers = heroGroup.getObjectByName('ICE_Sleepers_Loop');
+      if (sleepers) sleepers.position.x = -(distM % 0.65);
+
+      for (const wName of ['ICE_Wheelset_1', 'ICE_Wheelset_2', 'ICE_Wheelset_3', 'ICE_Wheelset_4']) {
+        const w = heroGroup.getObjectByName(wName);
+        if (w) w.rotation.z = -(distM / 0.44);
+      }
+
+      for (const rName of ['ICE_Rail_HeatGlow_Left', 'ICE_Rail_HeatGlow_Right']) {
+        const rg = heroGroup.getObjectByName(rName);
+        if (rg) {
+          rg.visible = railTempC > 32;
+          if (rg instanceof THREE.Mesh && rg.material && 'emissiveIntensity' in rg.material) {
+            (rg.material as THREE.MeshStandardMaterial).emissiveIntensity = Math.min(2.2, Math.max(0.2, (railTempC - 22) / 140));
+          }
+        }
+      }
+
+      for (const fxName of ['ICE_Brake_Sparks_FX', 'ICE_Eddy_Vortex_FX', 'ICE_Brake_Lights']) {
+        const fx = heroGroup.getObjectByName(fxName);
+        if (fx) fx.visible = fEddyKn > 5;
+      }
+    }
     heroGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh && !obj.userData.isEmissiveHero) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];

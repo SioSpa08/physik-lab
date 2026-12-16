@@ -1963,54 +1963,61 @@ export function createCapTrainRuntime(): ExperimentRuntime {
 
       if (cfg.showFlow) {
         const sampleTrainFlow = (x: number, y0: number, z0: number): Vec3 => {
-          const dxNose = x - 2.45;
-          const upDecay = x > 2.45 ? Math.exp(-(dxNose * dxNose) / 1.35) : 0;
-          const noseEnv = x <= 2.45 && x >= -3.4 ? Math.pow(Math.min(1, (2.45 - x) / 1.85), 0.62) : 0;
-          const wakeEnv = x < -3.0 ? Math.min(1, (-3.0 - x) / 1.4) : 0;
-          const wakeAmp = wakeEnv * (0.04 + (cfg.cwFactor - 0.18) * 0.35);
+          const dxNose = x - 7.6;
+          const upDecay = x > 7.6 ? Math.exp(-(dxNose * dxNose) / 10.24) : 0;
+          const noseEnv = x <= 7.6 && x >= -21.7 ? Math.pow(Math.min(1, (7.6 - x) / 6.4), 0.58) : 0;
+          const wakeEnv = x < -21.2 ? Math.min(1, (-21.2 - x) / 3.8) : 0;
+          const wakeAmp = wakeEnv * (0.12 + (cfg.cwFactor - 0.18) * 0.95);
           const wakeFreq = 0.22 * vRelMs;
-          const wakeY = wakeAmp * Math.sin(x * 2.8 + t * wakeFreq + z0 * 2.1);
-          const wakeZ = wakeAmp * 0.8 * Math.cos(x * 2.3 + t * wakeFreq + y0 * 1.9);
+          const wakeY = wakeAmp * Math.sin(x * 0.75 + t * wakeFreq + z0 * 0.9);
+          const wakeZ = wakeAmp * 0.85 * Math.cos(x * 0.65 + t * wakeFreq + y0 * 0.8);
 
-          const centerWeight = Math.exp(-(z0 * z0) / 0.35);
-          const minRoofY = 0.3 + 1.24 * noseEnv * centerWeight;
-          const y = Math.max(0.24, y0 + upDecay * 0.22 * centerWeight + Math.max(0, minRoofY - y0) + wakeY);
+          const centerWeight = Math.exp(-(z0 * z0) / 1.85);
+          const pantoBump = x < -11.0 && x > -14.8 ? 0.75 * Math.exp(-Math.pow((x + 12.9) / 1.2, 2)) * centerWeight : 0;
+          const minRoofY = 0.85 + 3.28 * noseEnv * centerWeight + pantoBump;
+          const y = Math.max(0.45, y0 + upDecay * 0.55 * centerWeight + Math.max(0, minRoofY - y0) + wakeY);
 
-          const sideEnv = x <= 2.45 && x >= -3.4 ? 0.62 * noseEnv * Math.exp(-Math.pow((y0 - 0.8) / 0.75, 2)) : 0;
+          const sideEnv = x <= 7.6 && x >= -21.7 ? 1.62 * noseEnv * Math.exp(-Math.pow((y0 - 2.2) / 1.9, 2)) : 0;
           const zSign = z0 === 0 ? 0 : Math.sign(z0);
-          const z = z0 + zSign * (upDecay * 0.14 + sideEnv * 0.55) + wakeZ;
+          const z = z0 + zSign * (upDecay * 0.42 + Math.max(0, sideEnv - Math.abs(z0)) * 0.95) + wakeZ;
           return [x, y, z];
         };
 
         const streamSpecs: Array<{ y0: number; z0: number; accent: 'electron' | 'magnetic' | 'electric' }> = [
-          // 6 over-roof center-plane ribbons
-          { y0: 0.55, z0: 0, accent: 'electron' },
-          { y0: 0.95, z0: 0, accent: 'electron' },
-          { y0: 1.35, z0: 0, accent: 'magnetic' },
-          { y0: 0.65, z0: -0.22, accent: 'electron' },
-          { y0: 0.65, z0: 0.22, accent: 'electron' },
-          { y0: 1.15, z0: 0.22, accent: 'magnetic' },
-          // 8 side-flank ribbons
-          { y0: 0.55, z0: -0.45, accent: 'magnetic' },
-          { y0: 0.55, z0: 0.45, accent: 'magnetic' },
-          { y0: 1.05, z0: -0.45, accent: 'magnetic' },
-          { y0: 1.05, z0: 0.45, accent: 'magnetic' },
-          { y0: 0.55, z0: -0.82, accent: 'electric' },
-          { y0: 0.55, z0: 0.82, accent: 'electric' },
-          { y0: 1.05, z0: -0.82, accent: 'magnetic' },
-          { y0: 1.05, z0: 0.82, accent: 'magnetic' },
-          // 4 ground-effect / underbody ribbons
-          { y0: 0.32, z0: -0.58, accent: 'electric' },
-          { y0: 0.32, z0: 0.58, accent: 'electric' },
-          { y0: 0.32, z0: -0.95, accent: 'electric' },
-          { y0: 0.32, z0: 0.95, accent: 'electric' },
+          // 8 over-roof streamlines
+          { y0: 1.3, z0: 0, accent: 'electron' },
+          { y0: 2.1, z0: 0, accent: 'electron' },
+          { y0: 3.0, z0: 0, accent: 'magnetic' },
+          { y0: 4.1, z0: 0, accent: 'magnetic' },
+          { y0: 1.8, z0: -0.35, accent: 'electron' },
+          { y0: 1.8, z0: 0.35, accent: 'electron' },
+          { y0: 2.8, z0: -0.9, accent: 'magnetic' },
+          { y0: 2.8, z0: 0.9, accent: 'magnetic' },
+          // 10 side-flank streamlines
+          { y0: 1.4, z0: -1.15, accent: 'magnetic' },
+          { y0: 1.4, z0: 1.15, accent: 'magnetic' },
+          { y0: 2.5, z0: -1.15, accent: 'electron' },
+          { y0: 2.5, z0: 1.15, accent: 'electron' },
+          { y0: 1.8, z0: -1.75, accent: 'electric' },
+          { y0: 1.8, z0: 1.75, accent: 'electric' },
+          { y0: 3.2, z0: -1.75, accent: 'magnetic' },
+          { y0: 3.2, z0: 1.75, accent: 'magnetic' },
+          { y0: 2.4, z0: -2.35, accent: 'magnetic' },
+          { y0: 2.4, z0: 2.35, accent: 'magnetic' },
+          // 6 ground-effect / lower streamlines
+          { y0: 0.65, z0: -1.6, accent: 'electric' },
+          { y0: 0.65, z0: 1.6, accent: 'electric' },
+          { y0: 0.85, z0: -2.1, accent: 'electric' },
+          { y0: 0.85, z0: 2.1, accent: 'electric' },
+          { y0: 0.95, z0: -2.6, accent: 'magnetic' },
+          { y0: 0.95, z0: 2.6, accent: 'magnetic' },
         ];
 
-        const flowAnimSpeed = Math.max(1.2, vRelMs * 0.085);
+        const flowAnimSpeed = Math.max(2.2, vRelMs * 0.24);
         streamSpecs.forEach((sp, idx) => {
           const pts: Vec3[] = [];
-          for (let s = 0; s <= 27; s++) {
-            const x = 4.4 - (s / 27) * 8.6;
+          for (let s = 0; s <= 41; s++) {
+            const x = 12.5 - (s / 41) * 37.5;
             pts.push(sampleTrainFlow(x, sp.y0, sp.z0));
           }
           trails.push({
@@ -2020,20 +2027,20 @@ export function createCapTrainRuntime(): ExperimentRuntime {
             layer: 'fieldVectors',
           });
 
-          for (let k = 0; k < 2; k++) {
-            const phase = ((t * flowAnimSpeed + idx * 0.37 + k * 4.3) % 8.6) / 8.6;
-            const px = 4.4 - phase * 8.6;
+          for (let k = 0; k < 3; k++) {
+            const phase = ((t * flowAnimSpeed + idx * 1.45 + k * 12.5) % 37.5) / 37.5;
+            const px = 12.5 - phase * 37.5;
             const p0 = sampleTrainFlow(px, sp.y0, sp.z0);
-            const p1 = sampleTrainFlow(px - 0.14, sp.y0, sp.z0);
+            const p1 = sampleTrainFlow(px - 0.55, sp.y0, sp.z0);
             const dx = p1[0] - p0[0];
             const dy = p1[1] - p0[1];
             const dz = p1[2] - p0[2];
             const yaw = Math.atan2(dz, -dx);
             const pitch = Math.atan2(dy, Math.hypot(dx, dz));
             const mat =
-              px > 1.9 && px < 2.85 && Math.abs(sp.z0) < 0.3
+              px > 6.2 && px < 8.8 && Math.abs(sp.z0) < 1.2
                 ? 'glow:lorentz'
-                : px > 0.4 && px <= 1.9
+                : px > -2.0 && px <= 6.2
                   ? 'glow:electron'
                   : 'glow:magnetic';
             bodies.push({
@@ -2041,7 +2048,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
               kind: 'cylinder',
               position: p0,
               rotation: [0, yaw, Math.PI / 2 - pitch],
-              scale: [0.028, 0.32, 0.028],
+              scale: [0.055, 1.15, 0.055],
               material: mat,
               layer: 'fieldVectors',
             });
@@ -2049,31 +2056,55 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         });
 
         const qDyn = 0.5 * 1.225 * vRelMs * vRelMs;
-        const stagR = Math.min(0.42, 0.14 + Math.sqrt(qDyn) * 0.0022);
+        const stagR = Math.min(0.95, 0.38 + Math.sqrt(qDyn) * 0.005);
         bodies.push({
           id: 'flow-stagnation',
           kind: 'sphere',
-          position: [2.46, 0.62, 0],
+          position: [7.75, 1.85, 0],
           scale: [stagR, stagR, stagR],
           material: 'translucent:lorentz',
           layer: 'fieldVectors',
         });
 
-        // Open wind-tunnel intake nozzle frame at x = +4.45
+        // Full-scale wind-tunnel intake portal at x = +12.8
         bodies.push(
-          { id: 'tunnel-nozzle-top', kind: 'box', position: [4.45, 2.55, 0], scale: [0.08, 0.06, 2.9], material: 'darkSteel', layer: 'apparatus' },
-          { id: 'tunnel-nozzle-bot', kind: 'box', position: [4.45, 0.15, 0], scale: [0.08, 0.06, 2.9], material: 'darkSteel', layer: 'apparatus' },
-          { id: 'tunnel-nozzle-left', kind: 'box', position: [4.45, 1.35, -1.45], scale: [0.08, 2.4, 0.06], material: 'brass', layer: 'apparatus' },
-          { id: 'tunnel-nozzle-right', kind: 'box', position: [4.45, 1.35, 1.45], scale: [0.08, 2.4, 0.06], material: 'brass', layer: 'apparatus' },
+          { id: 'tunnel-nozzle-top', kind: 'box', position: [12.8, 5.8, 0], scale: [0.16, 0.12, 6.4], material: 'darkSteel', layer: 'apparatus' },
+          { id: 'tunnel-nozzle-bot', kind: 'box', position: [12.8, 0.15, 0], scale: [0.16, 0.12, 6.4], material: 'darkSteel', layer: 'apparatus' },
+          { id: 'tunnel-nozzle-left', kind: 'box', position: [12.8, 2.98, -3.2], scale: [0.16, 5.65, 0.12], material: 'brass', layer: 'apparatus' },
+          { id: 'tunnel-nozzle-right', kind: 'box', position: [12.8, 2.98, 3.2], scale: [0.16, 5.65, 0.12], material: 'brass', layer: 'apparatus' },
         );
+      }
+
+      // Speed-synced scrolling trackside poles & ground-speed markers
+      for (let i = 0; i < 5; i++) {
+        const px = 14 - ((distM + i * 7.6) % 38);
+        bodies.push({
+          id: `track-pole-${i}`,
+          kind: 'cylinder',
+          position: [px, 2.6, 3.1],
+          scale: [0.09, 5.2, 0.09],
+          material: 'darkSteel',
+          layer: 'apparatus',
+        });
+      }
+      for (let i = 0; i < 10; i++) {
+        const mx = 14 - ((distM + i * 3.8) % 38);
+        bodies.push({
+          id: `track-mark-${i}`,
+          kind: 'box',
+          position: [mx, 0.14, i % 2 === 0 ? 2.28 : -2.28],
+          scale: [0.55, 0.04, 0.14],
+          material: 'brass',
+          layer: 'measuring',
+        });
       }
 
       const vectors: ExperimentSnapshot['vectors'] = [
         {
           id: 'vec-train-aero',
-          origin: [1.6, 1.35, 0],
+          origin: [7.8, 2.35, 0],
           dir: [-1, 0, 0],
-          length: Math.min(2.2, Math.max(0.25, f.fAeroN / 60000)),
+          length: Math.min(5.5, Math.max(1.8, f.fAeroN / 18000)),
           accent: 'lorentz',
           label: 'F_Luft',
           layer: 'forceVectors',
@@ -2082,9 +2113,9 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           ? [
               {
                 id: 'vec-train-traction',
-                origin: [-0.8, 0.45, 0] as [number, number, number],
+                origin: [2.2, 1.1, 1.85] as [number, number, number],
                 dir: [1, 0, 0] as [number, number, number],
-                length: Math.min(2.2, Math.max(0.25, f.fTractionN / 120000)),
+                length: Math.min(5.0, Math.max(1.8, f.fTractionN / 45000)),
                 accent: 'motion' as const,
                 label: 'F_Zug',
                 layer: 'forceVectors' as const,
@@ -2095,9 +2126,9 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           ? [
               {
                 id: 'vec-train-eddy',
-                origin: [0.1, 0.42, 0.75] as [number, number, number],
+                origin: [1.5, 0.72, 1.65] as [number, number, number],
                 dir: [-1, 0, 0] as [number, number, number],
-                length: Math.min(2.0, Math.max(0.25, f.fEddyN / 90000)),
+                length: Math.min(4.5, Math.max(1.5, f.fEddyN / 35000)),
                 accent: 'magnetic' as const,
                 label: 'F_Wirbel',
                 layer: 'forceVectors' as const,
@@ -2113,13 +2144,13 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         vectors,
         trails,
         annotations: [
-          { id: 'ann-train-nose', position: [1.85, 1.35, 0], title: `Aerodynamik-Nase (${vKmh.toFixed(0)} km/h)`, detail: `Quadratischer Luftwiderstand F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN bei Gegenwind ${cfg.headwindKmh} km/h.` },
-          { id: 'ann-train-eddy', position: [0, 0.72, 0.88], title: `Wirbelstrombremse (${(f.fEddyN / 1000).toFixed(0)} kN)`, detail: `Induzierte Gegenkraft nach Lenz; Schienentemperatur ${railTempC.toFixed(0)} °C.` },
+          { id: 'ann-train-nose', position: [7.6, 2.8, 0], title: `Aerodynamik-Nase (${vKmh.toFixed(0)} km/h)`, detail: `Quadratischer Luftwiderstand F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN bei Gegenwind ${cfg.headwindKmh} km/h.` },
+          { id: 'ann-train-eddy', position: [1.5, 1.2, 1.6], title: `Wirbelstrombremse (${(f.fEddyN / 1000).toFixed(0)} kN)`, detail: `Induzierte Gegenkraft nach Lenz; Schienentemperatur ${railTempC.toFixed(0)} °C.` },
         ],
         cameraPresets: [
-          { id: 'overview', label: '3D-Triebkopf Gesamt', position: [3.6, 2.2, 5.2], target: [0, 1.0, 0] },
-          { id: 'nose', label: 'Aerodynamik-Nase', position: [4.2, 1.35, 2.6], target: [1.4, 0.9, 0] },
-          { id: 'bogie', label: 'Drehgestell & Bremse', position: [1.4, 0.95, 2.3], target: [0, 0.45, 0.72] },
+          { id: 'overview', label: '3D-Windkanal Gesamt', position: [13.5, 6.8, 15.5], target: [-4.5, 2.2, 0] },
+          { id: 'nose', label: 'Aerodynamik-Nase', position: [13.0, 3.6, 7.2], target: [4.5, 2.1, 0] },
+          { id: 'bogie', label: 'Drehgestell & Schiene', position: [6.2, 2.1, 5.4], target: [1.5, 0.85, 0.4] },
         ],
         coordinateLegend: { xAxis: '+x: Fahrtrichtung / Anströmung', yAxis: '+y: Höhe / Auftrieb', zAxis: '+z: Spurweite / Querkraft' },
         defaultView: '3d',
@@ -2173,7 +2204,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         ],
         causalStepIndex: phase === 'brake' ? 2 : 1,
         statusText: `ICE-3 (450 t): ${vKmh.toFixed(0)} km/h · F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN · F_Wirbel = ${(f.fEddyN / 1000).toFixed(0)} kN · Schiene ${railTempC.toFixed(0)} °C`,
-        metrics: { vKmh, fAeroKn: f.fAeroN / 1000, fEddyKn: f.fEddyN / 1000, pElectricMw: f.pElectricMw, vCurveMaxKmh: cfg.vCurveMaxKmh, curveOverSpeed: curveOverSpeed ? 1 : 0 },
+        metrics: { vKmh, distM, railTempC, fAeroKn: f.fAeroN / 1000, fEddyKn: f.fEddyN / 1000, pElectricMw: f.pElectricMw, vCurveMaxKmh: cfg.vCurveMaxKmh, curveOverSpeed: curveOverSpeed ? 1 : 0 },
       };
     },
   };
