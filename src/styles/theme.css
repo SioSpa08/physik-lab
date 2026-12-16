@@ -51,6 +51,34 @@
   --accent-electron: #5fa8f5;
   --accent-positive: #e56b7f;
   --accent-neutral: #949ba6;
+
+  /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Obsidian) */
+  --anatomy-card: #111317;
+  --anatomy-text: #a4abb8;
+  --anatomy-strong: #eceff4;
+  --anatomy-muted: #8e98aa;
+  --anatomy-paper: #111317;
+  --anatomy-face: #1b1e25;
+  --anatomy-top: #1d2129;
+  --anatomy-shade-0: #0d0f13;
+  --anatomy-shade-1: #111419;
+  --anatomy-shade-2: #161920;
+  --anatomy-shade-3: #1b1f27;
+  --anatomy-lit-top: #282e39;
+  --anatomy-lit-shade: #1e232c;
+  --anatomy-hi: #d6dbe4;
+  --anatomy-mid: #6e7787;
+  --anatomy-lo: #3e4552;
+  --anatomy-faint: #272c36;
+  --anatomy-lit: #ffffff;
+  --anatomy-halo: #040507;
+  --anatomy-halo-opacity: 0.85;
+  --anatomy-dot: #e6ebf2;
+  --anatomy-red: #e05263;
+  --anatomy-green: #2eb886;
+  --anatomy-blue: #4ca8e0;
+  --anatomy-weight: 0.65px;
+  --anatomy-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
 }
 
 [data-theme='daylight'] {
@@ -75,6 +103,32 @@
   --accent-rule: #16181c;
   --slider-track: #cfcfc7;
   --slider-thumb: #16181c;
+
+  /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Daylight Paper) */
+  --anatomy-card: #fbfbfa;
+  --anatomy-text: #4c515c;
+  --anatomy-strong: #16181c;
+  --anatomy-muted: #555b66;
+  --anatomy-paper: #fbfbfa;
+  --anatomy-face: #ffffff;
+  --anatomy-top: #ffffff;
+  --anatomy-shade-0: #dcdcd7;
+  --anatomy-shade-1: #e5e5e0;
+  --anatomy-shade-2: #ededeb;
+  --anatomy-shade-3: #f4f4f1;
+  --anatomy-lit-top: #ffffff;
+  --anatomy-lit-shade: #ecece8;
+  --anatomy-hi: #24272d;
+  --anatomy-mid: #858a94;
+  --anatomy-lo: #b4b8bf;
+  --anatomy-faint: #d4d6db;
+  --anatomy-lit: #111317;
+  --anatomy-halo: #8a8a80;
+  --anatomy-halo-opacity: 0.28;
+  --anatomy-dot: #3a3e46;
+  --anatomy-red: #d93848;
+  --anatomy-green: #22996e;
+  --anatomy-blue: #2f7ec4;
 }
 
 * {
@@ -3462,6 +3516,7 @@ math-field {
 .sim-card-formula {
   margin-top: auto;
   padding-top: var(--fib-2);
+  padding-bottom: 4px;
   border-top: 1px solid var(--border-hairline);
   font-size: 12px;
   color: var(--text-primary);
@@ -4590,5 +4645,363 @@ math-field {
   *::after {
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+}
+
+/* ==================== ANATOMY ISOMETRIC BENCH INSTRUMENTS (STARTSEITE & THEMEN) ==================== */
+.iso-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.iso-svg path,
+.iso-svg circle {
+  vector-effect: non-scaling-stroke;
+}
+
+.iso-fill {
+  fill: var(--anatomy-paper);
+  stroke: none;
+}
+
+.iso-solid[data-lit] > .iso-fill {
+  fill: var(--anatomy-face);
+}
+
+.iso-shade,
+.iso-top {
+  stroke: none;
+}
+
+.iso-shade[data-shade='0'] {
+  fill: var(--anatomy-shade-0);
+}
+
+.iso-shade[data-shade='1'] {
+  fill: var(--anatomy-shade-1);
+}
+
+.iso-shade[data-shade='2'] {
+  fill: var(--anatomy-shade-2);
+}
+
+.iso-shade[data-shade='3'] {
+  fill: var(--anatomy-shade-3);
+}
+
+.iso-top {
+  fill: var(--anatomy-top);
+}
+
+.iso-solid[data-lit] > .iso-top {
+  fill: var(--anatomy-lit-top);
+}
+
+.iso-solid[data-lit] > .iso-shade {
+  fill: var(--anatomy-lit-shade);
+}
+
+.iso-solid[data-lit] > .iso-edge {
+  stroke: var(--anatomy-lit);
+}
+
+.iso-halo {
+  fill: var(--anatomy-halo);
+  stroke: none;
+  filter: blur(7px);
+  opacity: var(--anatomy-halo-opacity);
+  transform: translateY(2px);
+}
+
+.iso-line {
+  fill: none;
+  stroke: var(--anatomy-lo);
+  stroke-width: var(--anatomy-weight);
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.iso-line[data-tone='hi'] {
+  stroke: var(--anatomy-hi);
+}
+
+.iso-line[data-tone='mid'] {
+  stroke: var(--anatomy-mid);
+}
+
+.iso-line[data-tone='lo'] {
+  stroke: var(--anatomy-lo);
+}
+
+.iso-line[data-tone='faint'] {
+  stroke: var(--anatomy-faint);
+}
+
+.iso-line[data-tone='lit'] {
+  stroke: var(--anatomy-lit);
+}
+
+.iso-line[data-tone='red'] {
+  stroke: var(--anatomy-red);
+}
+
+.iso-line[data-tone='green'] {
+  stroke: var(--anatomy-green);
+}
+
+.iso-line[data-tone='blue'] {
+  stroke: var(--anatomy-blue);
+}
+
+.iso-line[data-dashed] {
+  stroke-dasharray: 3 3;
+}
+
+.iso-line[data-flow] {
+  stroke-dasharray: 2.5 5.5;
+  animation: iso-flow 1800ms linear infinite;
+}
+
+.iso-wire-end {
+  fill: var(--anatomy-paper);
+  stroke: var(--anatomy-lo);
+  stroke-width: var(--anatomy-weight);
+}
+
+.iso-wire[data-tone='mid'] .iso-wire-end {
+  stroke: var(--anatomy-mid);
+}
+
+.iso-wire[data-tone='red'] .iso-wire-end {
+  stroke: var(--anatomy-red);
+}
+
+.iso-dots circle {
+  fill: var(--anatomy-dot);
+  stroke: none;
+  opacity: 0.36;
+}
+
+.iso-dots[data-tone='hi'] circle {
+  opacity: 0.88;
+}
+
+.iso-dots circle[data-pulse] {
+  animation: iso-pulse 1800ms steps(1, end) infinite;
+  animation-delay: var(--pulse-at, 0ms);
+}
+
+.iso-face-text {
+  fill: var(--anatomy-mid);
+  font-family: var(--anatomy-mono);
+  letter-spacing: 0.04em;
+}
+
+.iso-hero-spot {
+  fill: var(--accent-forceEl);
+  stroke: var(--anatomy-lit);
+  stroke-width: 1px;
+}
+
+@keyframes iso-flow {
+  to {
+    stroke-dashoffset: -32;
+  }
+}
+
+@keyframes iso-pulse {
+  0%,
+  100% {
+    opacity: 0.22;
+  }
+  15% {
+    opacity: 1;
+  }
+  45% {
+    opacity: 0.22;
+  }
+}
+
+/* Home Hero Anatomy Split Showcase */
+.home-hero-anatomy {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(360px, 1fr);
+  gap: var(--fib-4);
+  align-items: stretch;
+  padding: var(--fib-4);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.home-hero-anatomy .home-quick-actions {
+  gap: 10px 8px;
+}
+
+.home-hero-anatomy .home-search-input {
+  flex: 1 0 100%;
+  max-width: 100%;
+}
+
+.home-hero-anatomy .home-hero-metrics {
+  gap: 6px 12px;
+  font-size: 11px;
+}
+
+.home-hero-anatomy .home-hero-metrics span {
+  white-space: nowrap;
+}
+
+.anatomy-kicker {
+  display: inline-block;
+  font-family: var(--anatomy-mono);
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  color: var(--text-muted);
+  margin-bottom: 6px;
+}
+
+.iso-plate {
+  position: relative;
+  padding: 34px 16px 30px;
+  background: var(--anatomy-card);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  --anatomy-paper: var(--anatomy-card);
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: border-color 180ms ease;
+}
+
+.iso-plate:hover {
+  border-color: var(--accent-rule);
+}
+
+.iso-plate-corners {
+  position: absolute;
+  inset: 12px 14px;
+  pointer-events: none;
+}
+
+.iso-plate-corner {
+  position: absolute;
+  color: var(--anatomy-muted);
+  font-family: var(--anatomy-mono);
+  font-size: 9.5px;
+  line-height: 1;
+  letter-spacing: 0.08em;
+  white-space: nowrap;
+}
+
+.iso-plate-corner[data-corner='fig'] {
+  top: 0;
+  left: 0;
+  color: var(--anatomy-strong);
+}
+
+.iso-plate-corner[data-corner='title'] {
+  top: 0;
+  right: 0;
+}
+
+.iso-plate-corner[data-corner='hint'] {
+  bottom: 0;
+  left: 0;
+}
+
+.iso-plate-corner[data-corner='readout'] {
+  right: 0;
+  bottom: 0;
+  color: var(--anatomy-strong);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Domain Cards Anatomy Bench Stage */
+.domain-card-anatomy {
+  overflow: hidden;
+  padding: 0;
+}
+
+.domain-card-anatomy .domain-card-calm-body {
+  padding: 12px 16px 8px;
+}
+
+.domain-card-anatomy .domain-card-calm-foot {
+  padding: 8px 16px 12px;
+}
+
+.domain-anatomy-stage {
+  position: relative;
+  padding: 14px 14px 8px;
+  background: var(--anatomy-card);
+  border-bottom: 1px solid var(--border-hairline);
+  border-top: 2px solid var(--dom-accent, var(--border-strong));
+  --anatomy-paper: var(--anatomy-card);
+}
+
+.domain-fig-tag {
+  position: absolute;
+  top: 8px;
+  left: 11px;
+  font-family: var(--anatomy-mono);
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: var(--anatomy-muted);
+}
+
+.domain-anatomy-svg {
+  max-height: 102px;
+  width: 100%;
+  transition: transform 220ms ease;
+}
+
+.domain-card-anatomy:hover .domain-anatomy-svg,
+.domain-card-anatomy:focus-visible .domain-anatomy-svg {
+  transform: translateY(-2px);
+}
+
+/* Themen Discipline Header Anatomy Instrument & Card Figure Index */
+.discipline-anatomy-icon {
+  width: 124px;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  background: var(--anatomy-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  --anatomy-paper: var(--anatomy-card);
+}
+
+.discipline-anatomy-svg {
+  width: 100%;
+  height: auto;
+}
+
+.sim-fig-index {
+  position: absolute;
+  top: 7px;
+  left: 9px;
+  z-index: 2;
+  font-family: var(--anatomy-mono);
+  font-size: 8.5px;
+  letter-spacing: 0.08em;
+  color: var(--anatomy-muted);
+  pointer-events: none;
+}
+
+.sim-thumb-anatomy {
+  height: 100%;
+  width: auto;
+  max-width: 92%;
+  margin: 0 auto;
+  padding: 6px 0 2px;
+}
+
+@media (max-width: 980px) {
+  .home-hero-anatomy {
+    grid-template-columns: 1fr;
   }
 }

@@ -11,6 +11,11 @@ import {
 } from '../physics/curriculum/catalogTypes';
 import { DOMAIN_ACCENTS, PHYSICS_CONNECTORS } from '../physics/curriculum/connectors';
 import { store } from '../state/store';
+import {
+  mountHomeHeroAnimation,
+  renderDomainAnatomySvg,
+  renderHomeHeroInstrumentSvg,
+} from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
 
 /** Subtle 1px drafting-style physics motif per discipline (no gradients, no glow). */
@@ -98,8 +103,13 @@ export function renderDomainMotifSvg(domain: DomainId, accentHex: string): strin
 }
 
 let homeSearchQuery = '';
+let stopHeroAnim: (() => void) | null = null;
 
 export function renderHomeView(container: HTMLElement): void {
+  if (stopHeroAnim) {
+    stopHeroAnim();
+    stopHeroAnim = null;
+  }
   const q = homeSearchQuery.trim().toLowerCase();
   const appCount = EXPERIMENTS.filter(isApplication).length;
   const capstoneCount = EXPERIMENTS.filter(isCapstone).length;
@@ -115,11 +125,12 @@ export function renderHomeView(container: HTMLElement): void {
   setSafeHtml(
     container,
     `
-    <div class="home-shell">
+    <div class="home-shell iso">
       <div class="home-phi-sheet">
-        <section class="home-hero-phi home-hero-wide">
+        <section class="home-hero-anatomy">
           <div class="home-hero-major">
             <div class="home-hero-copy">
+              <span class="anatomy-kicker">INSTRUMENTEN-LABOR · OBERSTUFE</span>
               <h1>Physik Lab</h1>
               <p class="home-lead">Interaktive 3D- &amp; 2D-Simulationen, Grundprinzipien, Komplettsysteme und Formelsammlung</p>
             </div>
@@ -138,6 +149,16 @@ export function renderHomeView(container: HTMLElement): void {
                 <span>${PHYSICS_CONNECTORS.length} Verbindungen</span>
               </div>
             </div>
+          </div>
+
+          <div class="iso-plate home-hero-plate" id="home-hero-plate" tabindex="0" role="button" aria-label="Elektronenablenkröhre im Labor öffnen">
+            <div class="iso-plate-corners" aria-hidden="true">
+              <span class="iso-plate-corner" data-corner="fig">FIG 01</span>
+              <span class="iso-plate-corner" data-corner="title">MESSBANK · ELEKTRONENSTRAHL</span>
+              <span class="iso-plate-corner" data-corner="hint">BEWEGEN · KLICK ZUM START</span>
+              <span class="iso-plate-corner" data-corner="readout" id="hero-iso-readout">U = +186 V · y = +2,14 cm</span>
+            </div>
+            ${renderHomeHeroInstrumentSvg()}
           </div>
         </section>
 
@@ -198,12 +219,12 @@ export function renderHomeView(container: HTMLElement): void {
               const appCnt = list.length - coreCnt;
               const accentHex = ACCENTS[DOMAIN_ACCENTS[dom.id]].hex;
               const numLabel = String(idx + 1).padStart(2, '0');
-              return `<article class="domain-card-calm" data-home-domain-card="${dom.id}" tabindex="0" role="button" aria-label="${dom.title}: ${list.length} Simulationen öffnen" style="--dom-accent:${accentHex};">
+              return `<article class="domain-card-calm domain-card-anatomy" data-home-domain-card="${dom.id}" tabindex="0" role="button" aria-label="${dom.title}: ${list.length} Simulationen öffnen" style="--dom-accent:${accentHex};">
+                <div class="domain-anatomy-stage">
+                  <span class="domain-fig-tag">FIG ${numLabel}</span>
+                  ${renderDomainAnatomySvg(dom.id)}
+                </div>
                 <div class="domain-card-calm-body">
-                  <div class="domain-card-calm-top">
-                    <span class="domain-seq-idx">${numLabel} →</span>
-                    ${renderDomainMotifSvg(dom.id, accentHex)}
-                  </div>
                   <div class="domain-card-calm-main">
                     <h3 class="domain-card-calm-title">${dom.title}</h3>
                     <span class="domain-panel-code">${coreCnt} ${coreCnt === 1 ? 'Versuch' : 'Versuche'}${appCnt > 0 ? ` · ${appCnt} ${appCnt === 1 ? 'Anwendung' : 'Anwendungen'}` : ''}</span>
@@ -248,6 +269,20 @@ export function renderHomeView(container: HTMLElement): void {
     </div>
   `
   );
+
+  const heroPlate = container.querySelector('#home-hero-plate') as HTMLElement | null;
+  if (heroPlate) {
+    stopHeroAnim = mountHomeHeroAnimation(heroPlate);
+    heroPlate.addEventListener('click', () => {
+      store.selectExperiment('em-braun', undefined, 'lab');
+    });
+    heroPlate.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        store.selectExperiment('em-braun', undefined, 'lab');
+      }
+    });
+  }
 
   const searchInp = container.querySelector('#home-search-input') as HTMLInputElement | null;
   searchInp?.addEventListener('input', () => {

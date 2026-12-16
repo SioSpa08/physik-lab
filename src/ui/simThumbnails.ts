@@ -1,4 +1,18 @@
 import { ACCENTS } from '../design/tokens';
+import type { DomainId } from '../physics/curriculum/catalogTypes';
+import { renderDomainAnatomySvg } from './anatomy/domainInstruments';
+
+const ANATOMY_CARD_EXPS: Record<string, DomainId> = {
+  'ef-track': 'ef',
+  'ef-lightclock': 'rel',
+  'em-capacitor': 'if1',
+  'wave-ripple': 'if2',
+  'q-doubleslit': 'if3',
+  'nuc-rutherford': 'if4',
+  'th-ideal-gas': 'thermo',
+  'ast-exoplanet': 'astro',
+  'aero-airfoil': 'aero',
+};
 
 const E = ACCENTS.electric.hex;
 const B = ACCENTS.magnetic.hex;
@@ -14,6 +28,10 @@ const N = ACCENTS.neutral.hex;
  * Calibrated physical accent lines on matte instrument grid (zero generic placeholders).
  */
 export function renderExperimentThumbnailSvg(expId: string): string {
+  const anatomyDom = ANATOMY_CARD_EXPS[expId];
+  if (anatomyDom) {
+    return renderDomainAnatomySvg(anatomyDom, 'sim-thumb-svg sim-thumb-anatomy');
+  }
   const grid = `
     <defs>
       <pattern id="g-${expId}" width="16" height="16" patternUnits="userSpaceOnUse">

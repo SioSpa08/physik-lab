@@ -16,7 +16,7 @@ import {
 import { DOMAIN_ACCENTS } from '../physics/curriculum/connectors';
 import { store, type TopicSubTab } from '../state/store';
 import { escapeAttr, setSafeHtml } from './domSafe';
-import { renderDomainMotifSvg } from './homeUI';
+import { renderDomainAnatomySvg } from './anatomy/domainInstruments';
 import { katexToHtml, renderRichMath } from './katexHelper';
 import { renderExperimentThumbnailSvg } from './simThumbnails';
 
@@ -43,6 +43,7 @@ function renderExperimentCard(exp: ExperimentSpec): string {
   return `
     <article class="sim-card ${capstone ? 'is-capstone' : app ? 'is-application' : abi ? '' : 'is-extension'}" data-open-exp="${exp.id}" tabindex="0" role="button" aria-label="${escapeAttr(exp.shortTitle)} öffnen" style="--dom-accent:${acc};">
       <div class="sim-card-thumb" style="border-top:2px solid ${acc};">
+        <span class="sim-fig-index" aria-hidden="true">FIG ${String(EXPERIMENTS.indexOf(exp) + 1).padStart(3, '0')}</span>
         ${renderExperimentThumbnailSvg(exp.id)}
         <div class="sim-card-thumb-badges">
           ${
@@ -252,7 +253,7 @@ export function renderTopicsLibrary(container: HTMLElement): void {
         <section class="discipline-section" style="--dom-accent:${acc};">
           <div class="discipline-section-head">
             <div class="discipline-section-title-group">
-              ${renderDomainMotifSvg(dom.id, acc)}
+              <div class="discipline-anatomy-icon">${renderDomainAnatomySvg(dom.id, 'discipline-anatomy-svg')}</div>
               <div>
                 <h2 class="discipline-section-title">${dom.title}</h2>
                 <div class="discipline-section-sub">${subtopics.map(cleanTopicGroupLabel).join(' · ')}</div>
@@ -284,7 +285,7 @@ export function renderTopicsLibrary(container: HTMLElement): void {
   setSafeHtml(
     container,
     `
-    <div class="library-shell">
+    <div class="library-shell iso">
       <div class="library-control-frame">
         <div class="library-header">
           <div class="library-title-group">
