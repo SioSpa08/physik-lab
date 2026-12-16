@@ -85,6 +85,28 @@ export async function loadHeroModel(modelFile: string, glassNodeNames: string[] 
           obj.userData.isHeroAsset = true;
           obj.userData.isEmissiveHero = isEmissive;
           obj.userData.isGlassHero = isGlass;
+
+          const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+          for (const mat of mats) {
+            if (!(mat instanceof THREE.MeshStandardMaterial)) continue;
+            if (isGlass) {
+              if (mat instanceof THREE.MeshPhysicalMaterial) {
+                mat.transmission = 0;
+              }
+              mat.transparent = true;
+              mat.opacity = 0.16;
+              mat.roughness = 0.14;
+              mat.metalness = 0.04;
+              mat.envMapIntensity = 0.45;
+              mat.side = THREE.FrontSide;
+              mat.depthWrite = false;
+              mat.color.setHex(0xd8e4ee);
+            } else if (!isEmissive) {
+              mat.envMapIntensity = 1.45;
+              mat.metalness = Math.min(mat.metalness, 0.78);
+              mat.roughness = Math.max(mat.roughness, 0.24);
+            }
+          }
         }
       });
 

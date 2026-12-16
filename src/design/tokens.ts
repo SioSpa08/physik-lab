@@ -228,16 +228,16 @@ export interface ThemePalette {
  */
 export const THEMES: Record<ThemeId, ThemePalette> = {
   obsidian: {
-    bgCanvas: '#090A0C',
-    bgSurface: '#0F1114',
-    bgElevated: '#15181D',
-    borderHairline: '#22262E',
-    borderStrong: '#343A46',
-    textPrimary: '#ECEFF4',
-    textSecondary: '#A4ABB8',
-    textMuted: '#8D96A6',
-    gridMajor: '#1D2129',
-    gridMinor: '#13161B',
+    bgCanvas: '#0A0A0B',
+    bgSurface: '#111113',
+    bgElevated: '#18181B',
+    borderHairline: '#252320',
+    borderStrong: '#3C3832',
+    textPrimary: '#EFECE6',
+    textSecondary: '#ABA69C',
+    textMuted: '#8B867D',
+    gridMajor: '#24221F',
+    gridMinor: '#171614',
   },
   daylight: {
     bgCanvas: '#F4F4F1',

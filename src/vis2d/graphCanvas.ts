@@ -533,11 +533,11 @@ export class GraphCanvas {
       ctx.fillText(readoutBadge, bx + 5, by + 8);
     }
 
-    // Axis labels (with real typographic subscripts)
+    // Axis labels (with real typographic subscripts — positioned cleanly above bottom edge)
     ctx.fillStyle = t.textMuted;
     const axisFont = '500 9.5px "IBM Plex Sans", sans-serif';
     ctx.textBaseline = 'bottom';
-    drawMathText(ctx, plot.xLabel, padL + plotW, cssH - 2, axisFont, 9.5, 'right');
+    drawMathText(ctx, plot.xLabel, padL + plotW * 0.5, cssH - 1, axisFont, 9.5, 'center');
 
     // Crisp rotated Y-axis label on far left with guaranteed clearance from Y-ticks
     if (showYLabel && plot.yLabel) {

@@ -708,16 +708,16 @@ export class SnapshotRenderer {
       const node = heroGroup.getObjectByName(gName);
       if (node) {
         node.visible = layers.cutawayMode !== 'hidden';
-        let targetOp = 0.34;
+        let targetOp = 0.22;
         if (layers.cutawayMode === 'transparent') {
-          targetOp = 0.11;
+          targetOp = 0.09;
         } else if (layers.cutawayMode === 'solid') {
-          targetOp = 0.38;
+          targetOp = 0.24;
         } else if (cameraPos) {
           node.getWorldPosition(this.tmpFocus);
           const dist = cameraPos.distanceTo(this.tmpFocus);
           const frac = THREE.MathUtils.clamp((dist - 1.4) / 3.0, 0, 1);
-          targetOp = THREE.MathUtils.lerp(0.12, 0.36, frac);
+          targetOp = THREE.MathUtils.lerp(0.09, 0.22, frac);
         }
         node.traverse((obj) => {
           if (obj instanceof THREE.Mesh) {

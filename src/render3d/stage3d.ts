@@ -106,7 +106,7 @@ export class Stage3D {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = this.isLiteGpu ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.06;
+    this.renderer.toneMappingExposure = 1.12;
     this.renderer.localClippingEnabled = true;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglLost, false);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglRestored, false);
@@ -116,13 +116,13 @@ export class Stage3D {
     this.pmremGenerator = new THREE.PMREMGenerator(this.renderer);
     this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
-    this.scene.environmentIntensity = initialTheme === 'obsidian' ? 0.88 : 0.78;
+    this.scene.environmentIntensity = initialTheme === 'obsidian' ? 1.05 : 0.82;
 
     // Precision 3-point photographic Oppenheimer lab studio lighting
-    this.hemiLight = new THREE.HemisphereLight(0xf4f2ec, 0x16181e, 0.50);
+    this.hemiLight = new THREE.HemisphereLight(0xf5f0e6, 0x1c1a18, 0.75);
     this.scene.add(this.hemiLight);
 
-    this.keyLight = new THREE.DirectionalLight(0xfff2dc, 1.38);
+    this.keyLight = new THREE.DirectionalLight(0xfff0d8, 1.85);
     this.keyLight.position.set(7.5, 12.5, 8.5);
     this.keyLight.castShadow = true;
     const shadowSize = this.isLiteGpu ? 1024 : 1536;
@@ -137,12 +137,12 @@ export class Stage3D {
     this.keyLight.shadow.bias = -0.00035;
     this.scene.add(this.keyLight);
 
-    this.rimLight = new THREE.DirectionalLight(0xbdd9f8, 0.72);
+    this.rimLight = new THREE.DirectionalLight(0xc4defa, 0.92);
     this.rimLight.position.set(-8.5, 7.2, -7.5);
     this.scene.add(this.rimLight);
 
-    this.fillLight = new THREE.DirectionalLight(0xf0e4d4, 0.24);
-    this.fillLight.position.set(-5.0, 3.2, 7.5);
+    this.fillLight = new THREE.DirectionalLight(0xf2e8da, 0.62);
+    this.fillLight.position.set(-5.5, 4.0, 8.5);
     this.scene.add(this.fillLight);
     void this.tryLoadStudioHdri();
 
@@ -271,15 +271,17 @@ export class Stage3D {
       this.fillLight.color.setHex(0xffd7a8);
       this.fillLight.intensity = 0.10;
     } else {
-      this.scene.environmentIntensity = 0.90;
-      this.renderer.toneMappingExposure = 1.06;
-      this.hemiLight.intensity = 0.50;
-      this.keyLight.color.setHex(0xfff2dc);
-      this.keyLight.intensity = 1.38;
-      this.rimLight.color.setHex(0xbdd9f8);
-      this.rimLight.intensity = 0.72;
-      this.fillLight.color.setHex(0xf0e4d4);
-      this.fillLight.intensity = 0.24;
+      this.scene.environmentIntensity = 1.05;
+      this.renderer.toneMappingExposure = 1.12;
+      this.hemiLight.color.setHex(0xf5f0e6);
+      this.hemiLight.groundColor.setHex(0x1c1a18);
+      this.hemiLight.intensity = 0.75;
+      this.keyLight.color.setHex(0xfff0d8);
+      this.keyLight.intensity = 1.85;
+      this.rimLight.color.setHex(0xc4defa);
+      this.rimLight.intensity = 0.92;
+      this.fillLight.color.setHex(0xf2e8da);
+      this.fillLight.intensity = 0.62;
     }
     this.dirty = true;
 
