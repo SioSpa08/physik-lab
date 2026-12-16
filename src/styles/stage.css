@@ -13,6 +13,7 @@
 .stage-column {
   flex: 1 1 auto;
   min-width: 0;
+  overflow: hidden;
   display: flex;
   flex-direction: column;
   background: var(--bg-canvas);
@@ -23,6 +24,9 @@
 .stage-toolbar {
   height: 36px;
   min-height: 36px;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--bg-surface);
   border-bottom: 1px solid var(--border-hairline);
   display: flex;

@@ -2037,24 +2037,32 @@ export function createCapTrainRuntime(): ExperimentRuntime {
 
       if (cfg.showFlow) {
         const turbScale = 0.45 + (cfg.turbulence / 22) * 1.15;
+        const sidewindTan = (cfg.sidewindKmh / 3.6) / Math.max(12, vRelMs);
+        const shapeWakeBoost = cfg.trainShape === 'boxfront' ? 1.65 : cfg.trainShape === 'shinkansen' ? 0.85 : 1.0;
         const sampleTrainFlow = (x: number, y0: number, z0: number): Vec3 => {
           const dxNose = x - 7.6;
           const upDecay = x > 7.6 ? Math.exp(-(dxNose * dxNose) / 10.24) : 0;
           const noseEnv = x <= 7.6 && x >= -21.7 ? Math.pow(Math.min(1, (7.6 - x) / 6.4), 0.58) : 0;
           const wakeEnv = x < -21.2 ? Math.min(1, (-21.2 - x) / 3.8) : 0;
-          const wakeAmp = wakeEnv * turbScale * (0.14 + (cfg.cwFactor - 0.18) * 1.15);
+          const wakeAmp = wakeEnv * turbScale * shapeWakeBoost * (0.16 + (cfg.cwFactor - 0.18) * 1.15);
           const wakeFreq = 0.24 * vRelMs;
           const wakeY = wakeAmp * Math.sin(x * 0.78 + t * wakeFreq + z0 * 0.95);
           const wakeZ = wakeAmp * 0.9 * Math.cos(x * 0.68 + t * wakeFreq + y0 * 0.82);
 
+          const xNorm = Math.max(0, Math.min(1, (12.5 - x) / 37.5));
+          const yNorm = Math.max(0, Math.min(1, y0 / 5.8));
+          const zNorm = Math.max(0, Math.min(1, (z0 + 3.2) / 6.4));
+          const [, lbmVy, lbmVz] = lbm.sampleVelocity(xNorm, yNorm, zNorm);
+
           const centerWeight = Math.exp(-(z0 * z0) / 1.85);
-          const pantoBump = x < -11.0 && x > -14.8 ? 0.78 * Math.exp(-Math.pow((x + 12.9) / 1.2, 2)) * centerWeight : 0;
+          const pantoBump = cfg.pantographOn && x < -11.0 && x > -14.8 ? 0.78 * Math.exp(-Math.pow((x + 12.9) / 1.2, 2)) * centerWeight : 0;
           const minRoofY = 0.85 + 3.28 * noseEnv * centerWeight + pantoBump;
-          const y = Math.max(0.42, y0 + upDecay * 0.58 * centerWeight + Math.max(0, minRoofY - y0) + wakeY);
+          const y = Math.max(0.42, y0 + upDecay * 0.58 * centerWeight + Math.max(0, minRoofY - y0) + wakeY + lbmVy * 0.45);
 
           const sideEnv = x <= 7.6 && x >= -21.7 ? 1.66 * noseEnv * Math.exp(-Math.pow((y0 - 2.2) / 1.9, 2)) : 0;
           const zSign = z0 === 0 ? 0 : Math.sign(z0);
-          const z = z0 + zSign * (upDecay * 0.44 + Math.max(0, sideEnv - Math.abs(z0)) * 0.95) + wakeZ;
+          const sideDrift = Math.max(0, 12.5 - x) * sidewindTan * 0.18;
+          const z = z0 + zSign * (upDecay * 0.44 + Math.max(0, sideEnv - Math.abs(z0)) * 0.95) + wakeZ + lbmVz * 0.45 + sideDrift;
           return [x, y, z];
         };
 
@@ -2131,8 +2139,39 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           });
         }
 
+        // Pantograph Strouhal helical vortex street
+        if (cfg.pantographOn) {
+          for (let v = 0; v < 2; v++) {
+            const pts: Vec3[] = [];
+            const sign = v === 0 ? 1 : -1;
+            for (let s = 0; s <= 28; s++) {
+              const u = s / 28;
+              const x = -12.9 - u * 12.5;
+              const r = 0.14 + u * 0.34 * turbScale;
+              const phi = u * 16 - t * Math.max(6, vRelMs * 0.35) + v * Math.PI;
+              pts.push([x, 4.68 + Math.sin(phi) * r, sign * 0.28 + Math.cos(phi) * r]);
+            }
+            trails.push({ id: `wind-panto-vortex-${v}`, points: pts, accent: 'lorentz', layer: 'fieldVectors' });
+          }
+        }
+
+        // Twin 3D counter-rotating trailing wake vortices behind tail
+        for (let w = 0; w < 4; w++) {
+          const pts: Vec3[] = [];
+          const zBase = w < 2 ? -1.1 : 1.1;
+          const dir = w % 2 === 0 ? 1 : -1;
+          for (let s = 0; s <= 24; s++) {
+            const u = s / 24;
+            const x = -21.4 - u * 7.0;
+            const r = (0.22 + u * 0.65) * shapeWakeBoost * (0.65 + 0.35 * turbScale);
+            const phi = dir * (u * 12 - t * Math.max(5, vRelMs * 0.28)) + w * 1.57;
+            pts.push([x, 2.15 + Math.sin(phi) * r, zBase + Math.cos(phi) * r]);
+          }
+          trails.push({ id: `wind-wake-vortex-${w}`, points: pts, accent: w % 2 === 0 ? 'lorentz' : 'magnetic', layer: 'fieldVectors' });
+        }
+
         const qDyn = 0.5 * 1.225 * vRelMs * vRelMs;
-        const stagR = Math.min(0.95, 0.38 + Math.sqrt(qDyn) * 0.005);
+        const stagR = Math.min(0.46, 0.26 + Math.sqrt(qDyn) * 0.0022);
         bodies.push({
           id: 'flow-stagnation',
           kind: 'sphere',

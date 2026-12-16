@@ -1408,6 +1408,62 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         }
       }
 
+      // Fan blade-tip helical swirl vortices inside bypass duct
+      for (let v = 0; v < 4; v++) {
+        const pts: Vec3[] = [];
+        const basePhi = (v / 4) * Math.PI * 2 + fanAngle;
+        for (let s = 0; s <= 24; s++) {
+          const u = s / 24;
+          const x = -1.25 + u * 3.1;
+          const r = outerR * (0.82 - u * 0.14);
+          const phi = basePhi + u * (3.2 + (c.throttlePct / 100) * 2.4);
+          pts.push([x, cy + Math.cos(phi) * r, Math.sin(phi) * r]);
+        }
+        trails.push({ id: `tf-tip-vortex-${v}`, points: pts, accent: 'magnetic', layer: 'fieldVectors' });
+      }
+
+      // Annular combustor recirculation eddies
+      for (let e = 0; e < 6; e++) {
+        const ang = (e / 6) * Math.PI * 2 + t * 7.5;
+        const rEddy = 0.28 + 0.06 * Math.sin(t * 11 + e);
+        bodies.push({
+          id: `tf-comb-eddy-${e}`,
+          kind: 'sphere',
+          position: [0.42 + 0.14 * Math.cos(t * 9 + e), cy + Math.cos(ang) * rEddy, Math.sin(ang) * rEddy],
+          scale: [0.055, 0.055, 0.055],
+          material: 'glow:lorentz',
+          layer: 'fieldVectors',
+        });
+      }
+
+      // Kelvin-Helmholtz exhaust shear-layer vortex rings + helical shear trails
+      for (let k = 0; k < 6; k++) {
+        const u = (t * tfSpeed * 0.72 + k / 6) % 1;
+        const xRing = 1.9 + u * 2.9;
+        const rRing = 0.36 + u * 0.34;
+        bodies.push({
+          id: `tf-kh-ring-${k}`,
+          kind: 'torus',
+          position: [xRing, cy, 0],
+          rotation: [0, Math.PI / 2, 0],
+          scale: [rRing, rRing, 0.045],
+          material: u < 0.45 ? 'glow:lorentz' : 'translucent:electric',
+          layer: 'fieldVectors',
+        });
+      }
+      for (let sh = 0; sh < 4; sh++) {
+        const pts: Vec3[] = [];
+        const basePhi = (sh / 4) * Math.PI * 2;
+        for (let s = 0; s <= 20; s++) {
+          const u = s / 20;
+          const x = 1.85 + u * 3.0;
+          const r = 0.34 + u * 0.36 + 0.07 * Math.sin(u * 14 - t * 10 + sh);
+          const phi = basePhi + u * 5.0 - t * 4.5;
+          pts.push([x, cy + Math.cos(phi) * r, Math.sin(phi) * r]);
+        }
+        trails.push({ id: `tf-shear-${sh}`, points: pts, accent: sh % 2 === 0 ? 'lorentz' : 'electron', layer: 'fieldVectors' });
+      }
+
       const bprCurve: Array<[number, number]> = [];
       let maxTsfc = 24;
       for (let b = 0.5; b <= 12; b += 0.5) {

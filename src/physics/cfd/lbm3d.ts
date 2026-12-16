@@ -387,17 +387,34 @@ export class Lbm3DSolver {
     };
   }
 
+  public sampleVelocity(xNorm: number, yNorm: number, zNorm: number): [number, number, number] {
+    const x = Math.max(0, Math.min(this.nx - 1, Math.round(xNorm * (this.nx - 1))));
+    const y = Math.max(0, Math.min(this.ny - 1, Math.round(yNorm * (this.ny - 1))));
+    const z = Math.max(0, Math.min(this.nz - 1, Math.round(zNorm * (this.nz - 1))));
+    const c = (x * this.ny + y) * this.nz + z;
+    const invU = 1 / Math.max(1e-4, this.uInlet);
+    return [this.ux[c] * invU, this.uy[c] * invU, this.uz[c] * invU];
+  }
+
   public sampleCpProfileX(trainLenM = 50): Array<[number, number]> {
-    const pts: Array<[number, number]> = [];
-    const ySample = Math.min(this.ny - 2, Math.max(2, Math.floor(this.ny * 0.45)));
+    const raw: number[] = [];
+    const ySample = Math.min(this.ny - 2, Math.max(2, Math.floor(this.ny * 0.52)));
     const zSample = Math.floor(this.nz * 0.5);
     const qLat = Math.max(1e-6, 0.5 * this.uInlet * this.uInlet);
     for (let x = 0; x < this.nx; x++) {
       const c = (x * this.ny + ySample) * this.nz + zSample;
-      const cp = Math.max(-0.8, Math.min(1.05, ((this.rho[c] - 1.0) / 3) / qLat));
-      pts.push([(x / (this.nx - 1)) * trainLenM, cp]);
+      raw.push(Math.max(-0.65, Math.min(1.0, ((this.rho[c] - 1.0) / 3) / qLat)));
     }
-    return pts;
+    // 3-pass smoothing filter to eliminate voxel stair-stepping
+    let cur = raw;
+    for (let pass = 0; pass < 3; pass++) {
+      const next = cur.slice();
+      for (let i = 1; i < cur.length - 1; i++) {
+        next[i] = 0.25 * cur[i - 1] + 0.5 * cur[i] + 0.25 * cur[i + 1];
+      }
+      cur = next;
+    }
+    return cur.map((cp, x) => [(x / (this.nx - 1)) * trainLenM, cp]);
   }
 
   public sampleChannelVelocityProfileY(): number[] {
