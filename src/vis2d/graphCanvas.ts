@@ -84,8 +84,8 @@ export class GraphCanvas {
       }
     }
 
-    // Bar chart mode (e.g. Momentum / Energy conservation, Mach-Zehnder probabilities)
-    if (plot.bars && plot.bars.length > 0) {
+    // Pure bar chart mode ONLY when there are no time-series curves to display!
+    if (plot.bars && plot.bars.length > 0 && plot.series.length === 0) {
       this.renderBars(ctx, plot, padL, padT, plotW, plotH, t);
       ctx.restore();
       return;

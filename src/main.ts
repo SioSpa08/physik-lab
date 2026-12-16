@@ -14,6 +14,7 @@ import { mountCommandPalette } from './ui/commandPalette';
 import { setSafeHtml } from './ui/domSafe';
 import { renderFormulaStudio } from './ui/formulaStudioUI';
 import { renderHomeView } from './ui/homeUI';
+import { ICONS } from './ui/icons';
 import { katexToHtml, renderRichMath } from './ui/katexHelper';
 import {
   renderActiveConfigStrip,
@@ -74,31 +75,38 @@ function bootstrap(): void {
   setSafeHtml(
     app,
     `
+    <a class="skip-link" href="#main-workspace">Zum Hauptinhalt springen</a>
     <header class="topbar">
       <div class="brand-group">
+        <button class="icon-btn nav-back-btn" id="btn-nav-back" title="Zurück (Alt+←)" aria-label="Zurück zur vorherigen Ansicht">${ICONS.back}<span class="nav-btn-label">Zurück</span></button>
         <button class="brand-home-btn" id="btn-brand-home" title="Startseite">
-          <div class="brand-mark">Φ</div>
+          <div class="brand-mark" aria-hidden="true">Φ</div>
           <span class="brand-title">Physik Lab</span>
         </button>
       </div>
 
       <nav class="mode-nav" aria-label="Hauptnavigation">
-        <button class="mode-btn" data-nav="home">Startseite</button>
-        <button class="mode-btn" data-nav="topics">Themen</button>
-        <button class="mode-btn" data-nav="formula">Formeln</button>
-        <button class="mode-btn" data-nav="mindmap">Mindmap</button>
+        <button class="mode-btn" data-nav="home">${ICONS.home}<span>Startseite</span></button>
+        <button class="mode-btn" data-nav="topics">${ICONS.topics}<span>Themen</span></button>
+        <button class="mode-btn" data-nav="formula">${ICONS.formula}<span>Formeln</span></button>
+        <button class="mode-btn" data-nav="mindmap">${ICONS.mindmap}<span>Mindmap</span></button>
       </nav>
 
       <div class="topbar-actions">
-        <button class="icon-btn" id="btn-cmd-open" title="Schnellsuche">Suche <kbd class="keycap">⌘K</kbd></button>
-        <button class="icon-btn" id="btn-theme-toggle" title="Farbschema wechseln">Obsidian</button>
+        <button class="icon-btn" id="btn-cmd-open" title="Schnellsuche (Strg/⌘+K)">${ICONS.search}<span>Suche</span> <kbd class="keycap">⌘K</kbd></button>
+        <button class="icon-btn" id="btn-shortcuts-open" title="Tastaturkürzel anzeigen (?)" aria-label="Tastaturkürzel anzeigen" aria-haspopup="dialog">${ICONS.keyboard}<kbd class="keycap">?</kbd></button>
+        <button class="icon-btn" id="btn-theme-toggle" title="Farbschema wechseln">${ICONS.moon}<span>Obsidian</span></button>
       </div>
     </header>
 
     <div class="topic-subbar hidden" id="topic-subbar">
       <div class="topic-subbar-left">
-        <button class="icon-btn" id="btn-back-topics" title="Zurück zu Themen">Themen</button>
-        <button class="icon-btn" id="btn-sidebar-toggle" title="Themenliste">Liste</button>
+        <button class="icon-btn" id="btn-back-topics" title="Zurück zur Themenübersicht">${ICONS.topics}<span>Themen</span></button>
+        <button class="icon-btn" id="btn-sidebar-toggle" title="Themenliste ein- oder ausblenden" aria-expanded="false" aria-controls="sidebar">${ICONS.list}<span>Liste</span></button>
+        <div class="tool-segment" role="group" aria-label="Versuch wechseln">
+          <button class="seg-btn" id="btn-exp-prev" title="Vorheriger Versuch ([)" aria-label="Vorheriger Versuch">${ICONS.prev}</button>
+          <button class="seg-btn" id="btn-exp-next" title="Nächster Versuch (])" aria-label="Nächster Versuch">${ICONS.next}</button>
+        </div>
         <span class="badge" id="topic-grade-badge">Q1</span>
         <span class="topic-subbar-title" id="topic-subbar-title"></span>
       </div>
@@ -111,16 +119,16 @@ function bootstrap(): void {
       </nav>
 
       <div class="topic-subbar-right">
-        <button class="icon-btn" id="btn-inspector-toggle" title="Vollbild-Fokus für die Bühne umschalten">Fokus</button>
+        <button class="icon-btn" id="btn-inspector-toggle" title="Vollbild-Fokus umschalten (F)" aria-pressed="false">${ICONS.focus}<span>Fokus</span></button>
       </div>
     </div>
 
-    <main class="workspace-shell">
+    <main class="workspace-shell" id="main-workspace" tabindex="-1">
       <section class="fullmode-panel" id="home-panel"></section>
       <section class="fullmode-panel hidden" id="topics-panel"></section>
       <section class="mindmap-shell hidden" id="mindmap-panel"></section>
 
-      <aside class="sidebar hidden" id="sidebar"></aside>
+      <aside class="sidebar hidden" id="sidebar" aria-label="Experiment-Navigation"></aside>
 
       <section class="lab-split hidden" id="lab-split">
         <div class="stage-column">
@@ -130,28 +138,28 @@ function bootstrap(): void {
             </div>
 
             <div class="viewport-tools-right">
-              <div class="tool-segment" aria-label="Wiedergabe">
+              <div class="tool-segment" role="group" aria-label="Wiedergabe">
                 <button class="seg-btn seg-btn-run hidden" id="btn-stage-run" title="Versuch mit aktuellen Werten starten">Starten</button>
-                <button class="seg-btn" id="btn-stage-play" title="Start / Pause">Pause</button>
+                <button class="seg-btn" id="btn-stage-play" title="Start / Pause (Leertaste)" aria-pressed="true">${ICONS.pause}<span>Pause</span></button>
                 <button class="seg-btn" id="btn-stage-speed" title="Simulationsgeschwindigkeit umschalten (0,1× bis 10×)">1×</button>
-                <button class="seg-btn" id="btn-stage-reset" title="Zurücksetzen">Reset</button>
+                <button class="seg-btn" id="btn-stage-reset" title="Zurücksetzen (R)">${ICONS.reset}<span>Reset</span></button>
               </div>
-              <div class="tool-segment hidden" id="view-switch-capsule">
-                <button class="seg-btn active" data-stage-view="3d">3D</button>
-                <button class="seg-btn" data-stage-view="2d">2D</button>
+              <div class="tool-segment hidden" id="view-switch-capsule" role="group" aria-label="Ansicht 3D oder 2D">
+                <button class="seg-btn active" data-stage-view="3d" title="3D-Ansicht (3)">3D</button>
+                <button class="seg-btn" data-stage-view="2d" title="2D-Ansicht (2)">2D</button>
               </div>
-              <button class="icon-btn" id="btn-layers-toggle" title="Ebenen und Transparenz">Ebenen</button>
-              <div class="tool-segment" id="zoom-capsule" aria-label="3D Zoom">
-                <button class="seg-btn" id="btn-zoom-out" title="Rauszoomen">−</button>
+              <button class="icon-btn" id="btn-layers-toggle" title="Ebenen und Transparenz (L)" aria-expanded="false" aria-controls="layer-drawer">${ICONS.layers}<span>Ebenen</span></button>
+              <div class="tool-segment" id="zoom-capsule" role="group" aria-label="3D Zoom">
+                <button class="seg-btn" id="btn-zoom-out" title="Rauszoomen" aria-label="Rauszoomen">−</button>
                 <span class="zoom-pct" id="zoom-pct">100%</span>
-                <button class="seg-btn" id="btn-zoom-in" title="Reinzoomen">+</button>
-                <button class="seg-btn" id="btn-zoom-fit" title="Gesamtansicht">⌖</button>
+                <button class="seg-btn" id="btn-zoom-in" title="Reinzoomen" aria-label="Reinzoomen">+</button>
+                <button class="seg-btn" id="btn-zoom-fit" title="Gesamtansicht" aria-label="Gesamtansicht">⌖</button>
               </div>
             </div>
           </div>
 
           <div class="stage-mode-bar hidden" id="stage-mode-bar"></div>
-          <div class="stage-validation-banner hidden" id="stage-validation-banner"></div>
+          <div class="stage-validation-banner hidden" id="stage-validation-banner" role="alert"></div>
 
           <div class="viewport-stage-row">
             <div class="viewport-wrap" id="viewport-wrap">
@@ -173,7 +181,7 @@ function bootstrap(): void {
                   <button class="focus-mini-btn hidden" id="btn-focus-cascade" title="Ableitungskaskade umschalten">Ableitung</button>
                   <button class="focus-mini-btn" id="btn-focus-graph-size" title="Graph vergrößern / verkleinern">Groß</button>
                   <button class="focus-mini-btn" id="btn-focus-graph-csv" title="Messwerte als CSV exportieren">CSV</button>
-                  <button class="focus-mini-btn" id="btn-focus-graph-close" title="Graph ausblenden">×</button>
+                  <button class="focus-mini-btn" id="btn-focus-graph-close" title="Graph ausblenden" aria-label="Graph ausblenden">×</button>
                 </div>
               </div>
               <div class="focus-graph-canvas-wrap">
@@ -190,12 +198,12 @@ function bootstrap(): void {
             <div class="focus-control-bar hidden" id="focus-control-bar"></div>
             <div class="telemetry-strip" id="telemetry-strip"></div>
             <div class="active-config-strip" id="active-config-strip"></div>
-            <div class="stage-status-bar" id="hud-exp-status"></div>
+            <div class="stage-status-bar" id="hud-exp-status" aria-live="polite"></div>
           </div>
         </div>
 
-        <aside class="right-column" id="right-column">
-          <div class="tab-bar" id="right-tab-bar"></div>
+        <aside class="right-column" id="right-column" aria-label="Steuerung und Auswertung">
+          <div class="tab-bar" id="right-tab-bar" role="tablist"></div>
           <div class="right-cockpit-controls hidden" id="right-cockpit-controls">
             <div class="graph-panel" id="graph-panel-host">
               <div class="graph-mode-switch hidden" id="graph-mode-switch">
@@ -215,11 +223,35 @@ function bootstrap(): void {
     </main>
 
     <div class="cmd-backdrop hidden" id="cmd-backdrop"></div>
+    <div class="shortcuts-backdrop hidden" id="shortcuts-backdrop" role="dialog" aria-modal="true" aria-labelledby="shortcuts-title">
+      <div class="shortcuts-modal">
+        <div class="shortcuts-head">
+          <h2 id="shortcuts-title">Tastaturbedienung</h2>
+          <button class="icon-btn" id="btn-shortcuts-close" aria-label="Schließen">×</button>
+        </div>
+        <div class="shortcuts-grid">
+          <div class="shortcut-row"><kbd class="keycap">Alt</kbd> + <kbd class="keycap">←</kbd><span>Zurück zur vorherigen Ansicht</span></div>
+          <div class="shortcut-row"><kbd class="keycap">⌘</kbd> / <kbd class="keycap">Strg</kbd> + <kbd class="keycap">K</kbd><span>Schnellsuche (Experimente &amp; Formeln)</span></div>
+          <div class="shortcut-row"><kbd class="keycap">Leertaste</kbd><span>Simulation starten / pausieren</span></div>
+          <div class="shortcut-row"><kbd class="keycap">R</kbd><span>Simulation zurücksetzen</span></div>
+          <div class="shortcut-row"><kbd class="keycap">F</kbd><span>Fokus-Modus (Vollbild-Bühne) umschalten</span></div>
+          <div class="shortcut-row"><kbd class="keycap">L</kbd><span>Ebenen- &amp; Gehäuse-Steuerung öffnen</span></div>
+          <div class="shortcut-row"><kbd class="keycap">2</kbd> / <kbd class="keycap">3</kbd><span>Zwischen 2D- und 3D-Ansicht wechseln</span></div>
+          <div class="shortcut-row"><kbd class="keycap">[</kbd> / <kbd class="keycap">]</kbd><span>Vorheriger / nächster Versuch</span></div>
+          <div class="shortcut-row"><kbd class="keycap">?</kbd><span>Diese Übersicht öffnen / schließen</span></div>
+          <div class="shortcut-row"><kbd class="keycap">Esc</kbd><span>Menüs, Ebenen oder Suche schließen</span></div>
+        </div>
+      </div>
+    </div>
   `
   );
 
   // DOM refs
   const homePanelEl = document.getElementById('home-panel')!;
+  const navBackBtn = document.getElementById('btn-nav-back') as HTMLButtonElement;
+  const shortcutsBackdropEl = document.getElementById('shortcuts-backdrop')!;
+  const shortcutsOpenBtn = document.getElementById('btn-shortcuts-open') as HTMLButtonElement;
+  const shortcutsCloseBtn = document.getElementById('btn-shortcuts-close') as HTMLButtonElement;
   const topicsPanelEl = document.getElementById('topics-panel')!;
   const mindmapPanelEl = document.getElementById('mindmap-panel')!;
   const topicSubbarEl = document.getElementById('topic-subbar')!;
@@ -570,12 +602,20 @@ function bootstrap(): void {
     const showSidebar = s.sidebarOpen && isTopicWorkspaceMode(s.mode);
     sidebarEl.classList.toggle('hidden', !showSidebar);
     sidebarBtn.classList.toggle('active-subtle', showSidebar);
+    sidebarBtn.setAttribute('aria-expanded', String(showSidebar));
   };
 
   const syncAllUI = () => {
     const s = store.get();
     document.documentElement.setAttribute('data-theme', s.theme);
-    themeBtn.textContent = s.theme === 'obsidian' ? 'Obsidian' : 'Daylight';
+    setSafeHtml(
+      themeBtn,
+      s.theme === 'obsidian' ? `${ICONS.moon}<span>Obsidian</span>` : `${ICONS.sun}<span>Daylight</span>`
+    );
+
+    const backEnabled = store.canGoBack() || s.mode !== 'home';
+    navBackBtn.disabled = !backEnabled;
+    navBackBtn.setAttribute('aria-disabled', String(!backEnabled));
 
     // Topbar 4-item active highlight (Startseite | Themen | Formeln | Mindmap)
     const activeTopNav =
@@ -587,7 +627,10 @@ function bootstrap(): void {
             ? 'formula'
             : 'topics';
     app.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.nav === activeTopNav);
+      const isAct = btn.dataset.nav === activeTopNav;
+      btn.classList.toggle('active', isAct);
+      if (isAct) btn.setAttribute('aria-current', 'page');
+      else btn.removeAttribute('aria-current');
     });
 
     const inTopic = isTopicWorkspaceMode(s.mode);
@@ -606,12 +649,17 @@ function bootstrap(): void {
       topicGradeBadgeEl.textContent = grade;
       setSafeHtml(topicSubbarTitleEl, renderRichMath(spec.shortTitle));
       app.querySelectorAll<HTMLButtonElement>('[data-subtab]').forEach((btn) => {
-        btn.classList.toggle('active', btn.dataset.subtab === s.mode);
+        const isAct = btn.dataset.subtab === s.mode;
+        btn.classList.toggle('active', isAct);
+        if (isAct) btn.setAttribute('aria-current', 'page');
+        else btn.removeAttribute('aria-current');
       });
       inspectorBtn.classList.toggle('hidden', !isStageMode);
       inspectorBtn.classList.toggle('active-subtle', !s.inspectorOpen && isStageMode);
-      inspectorBtn.textContent = s.inspectorOpen ? 'Fokus' : 'Cockpit';
-      stagePlayBtn.textContent = s.playing ? 'Pause' : 'Start';
+      inspectorBtn.setAttribute('aria-pressed', String(!s.inspectorOpen && isStageMode));
+      setSafeHtml(inspectorBtn, `${ICONS.focus}<span>${s.inspectorOpen ? 'Fokus' : 'Cockpit'}</span>`);
+      stagePlayBtn.setAttribute('aria-pressed', String(s.playing));
+      setSafeHtml(stagePlayBtn, s.playing ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.play}<span>Start</span>`);
       stageSpeedBtn.textContent = `${String(s.timeScale).replace('.', ',')}×`;
     }
 
@@ -628,6 +676,7 @@ function bootstrap(): void {
     } else if (isStageMode) {
       rightColumnEl.classList.toggle('hidden', !s.inspectorOpen);
       btnLayersToggle.classList.toggle('active-subtle', s.layerDrawerOpen);
+      btnLayersToggle.setAttribute('aria-expanded', String(s.layerDrawerOpen));
 
       latestSnapshot = getActiveRuntimeAndSnap();
       const has2D = Boolean(latestSnapshot.view2D);
@@ -654,7 +703,7 @@ function bootstrap(): void {
       btnLayersToggle.classList.toggle('hidden', effectiveView !== '3d');
       layerDrawerEl.classList.toggle('hidden', !s.layerDrawerOpen || effectiveView !== '3d');
       if (s.layerDrawerOpen && effectiveView === '3d') {
-        renderLayerDrawer(layerDrawerEl);
+        renderLayerDrawer(layerDrawerEl, latestSnapshot);
       }
 
       if (effectiveView === '2d') {
@@ -733,6 +782,10 @@ function bootstrap(): void {
     });
   });
 
+  navBackBtn.addEventListener('click', () => {
+    store.goBack();
+  });
+
   document.getElementById('btn-brand-home')?.addEventListener('click', () => {
     store.update({ mode: 'home' });
   });
@@ -740,6 +793,116 @@ function bootstrap(): void {
   // Topic Sub-Bar bindings
   document.getElementById('btn-back-topics')?.addEventListener('click', () => {
     store.update({ mode: 'topics' });
+  });
+
+  document.getElementById('btn-exp-prev')?.addEventListener('click', () => {
+    store.stepExperiment(-1);
+  });
+  document.getElementById('btn-exp-next')?.addEventListener('click', () => {
+    store.stepExperiment(1);
+  });
+
+  const setShortcutsOpen = (open: boolean) => {
+    shortcutsBackdropEl.classList.toggle('hidden', !open);
+    if (open) {
+      shortcutsCloseBtn.focus();
+    } else {
+      shortcutsOpenBtn.focus();
+    }
+  };
+  shortcutsOpenBtn.addEventListener('click', () => {
+    setShortcutsOpen(shortcutsBackdropEl.classList.contains('hidden'));
+  });
+  shortcutsCloseBtn.addEventListener('click', () => setShortcutsOpen(false));
+  shortcutsBackdropEl.addEventListener('click', (e) => {
+    if (e.target === shortcutsBackdropEl) setShortcutsOpen(false);
+  });
+
+  // Complete WCAG 2.2 AA Keyboard-Only Shortcuts
+  document.addEventListener('keydown', (e) => {
+    const target = e.target as HTMLElement | null;
+    const isTyping =
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target instanceof HTMLSelectElement ||
+      Boolean(target?.isContentEditable);
+
+    // Alt + ArrowLeft = Universal Back navigation (even outside stage!)
+    if (e.altKey && e.key === 'ArrowLeft') {
+      e.preventDefault();
+      store.goBack();
+      return;
+    }
+
+    if (e.key === 'Escape') {
+      if (!shortcutsBackdropEl.classList.contains('hidden')) {
+        e.preventDefault();
+        setShortcutsOpen(false);
+        return;
+      }
+      const s = store.get();
+      if (s.layerDrawerOpen) {
+        e.preventDefault();
+        store.update({ layerDrawerOpen: false });
+        btnLayersToggle.focus();
+        return;
+      }
+      if (s.sidebarOpen) {
+        e.preventDefault();
+        store.update({ sidebarOpen: false });
+        sidebarBtn.focus();
+        return;
+      }
+      if (s.selectedVectorId) {
+        e.preventDefault();
+        store.update({ selectedVectorId: null });
+        return;
+      }
+    }
+
+    if (isTyping || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (store.get().cmdOpen) return;
+
+    if (e.key === '?') {
+      e.preventDefault();
+      setShortcutsOpen(shortcutsBackdropEl.classList.contains('hidden'));
+      return;
+    }
+
+    const s = store.get();
+    const isStageMode = s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox';
+    if (!isStageMode) return;
+
+    const isInteractiveEl =
+      target instanceof HTMLButtonElement || target instanceof HTMLAnchorElement || target?.getAttribute('role') === 'button';
+
+    if (e.code === 'Space' && !isInteractiveEl) {
+      e.preventDefault();
+      store.update({ playing: !s.playing });
+    } else if (e.key === 'r' || e.key === 'R') {
+      e.preventDefault();
+      resetActiveSim();
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      store.update({ inspectorOpen: !s.inspectorOpen });
+    } else if (e.key === 'l' || e.key === 'L') {
+      if (s.stageView === '3d') {
+        e.preventDefault();
+        store.update({ layerDrawerOpen: !s.layerDrawerOpen });
+      }
+    } else if (e.key === '2' && latestSnapshot.view2D && !latestSnapshot.only2D) {
+      e.preventDefault();
+      store.update({ stageView: '2d' });
+    } else if (e.key === '3' && latestSnapshot.view2D && !latestSnapshot.only2D) {
+      e.preventDefault();
+      store.update({ stageView: '3d' });
+    } else if (e.key === '[') {
+      e.preventDefault();
+      store.stepExperiment(-1);
+    } else if (e.key === ']') {
+      e.preventDefault();
+      store.stepExperiment(1);
+    }
   });
 
   app.querySelectorAll<HTMLButtonElement>('[data-subtab]').forEach((btn) => {

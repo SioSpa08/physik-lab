@@ -382,14 +382,55 @@ export function renderExpansion2DA(
         drawResistor(rightX, (midY + botY) * 0.5, true, 'R₄', `${d.r4} Ω`);
       }
 
-      // Animated current dots flowing from + to - along top wire
-      const dotCount = 5;
-      for (let i = 0; i < dotCount; i++) {
-        const u = ((d.time * 0.45 * Math.min(3, d.iTotalMa / 25) + i / dotCount) % 1 + 1) % 1;
+      // Source polarity symbols (+ top, - bottom)
+      ctx.fillStyle = ACCENTS.lorentz.hex;
+      drawMathText(ctx, '+', leftX - 18, midY - 24, MONO_SM, 11, 'center');
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      drawMathText(ctx, '−', leftX - 18, midY + 32, MONO_SM, 11, 'center');
+
+      // Animated current dots & technical current direction arrows I (+ → −) across ALL active branches!
+      const drawCurrentSegment = (x1: number, y1: number, x2: number, y2: number, speedScale: number, count: number, color = ACCENTS.motion.hex) => {
+        if (speedScale < 0.04) return;
+        for (let i = 0; i < count; i++) {
+          const u = ((d.time * 0.45 * Math.min(3.2, speedScale) + i / count) % 1 + 1) % 1;
+          ctx.fillStyle = color;
+          ctx.beginPath();
+          ctx.arc(x1 + u * (x2 - x1), y1 + u * (y2 - y1), 3.2, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+      const baseSpeed = d.iTotalMa / 25;
+      drawCurrentSegment(leftX, topY, midX, topY, baseSpeed, 4);
+      drawCurrentSegment(midX, botY, leftX, botY, baseSpeed, 4);
+      drawCurrentSegment(midX, topY, midX, botY, baseSpeed * 0.75, 4);
+      // Labeled technical current arrow I_ges on top rail
+      drawVecArrow(ctx, leftX + 26, topY - 12, leftX + 86, topY - 12, ACCENTS.motion.hex, 2);
+      ctx.fillStyle = ACCENTS.motion.hex;
+      drawMathText(ctx, `I_ges = ${d.iTotalMa.toFixed(1).replace('.', ',')} mA`, leftX + 92, topY - 9, MONO_XS, 9, 'left');
+
+      if (d.mode === 'divider') {
+        if (d.loadConnected) {
+          drawCurrentSegment(midX, midY, rightX, midY, baseSpeed * 0.55, 3, ACCENTS.electric.hex);
+          drawCurrentSegment(rightX, midY, rightX, botY, baseSpeed * 0.55, 3, ACCENTS.electric.hex);
+          drawCurrentSegment(rightX, botY, midX, botY, baseSpeed * 0.55, 3, ACCENTS.electric.hex);
+          drawVecArrow(ctx, midX + 34, midY + 14, midX + 88, midY + 14, ACCENTS.electric.hex, 1.8);
+          ctx.fillStyle = ACCENTS.electric.hex;
+          drawMathText(ctx, 'I_Last', midX + 60, midY + 26, MONO_XS, 8.8, 'center');
+        }
+        drawVecArrow(ctx, midX - 24, (midY + botY) * 0.5 - 18, midX - 24, (midY + botY) * 0.5 + 18, ACCENTS.motion.hex, 1.8);
         ctx.fillStyle = ACCENTS.motion.hex;
-        ctx.beginPath();
-        ctx.arc(leftX + u * (midX - leftX), topY, 3.2, 0, Math.PI * 2);
-        ctx.fill();
+        drawMathText(ctx, 'I₂', midX - 34, (midY + botY) * 0.5 + 3, MONO_XS, 8.8, 'right');
+      } else {
+        // Wheatstone right branch + bridge current indicator when unbalanced
+        drawCurrentSegment(midX, topY, rightX, topY, baseSpeed * 0.5, 3);
+        drawCurrentSegment(rightX, topY, rightX, botY, baseSpeed * 0.5, 4);
+        drawCurrentSegment(rightX, botY, midX, botY, baseSpeed * 0.5, 3);
+        if (!d.balanced && Math.abs(d.uBridgeV) > 0.05) {
+          const dir = d.uBridgeV > 0 ? 1 : -1;
+          drawVecArrow(ctx, (midX + rightX) * 0.5 - dir * 32, midY - 34, (midX + rightX) * 0.5 + dir * 32, midY - 34, ACCENTS.lorentz.hex, 2);
+          ctx.fillStyle = ACCENTS.lorentz.hex;
+          drawMathText(ctx, 'I_Brücke', (midX + rightX) * 0.5, midY - 42, MONO_XS, 8.8, 'center');
+        }
       }
       return true;
     }

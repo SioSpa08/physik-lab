@@ -347,10 +347,10 @@ export function createCapacitorRuntime(): ExperimentRuntime {
         // Bottom (-) and Top (+) machined aluminum plates
         { id: 'plate-bot', kind: 'box', position: [0, yBot, 0], scale: [plateW, 0.1, 2.2], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'plate-top', kind: 'box', position: [0, yTop, 0], scale: [plateW, 0.1, 2.2], material: 'brushedAlu', layer: 'apparatus' },
-        // Insulated side pillar + precision brass micrometer screw holding top plate cleanly outside footprint
-        ...buildLabStand('cap-st-t', plateW * 0.5 + 0.42, 0, yTop + 0.34, 0.28),
-        { id: 'cap-arm-t', kind: 'box', position: [plateW * 0.5 + 0.21, yTop, 0], scale: [0.46, 0.09, 0.16], material: 'ceramicWhite', layer: 'apparatus' },
-        { id: 'cap-micro-knob', kind: 'cylinder', position: [plateW * 0.5 + 0.42, yTop + 0.4, 0], scale: [0.14, 0.12, 0.14], material: 'brass', layer: 'apparatus' },
+        // Insulated rear pillar + precision brass micrometer screw holding top plate cleanly behind sliding dielectric path!
+        ...buildLabStand('cap-st-t', 0, -1.48, yTop + 0.34, 0.28),
+        { id: 'cap-arm-t', kind: 'box', position: [0, yTop, -1.28], scale: [0.18, 0.09, 0.46], material: 'ceramicWhite', layer: 'apparatus' },
+        { id: 'cap-micro-knob', kind: 'cylinder', position: [0, yTop + 0.4, -1.48], scale: [0.14, 0.12, 0.14], material: 'brass', layer: 'apparatus' },
         // Red (+) and Blue (-) polarity strips & 4 mm brass banana posts on plate tabs
         { id: 'pol-pos', kind: 'box', position: [0, yTop + 0.06, 1.06], scale: [plateW * 0.9, 0.03, 0.08], material: 'enamelRed', layer: 'apparatus' },
         { id: 'pol-neg', kind: 'box', position: [0, yBot - 0.06, 1.06], scale: [plateW * 0.9, 0.03, 0.08], material: 'enamelBlue', layer: 'apparatus' },
@@ -629,9 +629,13 @@ export function createMillikanRuntime(): ExperimentRuntime {
       const ratio = fEl / Math.max(1e-30, fG);
       const vectors: Vector3D[] = [
         { id: 'm-fg', origin: [0, y, 0], dir: [0, -1, 0], length: 0.68, accent: 'neutral', label: '\\vec{F}_{\\text{G}}', layer: 'forceVectors', formula: 'F_{\\text{G}} = \\frac{4}{3} \\pi r^3 \\rho_{\\text{Öl}} g', description: 'Gewichtskraft des geladenen Öltröpfchens.' },
-        { id: 'm-fel', origin: [0, y, 0], dir: [0, Math.sign(uEff || 1), 0], length: Math.min(1.25, 0.68 * Math.abs(ratio)), accent: 'forceEl', label: '\\vec{F}_{\\text{el}}', layer: 'forceVectors', formula: 'F_{\\text{el}} = q \\cdot E = n \\cdot e \\cdot \\frac{U}{d}', description: 'Elektrische Feldkraft im homogenen Plattenkondensator.' },
-        { id: 'm-efield', origin: [1.15, 2.55, 0], dir: [0, uEff >= 0 ? -1 : 1, 0], length: 1.65, accent: 'electric', label: '\\vec{E}', layer: 'fieldVectors', formula: 'E = \\frac{U}{d}', description: 'Homogenes elektrisches Feld zwischen den Kondensatorplatten.' },
       ];
+      if (Math.abs(uEff) >= 1) {
+        vectors.push(
+          { id: 'm-fel', origin: [0, y, 0], dir: [0, Math.sign(uEff), 0], length: Math.min(1.25, 0.68 * Math.abs(ratio)), accent: 'forceEl', label: '\\vec{F}_{\\text{el}}', layer: 'forceVectors', formula: 'F_{\\text{el}} = q \\cdot E = n \\cdot e \\cdot \\frac{U}{d}', description: 'Elektrische Feldkraft im homogenen Plattenkondensator.' },
+          { id: 'm-efield', origin: [1.15, uEff > 0 ? 2.55 : 0.9, 0], dir: [0, uEff > 0 ? -1 : 1, 0], length: 1.65, accent: 'electric', label: '\\vec{E}', layer: 'fieldVectors', formula: 'E = \\frac{U}{d}', description: 'Homogenes elektrisches Feld zwischen den Kondensatorplatten.' }
+        );
+      }
       if (buoyancy) {
         vectors.push({
           id: 'm-fa',
@@ -766,9 +770,9 @@ export function createHallCoilRuntime(): ExperimentRuntime {
       const bodies: SceneBody3D[] = [
         // Precision machined baseplate flush at y = 0
         { id: 'hall-base', kind: 'box', position: [0, 0.06, 0], scale: [7.2, 0.12, 3.8], material: 'bakeliteDark', layer: 'apparatus' },
-        // Solenoid mount cradles
-        { id: 'sol-mount-l', kind: 'box', position: [-2.85, 0.54, -0.9], scale: [0.22, 0.84, 1.1], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'sol-mount-r', kind: 'box', position: [-0.15, 0.54, -0.9], scale: [0.22, 0.84, 1.1], material: 'darkSteel', layer: 'apparatus' },
+        // Solenoid mount cradles seated cleanly beneath coil outer radius (y = 0.12..0.58)
+        { id: 'sol-mount-l', kind: 'box', position: [-2.85, 0.36, -0.9], scale: [0.22, 0.48, 1.1], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'sol-mount-r', kind: 'box', position: [-0.15, 0.36, -0.9], scale: [0.22, 0.48, 1.1], material: 'darkSteel', layer: 'apparatus' },
         // Real wound copper solenoid coil on left-center (x = -1.5)
         {
           id: 'solenoid-winding',
@@ -833,9 +837,10 @@ export function createHallCoilRuntime(): ExperimentRuntime {
         },
         { id: 'hall-lead-l', kind: 'box', position: [-1.08, 1.25, 0.95], scale: [0.18, plateDVis + 0.05, plateWVis], material: 'brushedCopper', layer: 'apparatus' },
         { id: 'hall-lead-r', kind: 'box', position: [2.28, 1.25, 0.95], scale: [0.18, plateDVis + 0.05, plateWVis], material: 'brushedCopper', layer: 'apparatus' },
-        // Transverse Hall voltage brass pickoff contacts & banana terminals
-        { id: 'hall-v-f', kind: 'cylinder', position: [0.6, 1.25, 0.95 + plateWVis * 0.5 + 0.1], rotation: [Math.PI / 2, 0, 0], scale: [0.055, 0.2, 0.055], material: uH_mV >= 0 ? 'enamelRed' : 'enamelBlue', layer: 'apparatus' },
-        { id: 'hall-v-b', kind: 'cylinder', position: [0.6, 1.25, 0.95 - plateWVis * 0.5 - 0.1], rotation: [Math.PI / 2, 0, 0], scale: [0.055, 0.2, 0.055], material: uH_mV >= 0 ? 'enamelBlue' : 'enamelRed', layer: 'apparatus' },
+        // Transverse Hall voltage brass pickoff contacts matching exact edge charge polarity:
+        // For electrons (uH_mV < 0), back (-z) is negative (blue) and front (+z) is positive (red)!
+        { id: 'hall-v-f', kind: 'cylinder', position: [0.6, 1.25, 0.95 + plateWVis * 0.5 + 0.1], rotation: [Math.PI / 2, 0, 0], scale: [0.055, 0.2, 0.055], material: uH_mV < 0 ? 'enamelRed' : 'enamelBlue', layer: 'apparatus' },
+        { id: 'hall-v-b', kind: 'cylinder', position: [0.6, 1.25, 0.95 - plateWVis * 0.5 - 0.1], rotation: [Math.PI / 2, 0, 0], scale: [0.055, 0.2, 0.055], material: uH_mV < 0 ? 'enamelBlue' : 'enamelRed', layer: 'apparatus' },
         ...buildBananaPost('hall-bp-i1', -1.08, 0.12, 1.62, 'pos'),
         ...buildBananaPost('hall-bp-i2', 2.28, 0.12, 1.62, 'neg'),
       ];
@@ -1046,10 +1051,13 @@ export function createParticleBeamRuntime(
         });
 
         const plateXStart = gun.anodeExitX + 0.34;
-        const plateLenVis = 1.45 + ((plateLenCm - 4) / 8) * 1.1;
+        const screenX = 3.55;
+        // Unified horizontal spatial scale across plates + drift zone -> ZERO slope kink at plate exit!
+        const totalHorizM = lM + screenDistM;
+        const scaleX = (screenX - 0.01 - plateXStart) / Math.max(0.05, totalHorizM);
+        const plateLenVis = lM * scaleX;
         const plateXEnd = plateXStart + plateLenVis;
         const plateMidX = (plateXStart + plateXEnd) * 0.5;
-        const screenX = 3.55;
         const gapVis = 0.64 + ((dCm - 2) / 6) * 0.66;
 
         const beamPts: Vec3[] = [];
@@ -2214,7 +2222,7 @@ export function createRCRLRuntime(): ExperimentRuntime {
       const res = stepCircuitMNA(elements, 4, t, dt);
       t += dt;
       lastU = res.nodeVoltages[3] ?? 0;
-      lastI = res.branchCurrents['R1'] ?? 0;
+      lastI = cfg.mode === 'RL' ? (res.branchCurrents['L1'] ?? res.branchCurrents['R1'] ?? 0) : (res.branchCurrents['R1'] ?? 0);
       spikeFlash = Math.max(0, spikeFlash - dt * 1.8);
       xenonFlash = Math.max(0, xenonFlash - dt * 2.4);
       // Integrate live current into charge-carrier drift phase along the circuit wires!
@@ -2493,7 +2501,9 @@ export function createRCRLRuntime(): ExperimentRuntime {
             ? { label: 'Ladezustand SoC', value: socPct.toFixed(0), unit: '%', accent: socPct > 75 ? 'forceEl' : 'electric' }
             : sourceModel === 'flash'
               ? { label: 'Blitz-Energie $W$', value: energyMj.toFixed(0), unit: 'mJ', accent: xenonFlash > 0.12 ? 'lorentz' : 'electric' }
-              : { label: 'Glimmlampe', value: spikeFlash > 0.12 ? 'ZÜNDET!' : 'aus', unit: '', accent: spikeFlash > 0.12 ? 'lorentz' : 'neutral' },
+              : mode === 'RL'
+                ? { label: 'Glimmlampe', value: spikeFlash > 0.12 ? 'ZÜNDET!' : 'aus', unit: '', accent: spikeFlash > 0.12 ? 'lorentz' : 'neutral' }
+                : { label: 'Feldenergie $W_{\\text{el}}$', value: energyMj.toFixed(1).replace('.', ','), unit: 'mJ', accent: 'forceEl' },
         ],
         causalStepIndex: spikeFlash > 0.12 || xenonFlash > 0.12 ? 3 : closed ? 1 : 2,
         statusText:

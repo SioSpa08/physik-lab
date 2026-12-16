@@ -746,6 +746,8 @@ export type View2DSpec =
         fWeightKn: number;
         fThrustKn: number;
         fBrakeKn: number;
+        fDragKn?: number;
+        touchdownTime?: number;
         reverserOn: boolean;
         spoilersOn: boolean;
         overrun: boolean;

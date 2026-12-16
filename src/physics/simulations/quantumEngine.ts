@@ -228,17 +228,18 @@ export function createPhotoEffectRuntime(): ExperimentRuntime {
 
       const vectors: Vector3D[] = [];
       if (uCounter > 0.05) {
+        // Braking force F_el = q·E = -e·E must point in -x => E points in +x (from + cathode toward - anode)!
         vectors.push({
           id: 'counter-e-field',
-          origin: [1.4, 2.55, 0],
-          dir: [-1, 0, 0],
+          origin: [-1.2, 2.55, 0],
+          dir: [1, 0, 0],
           length: Math.min(2.4, 0.5 + uCounter * 0.45),
           accent: 'electric',
           label: '\\vec{E}_{\\text{G}}',
           layer: 'fieldVectors',
           formula: 'E_{\\text{kin,max}} = h \\cdot f - W_{\\text{A}} = e \\cdot U_{\\text{g}}',
           magnitudeText: `U_g = ${uCounter.toFixed(2).replace('.', ',')} V`,
-          description: 'Elektrisches Gegenfeld zwischen Anode und Kathode: bremst die Fotoelektronen ab, bis bei U_g = E_kin,max / e der Strom I = 0 wird.',
+          description: 'Elektrisches Gegenfeld (Kathode → Anode, +x): übt auf negative Elektronen eine bremsende Kraft −e·E in −x-Richtung aus.',
         });
       }
       if (eKinEv > 0.01) {
@@ -1269,12 +1270,12 @@ export function createMachZehnderHeisenbergRuntime(): ExperimentRuntime {
         ...buildLabStand('mz-st-d2', 1.8, -3.5, 0.82, 0.28),
         // Source
         { id: 'mz-src', kind: 'cylinder', position: [-3.8, 1.3, 1.6], rotation: [0, 0, Math.PI / 2], scale: [0.22, 0.9, 0.22], material: 'darkSteel', layer: 'apparatus' },
-        // BS1 at (-1.8, 1.3, 1.6)
-        { id: 'bs1', kind: 'box', position: [-1.8, 1.3, 1.6], rotation: [0, Math.PI / 4, 0], scale: [0.08, 1.2, 1.1], material: 'labGlass', layer: 'housing' },
-        // Mirror M1 at (-1.8, 1.3, -1.6)
-        { id: 'm1', kind: 'box', position: [-1.8, 1.3, -1.6], rotation: [0, Math.PI / 4, 0], scale: [0.12, 1.2, 1.2], material: 'brushedAlu', layer: 'apparatus' },
-        // Mirror M2 at (1.8, 1.3, 1.6)
-        { id: 'm2', kind: 'box', position: [1.8, 1.3, 1.6], rotation: [0, Math.PI / 4, 0], scale: [0.12, 1.2, 1.2], material: 'brushedAlu', layer: 'apparatus' },
+        // BS1 at (-1.8, 1.3, 1.6): normal (-0.707, 0, -0.707) reflects +x -> -z cleanly!
+        { id: 'bs1', kind: 'box', position: [-1.8, 1.3, 1.6], rotation: [0, -Math.PI / 4, 0], scale: [0.08, 1.2, 1.1], material: 'labGlass', layer: 'housing' },
+        // Mirror M1 at (-1.8, 1.3, -1.6): reflects -z -> +x cleanly!
+        { id: 'm1', kind: 'box', position: [-1.8, 1.3, -1.6], rotation: [0, -Math.PI / 4, 0], scale: [0.12, 1.2, 1.2], material: 'brushedAlu', layer: 'apparatus' },
+        // Mirror M2 at (1.8, 1.3, 1.6): reflects +x -> -z cleanly!
+        { id: 'm2', kind: 'box', position: [1.8, 1.3, 1.6], rotation: [0, -Math.PI / 4, 0], scale: [0.12, 1.2, 1.2], material: 'brushedAlu', layer: 'apparatus' },
         // Phase plate in upper arm
         { id: 'phase-plate', kind: 'box', position: [0, 1.3, -1.6], scale: [0.22, 1.1, 0.8], material: 'dielectricGlass', layer: 'housing' },
         // Detector D1 (right)
@@ -1290,7 +1291,7 @@ export function createMachZehnderHeisenbergRuntime(): ExperimentRuntime {
             id: 'bs2',
             kind: 'box',
             position: [1.8, 1.3, -1.6],
-            rotation: [0, Math.PI / 4, 0],
+            rotation: [0, -Math.PI / 4, 0],
             scale: [0.08, 1.2, 1.1],
             material: 'labGlass',
             layer: 'housing',
@@ -1298,16 +1299,33 @@ export function createMachZehnderHeisenbergRuntime(): ExperimentRuntime {
         );
       }
       if (pathDetector) {
-        bodies.push({
-          id: 'mz-path-det',
-          kind: 'box',
-          position: [0.0, 1.3, 1.6],
-          scale: [0.4, 1.1, 0.65],
-          material: 'glow:lorentz',
-        });
+        bodies.push(
+          ...buildLabStand('mz-st-pd', 0.0, 1.6, 0.72, 0.24),
+          {
+            id: 'mz-path-det',
+            kind: 'box',
+            position: [0.0, 1.3, 1.6],
+            scale: [0.4, 1.1, 0.65],
+            material: 'glow:lorentz',
+          }
+        );
+      }
+      if (quantumEraser && pathDetector) {
+        bodies.push(
+          ...buildLabStand('mz-st-qe', 1.8, -0.35, 0.72, 0.22),
+          {
+            id: 'mz-eraser',
+            kind: 'box',
+            position: [1.8, 1.3, -0.35],
+            rotation: [0, 0, Math.PI / 4],
+            scale: [0.65, 0.9, 0.08],
+            material: 'glow:motion',
+            layer: 'measuring',
+          }
+        );
       }
 
-      // Single photon pulse traveling through both arms simultaneously (or one arm)
+      // Single photon pulse traveling through both arms simultaneously (when interfering) or marked path
       const phasePulse = (t * 0.9) % 1;
       const pArm1: Vec3 =
         phasePulse < 0.5
@@ -1319,7 +1337,7 @@ export function createMachZehnderHeisenbergRuntime(): ExperimentRuntime {
           : [1.8, 1.3, 1.6 - (phasePulse - 0.5) * 2 * 3.2];
 
       bodies.push({ id: 'ph-arm1', kind: 'sphere', position: pArm1, scale: [0.13, 0.13, 0.13], material: 'glow:magnetic' });
-      if (!pathDetector) {
+      if (!pathDetector || quantumEraser) {
         bodies.push({ id: 'ph-arm2', kind: 'sphere', position: pArm2, scale: [0.13, 0.13, 0.13], material: 'glow:magnetic' });
       }
 
@@ -1555,17 +1573,20 @@ export function createComptonRuntime(): ExperimentRuntime {
         },
       ];
       if (thetaDeg > 2) {
+        // Exact vector momentum conservation: |p_e| / |p_gamma| = sqrt(1 + (E'/E)^2 - 2 (E'/E) cos θ)!
+        const pRatio = eOutKeV / Math.max(0.1, eInKeV);
+        const peRel = Math.hypot(1 - pRatio * Math.cos(thetaRad), pRatio * Math.sin(thetaRad));
         vectors.push({
           id: 'cmp-pe',
           origin: [0, cy, 0],
           dir: [Math.cos(phiRad), -Math.sin(phiRad), 0],
-          length: Math.max(0.32, Math.min(1.6, 0.35 + (eKinElecKeV / Math.max(0.5, eInKeV)) * 4.5)),
+          length: Math.max(0.24, Math.min(2.8, 1.5 * peRel)),
           accent: 'motion',
           label: '\\vec{p}_{\\text{e}}',
           layer: 'kinematicVectors',
           formula: '\\vec{p}_{\\gamma} = \\vec{p}\'_{\\gamma} + \\vec{p}_{\\text{e}}',
           magnitudeText: `E_kin = ${eKinElecKeV.toFixed(2).replace('.', ',')} keV`,
-          description: 'Rückstoßimpuls des getroffenen Elektrons: sichert Impuls- und Energieerhaltung beim Quantenstoß.',
+          description: 'Rückstoßimpuls des getroffenen Elektrons: schließt das Impulsdreieck exakt (p_γ = p\'_γ + p_e).',
         });
       }
 

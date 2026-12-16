@@ -1223,7 +1223,7 @@ export class Stage2D {
     ctx.textAlign = 'left';
     if (spec.subtitle) {
       ctx.fillStyle = t.textSecondary;
-      ctx.fillText(spec.subtitle, padX, padY - 10);
+      drawMathText(ctx, spec.subtitle, padX, padY - 10, '400 10px "JetBrains Mono", monospace', 10, 'left');
     }
   }
 

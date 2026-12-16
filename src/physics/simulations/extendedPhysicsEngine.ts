@@ -37,9 +37,10 @@ export function createLeiterschaukelRuntime(): ExperimentRuntime {
       const bMt = num(params, 'bField', 120); // mT
       const lengthCm = num(params, 'wireLenCm', 8.0); // cm
       const massG = num(params, 'massG', 8.0); // g
-      const pol = str(params, 'polarity', 'up') === 'down' ? -1 : 1; // B up or down
+      const pol = str(params, 'polarity', 'up') === 'down' ? -1 : 1; // B along +y or -y
 
-      const fL = currentA * (lengthCm * 1e-2) * (bMt * 1e-3) * pol;
+      // Exact Right-Hand Rule: F_L = I * (l x B). With l along +z and B along +y: (+z) x (+y) = -x!
+      const fL = -currentA * (lengthCm * 1e-2) * (bMt * 1e-3) * pol;
       const fG = massG * 1e-3 * CONST.g;
       const phiEq = Math.atan2(fL, Math.max(1e-4, fG));
 
@@ -62,7 +63,7 @@ export function createLeiterschaukelRuntime(): ExperimentRuntime {
       const massG = num(params, 'massG', 8.0);
       const pol = str(params, 'polarity', 'up') === 'down' ? -1 : 1;
 
-      const fL = currentA * (lengthCm * 1e-2) * (bMt * 1e-3) * pol;
+      const fL = -currentA * (lengthCm * 1e-2) * (bMt * 1e-3) * pol;
       const fG = massG * 1e-3 * CONST.g;
       const phiDeg = (phi * 180) / Math.PI;
       const armL = 2.1;
@@ -73,7 +74,9 @@ export function createLeiterschaukelRuntime(): ExperimentRuntime {
 
       const bodies: SceneBody3D[] = [
         { id: 'ls-base', kind: 'box', position: [0, 0.08, 0], scale: [5.8, 0.16, 4.0], material: 'bakeliteDark', layer: 'apparatus' },
-        ...buildLabStand('ls-st-f', 0, 0.16, 3.55, 0.28),
+        // Support mast mounted cleanly behind magnet yoke (x = -2.15) with overhead cantilever arm so copper bar swings freely!
+        ...buildLabStand('ls-st-f', -2.15, 0.16, 3.62, 0.28),
+        { id: 'ls-cantilever', kind: 'box', position: [-1.05, pivotY + 0.06, 0], scale: [2.35, 0.12, 0.18], material: 'brushedAlu', layer: 'apparatus' },
         // Crossbar with brass knife-edge pivot clamps & insulating ceramic bushings
         { id: 'ls-top', kind: 'box', position: [0, pivotY + 0.06, 0], scale: [0.2, 0.12, wireVisL + 0.62], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'ls-clamp-f', kind: 'box', position: [0, pivotY + 0.04, wireVisL * 0.5], scale: [0.24, 0.16, 0.14], material: 'brass', layer: 'apparatus' },
@@ -183,7 +186,7 @@ export function createLeiterschaukelRuntime(): ExperimentRuntime {
 
       const flCurve: Array<[number, number]> = [];
       for (let ii = -10; ii <= 10; ii += 0.5) {
-        flCurve.push([ii, ii * (lengthCm * 1e-2) * (bMt * 1e-3) * pol * 1000]);
+        flCurve.push([ii, -ii * (lengthCm * 1e-2) * (bMt * 1e-3) * pol * 1000]);
       }
 
       return {
@@ -228,14 +231,15 @@ export function createLeiterschaukelRuntime(): ExperimentRuntime {
 /** 1.6b Thomsonscher Ringversuch (Lenzsche Regel & Wirbelströme: geschlossener vs. geschlitzter Al-Ring!) */
 export function createThomsonRingRuntime(): ExperimentRuntime {
   let t = 0;
-  let yRing = 1.65;
+  const yRest = 1.72; // rests flush atop brass coil flange (y = 1.60 + 0.11 half-height)
+  let yRing = yRest;
   let vRing = 0;
   let histY: Array<[number, number]> = [];
 
   return {
     reset() {
       t = 0;
-      yRing = 1.65;
+      yRing = yRest;
       vRing = 0;
       histY = [[0, 0]];
     },
@@ -244,9 +248,15 @@ export function createThomsonRingRuntime(): ExperimentRuntime {
       const coilCurrent = num(params, 'coilCurrent', 8.0); // A RMS
       const powered = str(params, 'coilPower', 'on') === 'on';
 
-      // Repulsive Lenz force falls off exponentially with height above coil top (y0 = 1.65)
-      const h = Math.max(0, yRing - 1.65);
-      const condMult = ringKind === 'slotted' ? 0 : ringKind === 'cold' ? 2.4 : 1.0;
+      // Exact AC Thomson phase-lag impedance factor: F_avg ∝ I^2 * (ω^2 L) / (R^2 + ω^2 L^2)
+      const omega = 2 * Math.PI * 50;
+      const lRing = 1.8e-6; // H
+      const rRing = ringKind === 'cold' ? 1.8e-4 : 1.1e-3; // Ohm (LN2 77 K reduces Al resistivity ~6x)
+      const impFactor = ringKind === 'slotted' ? 0 : (omega * omega * lRing) / (rRing * rRing + omega * omega * lRing * lRing);
+      const impRef = (omega * omega * lRing) / (1.1e-3 * 1.1e-3 + omega * omega * lRing * lRing);
+      const condMult = impFactor / Math.max(1e-9, impRef);
+
+      const h = Math.max(0, yRing - yRest);
       const fRepel = powered ? condMult * Math.pow(coilCurrent / 8.0, 2) * 3.1 * Math.exp(-h * 1.15) : 0;
       const gVis = 1.45;
       const acc = fRepel - gVis - 0.55 * vRing;
@@ -254,24 +264,29 @@ export function createThomsonRingRuntime(): ExperimentRuntime {
       t += dt;
       vRing += acc * dt;
       yRing += vRing * dt;
-      if (yRing < 1.65) {
-        yRing = 1.65;
+      if (yRing < yRest) {
+        yRing = yRest;
         vRing = Math.max(0, -vRing * 0.2);
       }
       if (yRing > 4.25) {
         yRing = 4.25;
         vRing = Math.min(0, vRing);
       }
-      histY.push([t, (yRing - 1.65) * 18]); // cm height
+      histY.push([t, (yRing - yRest) * 18]); // cm height
       if (histY.length > 220) histY.shift();
     },
     snapshot(params): ExperimentSnapshot {
       const ringKind = str(params, 'ringKind', 'closed');
       const coilCurrent = num(params, 'coilCurrent', 8.0);
       const powered = str(params, 'coilPower', 'on') === 'on';
-      const hCm = (yRing - 1.65) * 18;
-      const condMult = ringKind === 'slotted' ? 0 : ringKind === 'cold' ? 2.4 : 1.0;
-      const iIndA = powered ? condMult * coilCurrent * 32 * Math.exp(-(yRing - 1.65) * 0.8) : 0;
+      const hCm = (yRing - yRest) * 18;
+      const omega = 2 * Math.PI * 50;
+      const lRing = 1.8e-6;
+      const rRing = ringKind === 'cold' ? 1.8e-4 : 1.1e-3;
+      const impFactor = ringKind === 'slotted' ? 0 : (omega * omega * lRing) / (rRing * rRing + omega * omega * lRing * lRing);
+      const impRef = (omega * omega * lRing) / (1.1e-3 * 1.1e-3 + omega * omega * lRing * lRing);
+      const condMult = impFactor / Math.max(1e-9, impRef);
+      const iIndA = powered ? condMult * coilCurrent * 32 * Math.exp(-(yRing - yRest) * 0.8) : 0;
 
       const bodies: SceneBody3D[] = [
         { id: 'tr-base', kind: 'box', position: [0, 0.1, 0], scale: [4.8, 0.2, 3.4], material: 'bakeliteDark', layer: 'apparatus' },
@@ -660,10 +675,11 @@ export function createCoupledPendulumRuntime(): ExperimentRuntime {
       const kCoup = num(params, 'coupling', 1.2);
       const w1 = Math.sqrt(CONST.g / Math.max(0.3, L));
       const w2 = Math.sqrt(w1 * w1 + 2 * kCoup);
-      const tBeat = Math.PI / Math.max(0.01, (w2 - w1) * 0.5);
+      // Beat period T_S = 1 / |f_2 - f_1| = 2π / (ω_2 - ω_1) (one full energy transfer cycle P1 -> P2 -> P1!)
+      const tBeat = (2 * Math.PI) / Math.max(0.01, w2 - w1);
 
       const pivotY = 4.2;
-      const len3d = 2.6;
+      const len3d = Math.max(1.6, Math.min(3.2, 1.4 + L * 0.95));
       const x1Base = -1.35;
       const x2Base = 1.35;
       const th1 = state[0];
@@ -701,19 +717,20 @@ export function createCoupledPendulumRuntime(): ExperimentRuntime {
         },
       ];
 
-      const fCoup = kCoup * (th1 - th2);
+      const mBob = 0.5; // kg bob mass
+      const fCoupN = mBob * L * kCoup * (th1 - th2); // exact spring coupling force in Newtons!
       const vectors: Vector3D[] = [];
-      if (Math.abs(fCoup) > 0.06) {
+      if (Math.abs(fCoupN) > 0.04) {
         vectors.push({
           id: 'cp-fc',
           origin: [c2x, c2y, 0.2],
-          dir: [Math.sign(fCoup), 0, 0],
-          length: Math.min(1.1, Math.abs(fCoup) * 0.7),
+          dir: [Math.sign(fCoupN), 0, 0],
+          length: Math.min(1.1, Math.abs(fCoupN) * 0.9),
           accent: 'lorentz',
           label: '\\vec{F}_{\\text{Kopplung}}',
           layer: 'forceVectors',
           formula: 'F_{\\text{K}} = D_{\\text{K}} \\cdot (x_1 - x_2)',
-          magnitudeText: `${Math.abs(fCoup).toFixed(2).replace('.', ',')} m/s²`,
+          magnitudeText: `${Math.abs(fCoupN).toFixed(2).replace('.', ',')} N`,
           description: 'Die Koppelfeder überträgt periodisch die gesamte Schwingungsenergie von Pendel 1 auf Pendel 2 und zurück.',
         });
       }
@@ -1060,7 +1077,7 @@ export function createQuantumTunnelRuntime(): ExperimentRuntime {
         causalStepIndex: eEv < v0Ev ? 2 : 1,
         statusText: eEv < v0Ev
           ? `Klassisch unmöglich ($E = ${eEv.toFixed(1).replace('.', ',')}\\,\\text{eV} < V_0 = ${v0Ev.toFixed(1).replace('.', ',')}\\,\\text{eV}$), aber quantenmechanisch tunneln ${(T * 100).toFixed(2).replace('.', ',')} % der Elektronen!`
-          : `Oberhalb der Barriere ($E > V_0$): Transmission $T = ${(T * 100).toFixed(1).replace('.', ',')} %$ (Quanten-Teilreflexion).`,
+          : `Oberhalb der Barriere ($E > V_0$): Transmission $T = ${(T * 100).toFixed(1).replace('.', ',')}\\,\\%$ (Quanten-Teilreflexion).`,
         metrics: { T, R, kappaInvNm, eEv, v0Ev },
       };
     },
@@ -1269,19 +1286,24 @@ export function createRutherfordRuntime(): ExperimentRuntime {
       const thetaDeg = (thetaRad * 180) / Math.PI;
       const rMinFm = 0.5 * d0Fm + Math.sqrt(0.25 * d0Fm * d0Fm + bFm * bFm);
 
-      // Build exact hyperbolic orbit of highlighted alpha particle in x-z plane (scaled 1 u = 25 fm)
+      // Exact REPULSIVE Coulomb hyperbolic orbit in x-z plane: r(ψ) = (2 b² / d₀) / (ε cos ψ − 1), |ψ| < arccos(1/ε)!
+      // Incoming along +x from -x (ang → π at z = +bVis), repelled outward around focus (0,0) toward detector at ang = θ!
       const scaleFm = 26;
-      const bVis = bFm / scaleFm;
-      const d0Vis = d0Fm / scaleFm;
-      const ecc = Math.sqrt(1 + Math.pow((2 * bVis) / Math.max(0.04, d0Vis), 2));
-      const psiMax = Math.acos(-1 / ecc) - 0.14;
-      const axisAngle = Math.PI - thetaRad * 0.5; // bisector of hyperbola
+      const bVis = Math.max(0.08, bFm / scaleFm);
+      const d0Vis = Math.max(0.04, d0Fm / scaleFm);
+      const ecc = Math.sqrt(1 + Math.pow((2 * bVis) / d0Vis, 2));
+      const psiAsymp = Math.acos(Math.min(0.9999, 1 / ecc));
+      const psiMax = Math.max(0.08, psiAsymp - 0.1);
+      const axisAngle = (Math.PI + thetaRad) * 0.5; // bisector pointing toward vertex on +z side!
+      const pLatus = (2 * bVis * bVis) / d0Vis;
 
       const mainPts: Vec3[] = [];
-      for (let i = 0; i <= 48; i++) {
-        const psi = -psiMax + (i / 48) * (2 * psiMax);
-        const rOrb = (bVis * bVis) / Math.max(0.03, (d0Vis * 0.5) * (1 + ecc * Math.cos(psi)));
-        const rClamp = Math.min(4.2, rOrb);
+      for (let i = 0; i <= 56; i++) {
+        // Sweep psi from +psiMax (incoming from -x) -> 0 (closest approach r_min) -> -psiMax (outgoing toward θ!)
+        const psi = psiMax - (i / 56) * (2 * psiMax);
+        const denom = Math.max(0.04, ecc * Math.cos(psi) - 1);
+        const rOrb = pLatus / denom;
+        const rClamp = Math.min(3.9, rOrb);
         const ang = axisAngle + psi;
         mainPts.push([rClamp * Math.cos(ang), 1.4, rClamp * Math.sin(ang)]);
       }
@@ -1304,7 +1326,8 @@ export function createRutherfordRuntime(): ExperimentRuntime {
           autoFade: { focusPoint: [0, 1.4, 0], nearDist: 2.2, farDist: 6.0, minOpacity: 0.09 },
         },
         { id: 'ru-vac-rim', kind: 'torus', position: [0, 2.6, 0], rotation: [Math.PI / 2, 0, 0], scale: [3.85, 3.85, 0.08], material: 'labGlassRim', layer: 'housing' },
-        // Lead-shielded alpha-source collimator block on far left
+        // Lead-shielded alpha-source collimator block solidly mounted on pedestal at far left
+        { id: 'ru-lead-ped', kind: 'box', position: [-3.55, 0.58, 0], scale: [0.56, 0.78, 0.56], material: 'ironCore', layer: 'apparatus' },
         { id: 'ru-lead-box', kind: 'box', position: [-3.55, 1.4, 0], scale: [0.85, 0.85, 0.85], material: 'darkSteel', layer: 'apparatus' },
         { id: 'ru-collimator', kind: 'cylinder', position: [-2.9, 1.4, 0], rotation: [0, 0, Math.PI / 2], scale: [0.12, 0.65, 0.12], material: 'brass', layer: 'apparatus' },
         // Ultra-thin gold foil target frame & dense gold nucleus at center
@@ -1480,6 +1503,12 @@ export function createLaserRuntime(): ExperimentRuntime {
 
       const bodies: SceneBody3D[] = [
         { id: 'las-bench', kind: 'box', position: [0, 0.08, 0], scale: [8.4, 0.16, 2.4], material: 'bakeliteDark', layer: 'apparatus' },
+        // Optical bench rail mounts grounding every mirror, laser tube & target flush on las-bench!
+        ...buildLabStand('las-st-m1', -3.1, 0, 0.72, 0.24),
+        ...buildLabStand('las-st-t1', -1.8, 0, 1.0, 0.24),
+        ...buildLabStand('las-st-t2', 0.6, 0, 1.0, 0.24),
+        ...buildLabStand('las-st-m2', 1.9, 0, 0.72, 0.24),
+        ...buildLabStand('las-st-tg', 3.7, 0, 0.72, 0.24),
         // 100% rear mirror (left) & 95% output coupler (right)
         { id: 'las-m1', kind: 'box', position: [-3.1, 1.45, 0], scale: [0.14, 1.5, 1.5], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'las-m2', kind: 'box', position: [1.9, 1.45, 0], scale: [0.1, 1.5, 1.5], material: 'labGlass', layer: 'housing' },

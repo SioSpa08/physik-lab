@@ -187,10 +187,12 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
     badges: ['Experiment'],
     experimentsList: ['3D-Freistoß-Simulation mit rotierendem Ball um die Mauer', 'Grenzschicht-Mitnahme & Querkraft F_M ∝ ω × v'],
     presets: [
-      { id: 'freekick', label: 'Bananenflanke (+1100 min⁻¹)', description: 'Ball biegt über 2 m seitlich um die Abwehrmauer herum ins Tor!', params: { vMs: 26, spinRpm: 1100 } },
-      { id: 'knuckle', label: 'Ohne Spin (Geradeaus)', description: 'Ohne Rotation verschwindet die Magnuskraft exakt auf 0 N', params: { vMs: 26, spinRpm: 0 } },
+      { id: 'freekick', label: 'Bananenflanke (+1100 min⁻¹)', description: 'Ball biegt über 2 m seitlich um die Abwehrmauer herum ins Tor!', params: { bodyType: 'soccer', vMs: 26, spinRpm: 1100 } },
+      { id: 'flettner', label: 'Flettner-Rotor-Zylinder', description: 'Rotierender Schiffs-Zylinder erzeugt extrem starken Magnus-Schub!', params: { bodyType: 'flettner', vMs: 18, spinRpm: 900 } },
+      { id: 'knuckle', label: 'Ohne Spin (Geradeaus)', description: 'Ohne Rotation verschwindet die Magnuskraft exakt auf 0 N', params: { bodyType: 'soccer', vMs: 26, spinRpm: 0 } },
     ],
     params: [
+      { key: 'bodyType', label: 'Körper', unit: '', kind: 'select', defaultValue: 'soccer', options: [{ value: 'soccer', label: 'Fußball (430 g)' }, { value: 'tennis', label: 'Tennisball (58 g)' }, { value: 'flettner', label: 'Flettner-Rotor' }] },
       { key: 'vMs', label: 'Schussgeschwindigkeit $v_0$', unit: 'm/s', kind: 'range', min: 10, max: 38, step: 1, defaultValue: 24 },
       { key: 'spinRpm', label: 'Rotation (Spin) $n$', unit: 'min⁻¹', kind: 'range', min: -1600, max: 1600, step: 50, defaultValue: 750 },
     ],
@@ -516,7 +518,7 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
     title: 'Polarlichter (Aurora) & Erdmagnetfeld',
     shortTitle: 'Polarlichter & Erdmagnetfeld',
     badges: ['LK-Exklusiv', 'Experiment'],
-    experimentsList: ['3D-Erde mit Dipolfeld, Sonnenwind & Spiralbahnen', '2D-Emissionsspektrum von O₂ (558 nm) & O (630 nm) nach Höhe'],
+    experimentsList: ['3D-Erde mit Dipolfeld, Sonnenwind & Spiralbahnen', '2D-Emissionsspektrum von atomarem O (557,7 nm / 630 nm) & N₂⁺ (427,8 nm) nach Höhe'],
     presets: [
       { id: 'green-110', label: 'Klassische grüne Aurora (110 km)', description: 'Angeregter Sauerstoff emittiert intensiv bei 557,7 nm', params: { solarWindKms: 580, bzNt: -12, altitudeKm: 110 } },
       { id: 'nrw-storm', label: 'G4-Sonnensturm (Rot 220 km bis NRW!)', description: 'Extremes B_z = −22 nT drückt das Oval weit nach Süden', params: { solarWindKms: 860, bzNt: -22, altitudeKm: 220 } },
@@ -532,7 +534,7 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
       causalChain: [
         { step: 'Sonnenwind & Rekonnexion (Astro)', detail: 'Südlich gerichtetes $B_z < 0$ öffnet das Erdmagnetfeld für Sonnenplasma.' },
         { step: 'Magnetische Flasche (E-Lehre)', detail: 'Die Lorentzkraft zwingt Teilchen spiralförmig längs der Feldlinien in die Polar-Ovale.' },
-        { step: 'Linienspektrum (Atomphysik)', detail: 'Stoßanregung von O₂/N₂ und Quantenübergang $\\Delta E = h c / \\lambda$.' },
+        { step: 'Linienspektrum (Atomphysik)', detail: 'Stoßanregung von atomarem Sauerstoff $\\text{O}$ und Stickstoff $\\text{N}_2^+$ mit Quantenübergang $\\Delta E = h c / \\lambda$.' },
       ],
     },
     derivation: [
@@ -662,8 +664,8 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
       phenomenonPrompt: 'Vergleiche der Reihe nach die Signatur von Elektron, Photon, Myon und Neutron in allen 4 Detektorschichten.',
       missionTitle: 'LHC-Teilchen identifizieren',
       missionInstruction: 'Schalte auf „Rätsel-Spur!“ und wähle anhand der Schicht-Treffer das korrekte Teilchen aus.',
-      checkMission: (m) => (m.muonHit ?? 0) === 1 && (m.trackerHit ?? 0) === 1,
-      missionProgressText: (m) => `Tracker: ${(m.trackerHit ?? 0) ? 'JA' : 'NEIN'} · Myonkammer: ${(m.muonHit ?? 0) ? 'TREFFER' : '—'}`,
+      checkMission: (m) => (m.solved ?? 0) === 1,
+      missionProgressText: (m) => (m.solved ?? 0) === 1 ? 'Myon (μ⁻) korrekt identifiziert ✓' : `Tracker: ${(m.trackerHit ?? 0) ? 'JA' : 'NEIN'} · Myonkammer: ${(m.muonHit ?? 0) ? 'TREFFER' : '—'}`,
       quizQuestion: 'Welches Teilchen erzeugt KEINE Spur im Silizium-Tracker, aber einen vollständigen Schauer im ECAL?',
       quizChoices: ['Elektron ($e^-$)', 'Photon ($\\gamma$)', 'Myon ($\\mu^-$)'],
       quizCorrectIndex: 1,

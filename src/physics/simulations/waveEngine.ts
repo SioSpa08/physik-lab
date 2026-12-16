@@ -372,11 +372,11 @@ export function createPohlRuntime(): ExperimentRuntime {
         { id: 'pohl-axle', kind: 'cylinder', position: [0, 2.2, -0.18], rotation: [Math.PI / 2, 0, 0], scale: [0.09, 0.72, 0.09], material: 'enamelSilver', layer: 'apparatus' },
         // Outer calibrated brass degree scale ring behind the copper resonance wheel
         { id: 'pohl-scale-ring', kind: 'torus', position: [0, 2.2, -0.18], scale: [1.65, 1.65, 0.045], material: 'brass', layer: 'measuring' },
-        // Machined spoked copper resonance wheel + brass hub + central spiral restoring spring
-        { id: 'wheel', kind: 'cylinder', position: [0, 2.2, 0], rotation: [Math.PI / 2, 0, phi], scale: [1.4, 0.18, 1.4], material: 'brushedCopper', layer: 'apparatus', castShadow: true },
+        // Machined spoked copper resonance wheel + brass hub + central spiral restoring spring (spin around local Y after X=90°!)
+        { id: 'wheel', kind: 'cylinder', position: [0, 2.2, 0], rotation: [Math.PI / 2, -phi, 0], scale: [1.4, 0.18, 1.4], material: 'brushedCopper', layer: 'apparatus', castShadow: true },
         { id: 'wheel-rim', kind: 'torus', position: [0, 2.2, 0], scale: [1.4, 1.4, 0.085], material: 'brass', layer: 'apparatus' },
         { id: 'wheel-hub', kind: 'cylinder', position: [0, 2.2, 0.12], rotation: [Math.PI / 2, 0, 0], scale: [0.22, 0.16, 0.22], material: 'brass', layer: 'apparatus' },
-        { id: 'wheel-spring', kind: 'helix', position: [0, 2.2, 0.22], rotation: [Math.PI / 2, 0, phi], scale: [0.32, 0.14, 0.32], material: 'enamelSilver', geo: { turns: 5, tubeRadius: 0.06 }, layer: 'apparatus' },
+        { id: 'wheel-spring', kind: 'helix', position: [0, 2.2, 0.22], rotation: [Math.PI / 2, -phi, 0], scale: [0.32, 0.14, 0.32], material: 'enamelSilver', geo: { turns: 5, tubeRadius: 0.06 }, layer: 'apparatus' },
         { id: 'pointer', kind: 'box', position: [Math.sin(phi) * 0.85, 2.2 + Math.cos(phi) * 0.85, 0.15], rotation: [0, 0, -phi], scale: [0.09, 1.48, 0.06], material: 'glow:lorentz', layer: 'measuring' },
         // U-shaped electromagnetic eddy-current brake jaws with copper excitation coils + banana terminals!
         { id: 'brake-post', kind: 'box', position: [1.62, 1.12, 0], scale: [0.24, 1.92, 0.42], material: 'darkSteel', layer: 'apparatus' },
@@ -388,7 +388,7 @@ export function createPohlRuntime(): ExperimentRuntime {
         ...buildBananaPost('pohl-bp-n', 2.25, 0.16, -0.6, 'neg'),
         // Eccentric variable-frequency exciter motor + crank pin + pushrod
         { id: 'motor-base', kind: 'box', position: [-2.75, 0.65, 0], scale: [0.95, 0.98, 0.9], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'motor', kind: 'cylinder', position: [-2.75, 1.25, 0.12], rotation: [Math.PI / 2, 0, driveAng], scale: [0.46, 0.36, 0.46], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'motor', kind: 'cylinder', position: [-2.75, 1.25, 0.12], rotation: [Math.PI / 2, -driveAng, 0], scale: [0.46, 0.36, 0.46], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'motor-pin', kind: 'sphere', position: [crankX, crankY, 0.34], scale: [0.08, 0.08, 0.08], material: 'brass', layer: 'apparatus' },
       ];
       // 12 radial degree scale ticks around outer brass ring

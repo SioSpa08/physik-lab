@@ -49,8 +49,9 @@ export function createCapPowergridRuntime(): ExperimentRuntime {
     const pGenMw = solarMw + windMw;
     // 250 km 3-phase transmission line effective resistance R_eff = 22 Ohm:
     // P_loss = (P_trans / U_grid)^2 * R_eff -> drastically smaller at 380 kV than 110 kV!
-    const rLineOhm = 22;
-    const pTransW = Math.max(pGenMw, loadMw) * 1e6;
+    // Realistic 250 km 380-kV 4-bundle AC transmission line resistance (~7.0 Ω per phase -> < 15 MW loss at 560 MW!)
+    const rLineOhm = 7.0;
+    const pTransW = Math.max(10, pGenMw) * 1e6;
     const uLineV = gridKv * 1e3;
     const iLineA = pTransW / (Math.sqrt(3) * uLineV);
     const pLossMw = Math.min(pGenMw * 0.65, (3 * iLineA * iLineA * rLineOhm) / 1e6);
@@ -169,6 +170,7 @@ export function createCapRocketOrbitRuntime(): ExperimentRuntime {
   let vyMs = 0;
   let pitchDeg = 90; // 90° vertical at liftoff -> 0° horizontal at orbit!
   let stage: 1 | 2 | 'orbit' = 1;
+  let failed = false;
   let fuelFrac = 1.0;
   let maxQKpa = 0;
   let qDynKpa = 0;
@@ -192,6 +194,7 @@ export function createCapRocketOrbitRuntime(): ExperimentRuntime {
       vyMs = 0;
       pitchDeg = 90;
       stage = 1;
+      failed = false;
       fuelFrac = 1.0;
       maxQKpa = 0;
       qDynKpa = 0;
@@ -200,7 +203,7 @@ export function createCapRocketOrbitRuntime(): ExperimentRuntime {
       histQ = [[0, 0]];
     },
     step(dt, params) {
-      if (stage === 'orbit') return;
+      if (stage === 'orbit' || failed) return;
       const cfg = getCfg(params);
       const sub = 6;
       const h = (dt * 18) / sub; // ~18 s sim for a full 450 s orbital ascent!
@@ -242,28 +245,38 @@ export function createCapRocketOrbitRuntime(): ExperimentRuntime {
         const gLocal = CONST.g * Math.pow(rE / (rE + altM), 2);
         const aCent = (vxMs * vxMs) / (rE + altM);
 
-        const ax = (thrustN * Math.cos(pRad) - dragX) / massKg;
+        // Include spherical Coriolis/angular-momentum conservation term (-vx*vy / r)
+        const ax = (thrustN * Math.cos(pRad) - dragX) / massKg - (vxMs * vyMs) / (rE + altM);
         const ay = (thrustN * Math.sin(pRad) - dragY) / massKg - (gLocal - aCent);
         gLoad = Math.hypot(thrustN * Math.cos(pRad) - dragX, thrustN * Math.sin(pRad) - dragY) / (massKg * CONST.g);
 
         vxMs = Math.max(0, vxMs + ax * h);
-        vyMs = Math.max(-50, vyMs + ay * h);
+        vyMs = vyMs + ay * h;
         altKm = Math.max(0, altKm + (vyMs * h) / 1000);
         t += h;
 
+        if (altKm <= 0 && t > 8) {
+          failed = true;
+          vyMs = 0;
+          break;
+        }
         // True MECO & Stage Separation when Stage 1 booster depletes!
         if (stage === 1 && fuelFrac <= 0.015) {
           stage = 2;
           fuelFrac = 1.0;
         }
-        // SECO: Circular LEO achieved (~7.75 km/s at >= 160 km)!
+        // SECO: Circular LEO achieved (~7.75 km/s at >= 150 km) vs suborbital burnout!
         const vCirc = Math.sqrt((CONST.G * 5.972e24) / (rE + Math.max(160_000, altM)));
-        if (stage === 2 && (vxMs >= vCirc * 0.995 || fuelFrac <= 0.005)) {
+        if (stage === 2 && vxMs >= vCirc * 0.995 && altKm >= 150) {
           stage = 'orbit';
           vyMs = 0;
           pitchDeg = 0;
           qDynKpa = 0;
           gLoad = 0;
+          break;
+        }
+        if (stage === 2 && fuelFrac <= 0.005) {
+          failed = true;
           break;
         }
       }
@@ -317,9 +330,11 @@ export function createCapRocketOrbitRuntime(): ExperimentRuntime {
         },
         statusBadge: orbitReached
           ? { label: `ORBIT ERREICHT (SECO)! h = ${altKm.toFixed(0)} km · v = ${vKms.toFixed(2).replace('.', ',')} km/s`, detail: `Max-Q gemeistert (${maxQKpa.toFixed(1).replace('.', ',')} kPa) · Schwerelosigkeit (0 g)!`, tone: 'ok' }
-          : qDynKpa > 22
-            ? { label: `MAX-Q BELASTUNG! q = ${qDynKpa.toFixed(1).replace('.', ',')} kPa (h = ${altKm.toFixed(1).replace('.', ',')} km)`, detail: `Stufe ${stage} · ${gLoad.toFixed(1).replace('.', ',')} g · Nickwinkel ${pitchDeg.toFixed(0)}°`, tone: 'warn' }
-            : { label: `Stufe ${stage} aktiv · h = ${altKm.toFixed(1).replace('.', ',')} km · v = ${vKms.toFixed(2).replace('.', ',')} km/s`, detail: `Treibrstoff ${(fuelFrac * 100).toFixed(0)} % · ${gLoad.toFixed(1).replace('.', ',')} g`, tone: 'ok' },
+          : failed
+            ? { label: `SUBORBITALER ABBRUCH! Brennschluss bei h = ${altKm.toFixed(0)} km · v = ${vKms.toFixed(2).replace('.', ',')} km/s`, detail: 'Geschwindigkeit unter 7,7 km/s — Schub oder I_sp erhöhen!', tone: 'alert' }
+            : qDynKpa > 22
+              ? { label: `MAX-Q BELASTUNG! q = ${qDynKpa.toFixed(1).replace('.', ',')} kPa (h = ${altKm.toFixed(1).replace('.', ',')} km)`, detail: `Stufe ${stage} · ${gLoad.toFixed(1).replace('.', ',')} g · Nickwinkel ${pitchDeg.toFixed(0)}°`, tone: 'warn' }
+              : { label: `Stufe ${stage} aktiv · h = ${altKm.toFixed(1).replace('.', ',')} km · v = ${vKms.toFixed(2).replace('.', ',')} km/s`, detail: `Treibstoff ${(fuelFrac * 100).toFixed(0)} % · ${gLoad.toFixed(1).replace('.', ',')} g`, tone: 'ok' },
         plot: {
           title: 'Aerodynamischer Staudruck q(t) = ½·ρ(h)·v² [kPa] (Max-Q-Peak!)',
           xLabel: 'Missionszeit t [s]',
@@ -366,13 +381,19 @@ export function createCapWindTurbineRuntime(): ExperimentRuntime {
     const pitchDeg = stormBrake ? 85 : manualPitchDeg;
     const areaM2 = Math.PI * bladeRadiusM * bladeRadiusM;
     const pWindMw = (0.5 * 1.225 * areaM2 * Math.pow(windMs, 3)) / 1e6;
-    const tsr = cutIn && !stormBrake ? Math.max(3.5, Math.min(11, 7.6 * (1 - pitchDeg / 95))) : 0;
-    const cp = cutIn && !stormBrake ? evalCp(tsr, pitchDeg) : 0;
+    // Generator rated power scales with swept area (~15 MW for 90 m offshore giant!)
+    const pRatedMw = 15.0 * Math.pow(bladeRadiusM / 90, 2);
+    const rawTsr = cutIn && !stormBrake ? Math.max(0, Math.min(11, 7.6 * Math.max(0, 1 - pitchDeg / 75))) : 0;
+    const rawCp = cutIn && !stormBrake && rawTsr > 0.4 ? evalCp(rawTsr, pitchDeg) : 0;
     const etaGen = 0.92;
-    const pElecMw = pWindMw * cp * etaGen;
-    const omegaRadS = cutIn && !stormBrake ? (tsr * windMs) / bladeRadiusM : 0;
+    const pElecMw = Math.min(pRatedMw, pWindMw * rawCp * etaGen);
+    // Effective cp drops above rated wind speed via active pitch regulation!
+    const cp = pWindMw > 1e-4 ? Math.min(rawCp, pElecMw / (pWindMw * etaGen)) : 0;
+    const tsr = cp > 0.005 ? rawTsr : 0;
+    const omegaRadS = cutIn && !stormBrake && cp > 0.005 ? (tsr * windMs) / bladeRadiusM : 0;
     const rpm = (omegaRadS * 60) / (2 * Math.PI);
-    return { windMs, bladeRadiusM, pitchDeg, areaM2, pWindMw, tsr, cp, pElecMw, omegaRadS, rpm, stormBrake, cutIn };
+    const fThrustKn = (0.5 * 1.225 * areaM2 * windMs * windMs * (cp > 0.005 ? 0.72 : 0.08)) / 1000;
+    return { windMs, bladeRadiusM, pitchDeg, areaM2, pWindMw, pRatedMw, tsr, cp, pElecMw, omegaRadS, rpm, fThrustKn, stormBrake, cutIn };
   };
 
   return {
@@ -400,11 +421,11 @@ export function createCapWindTurbineRuntime(): ExperimentRuntime {
         { id: 'wt-tower-yaw', kind: 'cylinder', position: [0, 2.38, 0], scale: [0.28, 0.16, 0.28], material: 'darkSteel', layer: 'apparatus' },
         // Auto-Fade Nacelle Housing (becomes glass-transparent when zooming in to inspect generator!)
         { id: 'wt-nacelle-shell', kind: 'box', position: [-0.08, hubY, 0], scale: [1.38, 0.46, 0.5], material: 'labGlass', opacity: 0.34, autoFade: { focusPoint: [-0.08, hubY, 0], nearDist: 2.0, farDist: 4.0, minOpacity: 0.08 }, layer: 'housing' },
-        // Internal Drivetrain inside Nacelle: Main Shaft + Gearbox + Copper 3-Phase Synchronous Generator!
-        { id: 'wt-main-shaft', kind: 'cylinder', position: [0.22, hubY, 0], rotation: [0, 0, Math.PI / 2], scale: [0.08, 0.85, 0.08], material: 'enamelSilver', layer: 'micro' },
-        { id: 'wt-gearbox', kind: 'box', position: [-0.04, hubY, 0], scale: [0.28, 0.28, 0.28], material: 'darkSteel', layer: 'micro' },
-        { id: 'wt-gen-stator', kind: 'hollowCylinder', position: [-0.46, hubY, 0], rotation: [0, 0, Math.PI / 2], scale: [0.34, 0.36, 0.34], material: 'brushedCopper', geo: { innerRadius: 0.65 }, layer: 'micro' },
-        { id: 'wt-gen-rotor', kind: 'cylinder', position: [-0.46, hubY, 0], rotation: [rotorAngle * 4, 0, Math.PI / 2], scale: [0.2, 0.34, 0.2], material: c.pElecMw > 0.5 ? 'glow:electric' : 'brushedAlu', layer: 'micro' },
+        // Internal Drivetrain inside Nacelle on 'apparatus' layer so toggling Micro never hides shaft/gearbox/generator!
+        { id: 'wt-main-shaft', kind: 'cylinder', position: [0.22, hubY, 0], rotation: [0, 0, Math.PI / 2], scale: [0.08, 0.85, 0.08], material: 'enamelSilver', layer: 'apparatus' },
+        { id: 'wt-gearbox', kind: 'box', position: [-0.04, hubY, 0], scale: [0.28, 0.28, 0.28], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'wt-gen-stator', kind: 'hollowCylinder', position: [-0.46, hubY, 0], rotation: [0, 0, Math.PI / 2], scale: [0.34, 0.36, 0.34], material: 'brushedCopper', geo: { innerRadius: 0.65 }, layer: 'apparatus' },
+        { id: 'wt-gen-rotor', kind: 'cylinder', position: [-0.46, hubY, 0], rotation: [rotorAngle * 4, 0, Math.PI / 2], scale: [0.2, 0.34, 0.2], material: c.pElecMw > 0.5 ? 'glow:electric' : 'brushedAlu', layer: 'apparatus' },
         // Aerodynamic Spinner Nose Cone
         { id: 'wt-hub-cone', kind: 'cone', position: [hubX + 0.16, hubY, 0], rotation: [0, 0, -Math.PI / 2], scale: [0.26, 0.36, 0.26], material: 'ceramicWhite', layer: 'apparatus' },
       ];
@@ -434,14 +455,16 @@ export function createCapWindTurbineRuntime(): ExperimentRuntime {
         });
       }
 
-      // Power curve P(v) for plot (0..28 m/s showing v³ rise + storm cut-out at 25 m/s!)
+      // Power curve P(v) respecting active pitch angle & rated-power plateau!
       const pCurve: Array<[number, number]> = [];
+      const tsrLive = Math.max(0, Math.min(11, 7.6 * Math.max(0, 1 - c.pitchDeg / 75)));
+      const cpLive = tsrLive > 0.4 ? evalCp(tsrLive, c.pitchDeg) : 0;
       for (let v = 1; v <= 28; v += 1) {
         if (v < 3 || v >= 25) {
           pCurve.push([v, 0]);
         } else {
           const pw = (0.5 * 1.225 * c.areaM2 * v * v * v) / 1e6;
-          pCurve.push([v, Math.min(18, pw * 0.46 * 0.92)]);
+          pCurve.push([v, Math.min(c.pRatedMw, pw * cpLive * 0.92)]);
         }
       }
 
@@ -451,7 +474,7 @@ export function createCapWindTurbineRuntime(): ExperimentRuntime {
         bodies,
         vectors: [
           { id: 'vec-wt-wind', origin: [2.2, hubY, 0], dir: [-1, 0, 0], length: Math.min(1.4, 0.35 + c.windMs * 0.045), accent: 'magnetic', label: '\\vec{v}_{\\text{Wind}}', layer: 'kinematicVectors', magnitudeText: `${c.windMs} m/s` },
-          { id: 'vec-wt-p', origin: [-0.46, hubY + 0.4, 0], dir: [0, 1, 0], length: Math.min(1.1, 0.15 + c.pElecMw * 0.09), accent: 'electric', label: 'P_{\\text{el}}', layer: 'forceVectors', magnitudeText: `${c.pElecMw.toFixed(2).replace('.', ',')} MW` },
+          { id: 'vec-wt-thrust', origin: [hubX - 0.15, hubY, 0], dir: [-1, 0, 0], length: Math.min(1.25, 0.2 + c.fThrustKn / 1600), accent: 'lorentz', label: '\\vec{F}_{\\text{Schub}}', layer: 'forceVectors', magnitudeText: `${c.fThrustKn.toFixed(0)} kN` },
         ],
         trails: [],
         cameraPresets: [
@@ -523,19 +546,20 @@ export function createCapClimateAlbedoRuntime(): ExperimentRuntime {
     const iceFeedback = bool(params, 'iceFeedback', true);
     const solarMul = Math.max(0.96, Math.min(1.04, num(params, 'solarMul', 1.0)));
 
-    // Ice-Albedo Feedback: melting polar ice drops planetary albedo from 0.315 down toward 0.255!
+    // Calibrated IPCC physical Ice-Albedo Feedback (~0.38 W/(m²·K) gain << 1.35 W/(m²·K) Planck damping -> stable ECS ≈ 3.1 °C!)
     const iceFrac = iceFeedback
-      ? Math.max(0.02, Math.min(0.45, 0.14 - (curTempC - 13.8) * 0.028))
+      ? Math.max(0.02, Math.min(0.45, 0.14 - (curTempC - 13.8) * 0.011))
       : 0.14;
-    const albedo = 0.24 + iceFrac * 0.44; // ice α≈0.68 vs ocean/land α≈0.24
-    // IPCC logarithmic CO2 radiative forcing ΔF = 5.35 * ln(C / 280) + permafrost tipping above +2.6 °C!
-    const permafrostTip = curTempC > 16.4 ? (curTempC - 16.4) * 0.55 : 0;
+    const albedo = 0.28 + iceFrac * 0.15; // pre-industrial (iceFrac=0.14) => exact α = 0.301!
+    // IPCC logarithmic CO2 radiative forcing ΔF = 5.35 * ln(C / 280) + gentle permafrost tipping above +2.5 °C
+    const permafrostTip = curTempC > 16.3 ? Math.min(1.6, (curTempC - 16.3) * 0.28) : 0;
     const forcingWm2 = 5.35 * Math.log(co2Ppm / 280) + permafrostTip;
-    const sIn = (1361 * solarMul) / 4; // ~340.25 W/m²
+    const sIn = (1361 * solarMul) / 4; // 340.25 W/m²
+    const baselineAbs = (1361 / 4) * (1 - 0.301); // exact 280 ppm / 13.8 °C equilibrium!
     const absorbed = sIn * (1 - albedo);
-    // Effective climate sensitivity parameter λ ≈ 1.25 W/(m²·K) + greenhouse baseline 239 W/m² at 13.8 °C
-    const tEqC = 13.8 + (absorbed - 237.8 + forcingWm2) / 1.32;
-    const tippingActive = curTempC > 16.4 || iceFrac < 0.04;
+    // Effective climate feedback parameter λ ≈ 1.45 W/(m²·K) -> 2x CO2 (3.71 W/m²) gives ~2.6°C without ice feedback & ~3.6°C with ice feedback!
+    const tEqC = 13.8 + (absorbed - baselineAbs + forcingWm2) / 1.45;
+    const tippingActive = curTempC > 16.3 || iceFrac < 0.04;
     return { co2Ppm, iceFeedback, solarMul, iceFrac, albedo, forcingWm2, tEqC, tippingActive };
   };
 
@@ -549,16 +573,18 @@ export function createCapClimateAlbedoRuntime(): ExperimentRuntime {
     step(dt, params) {
       const h = Math.min(0.08, dt);
       t += h;
-      const dYears = h * 18; // ~16 s for 1850 -> 2150!
+      const dYears = h * 18;
+      const eq = calcEq(params, tempC);
+      // Always relax smoothly toward equilibrium even after year 2150 so live slider changes ALWAYS respond!
+      tempC += ((eq.tEqC - tempC) / 18) * dYears;
       if (year < 2150) {
         year = Math.min(2150, year + dYears);
-        const eq = calcEq(params, tempC);
-        // Ocean thermal inertia time constant τ ≈ 18 years!
-        tempC += ((eq.tEqC - tempC) / 18) * dYears;
         if (tempHist.length === 0 || year - tempHist[tempHist.length - 1][0] >= 3) {
           tempHist.push([year, tempC]);
           if (tempHist.length > 120) tempHist.shift();
         }
+      } else if (tempHist.length > 0) {
+        tempHist[tempHist.length - 1] = [2150, tempC];
       }
     },
     snapshot(params): ExperimentSnapshot {
@@ -749,7 +775,7 @@ export function createCapMedicalImagingRuntime(): ExperimentRuntime {
           { label: 'Ionisierend?', value: c.modality === 'xray' ? 'Ja (Röntgen)' : 'Nein', unit: '', accent: c.modality === 'xray' ? 'lorentz' : 'motion' },
         ],
         causalStepIndex: 1,
-        statusText: `${c.modality.toUpperCase()}: Auflösung ${c.resolutionMm.toFixed(2).replace('.', ',')} mm · Dosis ${c.doseMsv.toFixed(2).replace('.', ',')} mSv`,
+        statusText: `${c.modality === 'xray' ? 'Röntgen / CT' : c.modality === 'ultrasound' ? 'Ultraschall' : 'MRT (Kernspin)'}: Auflösung ${c.resolutionMm.toFixed(2).replace('.', ',')} mm · Dosis ${c.doseMsv.toFixed(2).replace('.', ',')} mSv`,
         metrics: { doseMsv: c.doseMsv, resolutionMm: c.resolutionMm, boneAtten: c.boneAtten, usReflectPct: c.usReflectPct, larmorMhz: c.larmorMhz },
       };
     },

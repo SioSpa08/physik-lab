@@ -84,7 +84,9 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     params: [
       { key: 'spinRpm', label: 'Drehzahl $n$', unit: 'min⁻¹', kind: 'range', min: 120, max: 3600, step: 60, defaultValue: 1200 },
       { key: 'massKg', label: 'Schwungradmasse $m$', unit: 'kg', kind: 'range', min: 0.3, max: 2.5, step: 0.05, defaultValue: 0.85 },
+      { key: 'radiusCm', label: 'Scheibenradius $R$', unit: 'cm', kind: 'range', min: 5, max: 14, step: 0.5, defaultValue: 8.5 },
       { key: 'armCm', label: 'Hebelarm $r$', unit: 'cm', kind: 'range', min: 5, max: 20, step: 1, defaultValue: 12 },
+      { key: 'tiltDeg', label: 'Neigungswinkel $\\theta$', unit: '°', kind: 'range', min: 30, max: 85, step: 1, defaultValue: 72 },
       { key: 'nutationDeg', label: 'Nutationsamplitude', unit: '°', kind: 'range', min: 0, max: 9, step: 0.5, defaultValue: 2.5 },
     ],
     understand: {
@@ -141,6 +143,7 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
       { key: 'radiusM', label: 'Loopingradius $R$', unit: 'm', kind: 'range', min: 4, max: 20, step: 1, defaultValue: 10 },
       { key: 'muRoll', label: 'Rollreibung $\\mu$', unit: '', kind: 'range', min: 0, max: 0.1, step: 0.01, defaultValue: 0 },
       { key: 'massKg', label: 'Wagenmasse $m$', unit: 'kg', kind: 'range', min: 100, max: 1000, step: 50, defaultValue: 400 },
+      { key: 'gravity', label: 'Ortsfaktor $g$', unit: 'm/s²', kind: 'range', min: 1.6, max: 24.8, step: 0.2, defaultValue: 9.81 },
     ],
     understand: {
       summary: 'Damit ein Wagen im höchsten Punkt ($h = 2R$) nicht aus dem Looping fällt, muss die Gewichtskraft mindestens die nötige Zentripetalkraft aufbringen ($F_{\\text{N}} \\ge 0$).',
@@ -162,7 +165,7 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     },
     formulas: [
       { id: 'ef-loop-hmin', name: 'Mindeststarthöhe Looping', latex: 'h_{\\text{min}} = 2{,}5 \\cdot R', variables: [{ symbol: 'h', label: 'Mindeststarthöhe', unit: 'm' }, { symbol: 'R', label: 'Loopingradius', unit: 'm' }], experimentId: 'ef-looping', domain: 'ef' },
-      { id: 'ef-loop-fn', name: 'Schienen-Normalkraft', latex: 'F_{\\text{N}} = \\frac{m \\cdot v^2}{R} - m \\cdot g \\cdot \\cos(\\theta)', variables: [{ symbol: 'F', label: 'Normalkraft', unit: 'N' }, { symbol: 'm', label: 'Masse', unit: 'kg' }, { symbol: 'v', label: 'Geschwindigkeit', unit: 'm/s' }, { symbol: 'R', label: 'Radius', unit: 'm' }], experimentId: 'ef-looping', domain: 'ef' },
+      { id: 'ef-loop-fn', name: 'Schienen-Normalkraft', latex: 'F_{\\text{N}} = \\frac{m \\cdot v^2}{R} + m \\cdot g \\cdot \\cos(\\theta)', variables: [{ symbol: 'F', label: 'Normalkraft', unit: 'N' }, { symbol: 'm', label: 'Masse', unit: 'kg' }, { symbol: 'v', label: 'Geschwindigkeit', unit: 'm/s' }, { symbol: 'R', label: 'Radius', unit: 'm' }], experimentId: 'ef-looping', domain: 'ef' },
     ],
     constantsUsed: ['g'],
     teachLesson: {
@@ -188,14 +191,19 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     badges: ['EF-Basis', 'Herleitung Pflicht'],
     experimentsList: ['3D-Gravitations-Potenzialtrichter', '2D-Energieprofil & Fluchtgeschwindigkeit Erde/Mond/Mars'],
     presets: [
-      { id: 'earth-orbit', label: 'Erde: Kreisbahn (v = 0,71 v_Flucht)', description: 'Gebundener Orbit tief im Potenzialtrichter', params: { body: 'earth', rRatio: 1.5, vRatioEsc: 0.71 } },
-      { id: 'earth-escape', label: 'Erde: Flucht (11,2 km/s)', description: 'Gesamtenergie E_ges ≥ 0 → Sonde verlässt das Schwerefeld dauerhaft', params: { body: 'earth', rRatio: 1.05, vRatioEsc: 1.05 } },
-      { id: 'moon-escape', label: 'Mond (2,38 km/s)', description: 'Flacher Trichter erklärt die leichte Apollo-Rückkehr', params: { body: 'moon', rRatio: 1.05, vRatioEsc: 1.02 } },
+      { id: 'earth-orbit', label: 'Erde: Kreisbahn (v = 0,71 v_Flucht)', description: 'Gebundener Kreis-Orbit tief im Potenzialtrichter', params: { body: 'earth', massScale: 1.0, probeMassKg: 1000, rRatio: 1.6, vRatioEsc: 0.71, launchAngleDeg: 0 } },
+      { id: 'earth-ellipse', label: 'Erde: Ellipsenbahn (0,88 v_Flucht)', description: 'Stark elliptische Kepler-Bahn: schnell im Perihel, langsam weit außen!', params: { body: 'earth', massScale: 1.0, probeMassKg: 1000, rRatio: 1.4, vRatioEsc: 0.88, launchAngleDeg: 0 } },
+      { id: 'earth-escape', label: 'Erde: Flucht (11,2 km/s)', description: 'Gesamtenergie E_ges ≥ 0 → Hyperbelbahn aus dem Schwerefeld', params: { body: 'earth', massScale: 1.0, probeMassKg: 1000, rRatio: 1.2, vRatioEsc: 1.08, launchAngleDeg: 10 } },
+      { id: 'earth-crash', label: 'Zu langsam (Absturz!)', description: 'Unterhalb der Kreisbahngeschwindigkeit stürzt die Sonde auf den Planeten', params: { body: 'earth', massScale: 1.0, probeMassKg: 1000, rRatio: 2.2, vRatioEsc: 0.48, launchAngleDeg: 0 } },
+      { id: 'jupiter-deep', label: 'Jupiter (59,5 km/s)', description: 'Extrem tiefer Potenzialtrichter — erfordert enorme Fluchtenergie', params: { body: 'jupiter', massScale: 1.0, probeMassKg: 2000, rRatio: 1.5, vRatioEsc: 0.75, launchAngleDeg: 0 } },
     ],
     params: [
-      { key: 'body', label: 'Himmelskörper', unit: '', kind: 'select', defaultValue: 'earth', options: [{ value: 'earth', label: 'Erde' }, { value: 'moon', label: 'Mond' }, { value: 'mars', label: 'Mars' }] },
-      { key: 'rRatio', label: 'Startradius $r / R_{\\text{P}}$', unit: 'R', kind: 'range', min: 1.05, max: 5.5, step: 0.05, defaultValue: 1.5 },
-      { key: 'vRatioEsc', label: 'Starttempo $v / v_{\\text{Flucht}}$', unit: '', kind: 'range', min: 0.3, max: 1.4, step: 0.02, defaultValue: 0.72 },
+      { key: 'body', label: 'Himmelskörper', unit: '', kind: 'select', defaultValue: 'earth', options: [{ value: 'earth', label: 'Erde' }, { value: 'moon', label: 'Mond' }, { value: 'mars', label: 'Mars' }, { value: 'jupiter', label: 'Jupiter' }] },
+      { key: 'massScale', label: 'Zentralmasse $M / M_0$', unit: '×', kind: 'range', min: 0.2, max: 3.0, step: 0.1, defaultValue: 1.0 },
+      { key: 'probeMassKg', label: 'Sondenmasse $m$', unit: 'kg', kind: 'range', min: 100, max: 5000, step: 100, defaultValue: 1000 },
+      { key: 'rRatio', label: 'Startradius $r_0 / R_{\\text{P}}$', unit: 'R_P', kind: 'range', min: 1.15, max: 5.0, step: 0.05, defaultValue: 1.6 },
+      { key: 'vRatioEsc', label: 'Starttempo $v_0 / v_{\\text{Flucht}}$', unit: '', kind: 'range', min: 0.3, max: 1.45, step: 0.02, defaultValue: 0.71 },
+      { key: 'launchAngleDeg', label: 'Startwinkel $\\alpha$', unit: '°', kind: 'range', min: -35, max: 45, step: 5, defaultValue: 0 },
     ],
     understand: {
       summary: 'Im inhomogenen Gravitationsfeld gilt nicht mehr $E_{\\text{pot}} = m g h$, sondern die Integralarbeit aus dem Unendlichen liefert $E_{\\text{pot}}(r) = -G \\frac{M m}{r}$.',
@@ -367,12 +375,13 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     badges: ['Experiment'],
     experimentsList: ['3D-Schnittmodell mit Auto-Fade-Stator', '3-Phasen-Drehfeld & Rotor-Schlupf'],
     presets: [
-      { id: 'bldc-sync', label: 'BLDC Synchron (0 % Schlupf)', description: 'Permanentmagnet-Rotor dreht exakt synchron mit dem Stator-Drehfeld', params: { freqHz: 35, slipPct: 0, iPeakA: 15, polePairs: 1 } },
-      { id: 'async-load', label: 'Asynchron unter Last (6 % Schlupf)', description: 'Relativbewegung zum Drehfeld induziert Rotorströme für Drehmoment', params: { freqHz: 50, slipPct: 6, iPeakA: 18, polePairs: 2 } },
+      { id: 'bldc-sync', label: 'BLDC Synchron (0 % Schlupf)', description: 'Permanentmagnet-Rotor dreht exakt synchron mit dem Stator-Drehfeld', params: { motorType: 'bldc', freqHz: 35, slipPct: 0, iPeakA: 15, polePairs: 1 } },
+      { id: 'async-load', label: 'Asynchron unter Last (6 % Schlupf)', description: 'Relativbewegung zum Drehfeld induziert Rotorströme für Drehmoment', params: { motorType: 'async', freqHz: 50, slipPct: 6, iPeakA: 18, polePairs: 2 } },
     ],
     params: [
+      { key: 'motorType', label: 'Motortyp', unit: '', kind: 'select', defaultValue: 'async', options: [{ value: 'async', label: 'Asynchronmotor (Käfigläufer)' }, { value: 'bldc', label: 'BLDC Synchronmotor (PM)' }] },
       { key: 'freqHz', label: 'Drehstromfrequenz $f$', unit: 'Hz', kind: 'range', min: 5, max: 100, step: 5, defaultValue: 25 },
-      { key: 'slipPct', label: 'Schlupf $s$', unit: '%', kind: 'range', min: 0, max: 20, step: 1, defaultValue: 4 },
+      { key: 'slipPct', label: 'Schlupf $s$', unit: '%', kind: 'range', min: 0, max: 20, step: 1, defaultValue: 4, visibleWhen: { motorType: 'async' } },
       { key: 'iPeakA', label: 'Spulenstrom $\\hat{I}$', unit: 'A', kind: 'range', min: 2, max: 30, step: 1, defaultValue: 12 },
       { key: 'polePairs', label: 'Polpaarzahl $p$', unit: '', kind: 'range', min: 1, max: 3, step: 1, defaultValue: 1 },
     ],
@@ -427,6 +436,7 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     params: [
       { key: 'uAccelKv', label: 'Beschleunigung $U_{\\text{B}}$', unit: 'kV', kind: 'range', min: 10, max: 300, step: 10, defaultValue: 100 },
       { key: 'coilCurrentA', label: 'Linsenstrom $I_{\\text{Spule}}$', unit: 'A', kind: 'range', min: 0.4, max: 4.0, step: 0.02, defaultValue: 1.46 },
+      { key: 'apertureMrad', label: 'Objektivapertur $\\alpha$', unit: 'mrad', kind: 'range', min: 5, max: 35, step: 1, defaultValue: 15 },
     ],
     understand: {
       summary: 'Weil Elektronen bei $100\\,\\text{kV}$ eine de-Broglie-Wellenlänge von nur wenigen Pikometern besitzen, übertrifft das Elektronenmikroskop die Beugungsgrenze von Licht um mehr als das 1000-Fache.',
@@ -473,12 +483,14 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     badges: ['Experiment'],
     experimentsList: ['YBCO-Hochtemperatur-Supraleiter in Flüssigstickstoff (77 K)', 'Meißner-Feldverdrängung & Flux-Pinning'],
     presets: [
-      { id: 'ln2-pin', label: '77 K + Flux-Pinning (stabil)', description: 'Magnet schwebt verankert über flüssigem Stickstoff', params: { tempK: 77, bExtMt: 120, fluxPinning: true } },
-      { id: 'quench', label: 'Über T_c = 92 K (Quench!)', description: 'Supraleitung bricht zusammen — Magnet stürzt ab', params: { tempK: 108, bExtMt: 120, fluxPinning: true } },
+      { id: 'ln2-pin', label: 'YBCO 77 K + Flux-Pinning', description: 'Magnet schwebt verankert über flüssigem Stickstoff', params: { material: 'ybco', tempK: 77, bExtMt: 120, fluxPinning: true } },
+      { id: 'field-quench', label: 'Magnetfeld-Quench (B > B_c!)', description: 'Zu starkes Feld zerstört Supraleitung trotz 77 K!', params: { material: 'ybco', tempK: 82, bExtMt: 260, fluxPinning: true } },
+      { id: 'quench', label: 'Über T_c = 92 K (Wärme-Quench)', description: 'Supraleitung bricht zusammen — Magnet stürzt ab', params: { material: 'ybco', tempK: 108, bExtMt: 120, fluxPinning: true } },
     ],
     params: [
-      { key: 'tempK', label: 'Temperatur $T$', unit: 'K', kind: 'range', min: 45, max: 150, step: 1, defaultValue: 77 },
-      { key: 'bExtMt', label: 'Magnetfeld $B$', unit: 'mT', kind: 'range', min: 30, max: 350, step: 10, defaultValue: 120 },
+      { key: 'material', label: 'Supraleiter', unit: '', kind: 'select', defaultValue: 'ybco', options: [{ value: 'ybco', label: 'YBCO (Sprungtemp. 92 K)' }, { value: 'bscco', label: 'BSCCO (Sprungtemp. 108 K)' }, { value: 'nbti', label: 'NbTi (LHC, 9,2 K)' }] },
+      { key: 'tempK', label: 'Temperatur $T$', unit: 'K', kind: 'range', min: 4, max: 150, step: 1, defaultValue: 77 },
+      { key: 'bExtMt', label: 'Magnetfeld $B$', unit: 'mT', kind: 'range', min: 30, max: 380, step: 10, defaultValue: 120 },
       { key: 'fluxPinning', label: 'Flux-Pinning (Typ II)', unit: '', kind: 'toggle', defaultValue: true },
     ],
     understand: {

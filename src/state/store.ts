@@ -156,9 +156,21 @@ export function inferBenchModeForDomain(domain: DomainId): SandboxState['benchMo
 
 export type StateListener = (state: AppState, changedKeys: Set<keyof AppState>) => void;
 
+export interface NavEntry {
+  mode: AppMode;
+  experimentId: string;
+  domainFilter: DomainId | 'all';
+  subtopicFilter: string;
+  relevanceFilter: RelevanceFilter;
+  formulaScope: 'topic' | 'all';
+  stageView: StageViewMode;
+}
+
 class AppStore {
   private state: AppState;
   private listeners = new Set<StateListener>();
+  private navHistory: NavEntry[] = [];
+  private navigatingBack = false;
 
   constructor() {
     const saved = typeof window !== 'undefined' ? loadPersisted() : {};
@@ -229,9 +241,101 @@ class AppStore {
     return this.state.paramsByExp[this.state.experimentId] ?? {};
   }
 
+  private snapshotNav(s: AppState): NavEntry {
+    return {
+      mode: s.mode,
+      experimentId: s.experimentId,
+      domainFilter: s.domainFilter,
+      subtopicFilter: s.subtopicFilter,
+      relevanceFilter: s.relevanceFilter,
+      formulaScope: s.formulaScope,
+      stageView: s.stageView,
+    };
+  }
+
+  private navEquals(a: NavEntry, b: NavEntry): boolean {
+    return (
+      a.mode === b.mode &&
+      a.experimentId === b.experimentId &&
+      a.domainFilter === b.domainFilter &&
+      a.subtopicFilter === b.subtopicFilter &&
+      a.relevanceFilter === b.relevanceFilter &&
+      a.formulaScope === b.formulaScope
+    );
+  }
+
+  public canGoBack(): boolean {
+    return this.navHistory.length > 0;
+  }
+
+  public goBack(): boolean {
+    const prev = this.navHistory.pop();
+    if (!prev) {
+      // Fallback: if inside a topic/experiment with empty history, return to Themen
+      if (this.state.mode !== 'home') {
+        this.navigatingBack = true;
+        try {
+          this.update({ mode: this.state.mode === 'topics' ? 'home' : 'topics', sidebarOpen: false, layerDrawerOpen: false });
+        } finally {
+          this.navigatingBack = false;
+        }
+        return true;
+      }
+      return false;
+    }
+    this.navigatingBack = true;
+    try {
+      this.update({
+        mode: prev.mode,
+        experimentId: prev.experimentId,
+        domainFilter: prev.domainFilter,
+        subtopicFilter: prev.subtopicFilter,
+        relevanceFilter: prev.relevanceFilter,
+        formulaScope: prev.formulaScope,
+        stageView: prev.stageView,
+        sidebarOpen: false,
+        layerDrawerOpen: false,
+      });
+    } finally {
+      this.navigatingBack = false;
+    }
+    return true;
+  }
+
+  public stepExperiment(delta: -1 | 1): void {
+    const curId = this.state.experimentId;
+    const dom = this.state.domainFilter;
+    const pool =
+      dom !== 'all'
+        ? EXPERIMENTS.filter((e) => e.domain === dom)
+        : EXPERIMENTS;
+    const list = pool.length > 1 ? pool : EXPERIMENTS;
+    const idx = list.findIndex((e) => e.id === curId);
+    const nextIdx = idx === -1 ? 0 : (idx + delta + list.length) % list.length;
+    const target = list[nextIdx];
+    if (target) {
+      const subTab: TopicSubTab =
+        this.state.mode === 'teach' || this.state.mode === 'formula' || this.state.mode === 'sandbox'
+          ? this.state.mode
+          : 'lab';
+      this.selectExperiment(target.id, undefined, subTab);
+    }
+  }
+
   public update(patch: Partial<AppState>): void {
+    const prevNav = this.snapshotNav(this.state);
     const changed = new Set<keyof AppState>(Object.keys(patch) as Array<keyof AppState>);
     this.state = { ...this.state, ...patch };
+    if (!this.navigatingBack) {
+      const nextNav = this.snapshotNav(this.state);
+      if (!this.navEquals(prevNav, nextNav)) {
+        const last = this.navHistory[this.navHistory.length - 1];
+        if (!last || !this.navEquals(last, prevNav)) {
+          this.navHistory.push(prevNav);
+          if (this.navHistory.length > 40) this.navHistory.shift();
+        }
+      }
+    }
     if (changed.has('theme') || changed.has('completedTeachIds')) {
       savePersisted(this.state);
     }

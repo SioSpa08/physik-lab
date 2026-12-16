@@ -1,5 +1,6 @@
 import { ACCENTS, THEMES, type ThemeId } from '../design/tokens';
 import type { DerivativeCascadeSpec } from '../physics/simulations/types';
+import { drawMathText, measureMathText } from './canvasMath';
 
 /**
  * Stacked Vertical Derivative Oscilloscope ("von oben nach unten"):
@@ -56,17 +57,16 @@ export class DerivativeCascadeCanvas {
 
     if (spec.title) {
       ctx.fillStyle = t.textSecondary;
-      ctx.font = '500 10px "JetBrains Mono", monospace';
-      ctx.textAlign = 'left';
+      const ttlFont = '500 10px "JetBrains Mono", monospace';
       const maxTw = Math.max(70, w - padL - 134);
       let ttl = spec.title;
-      if (ctx.measureText(ttl).width > maxTw) {
-        while (ttl.length > 6 && ctx.measureText(`${ttl}…`).width > maxTw) {
+      if (measureMathText(ctx, ttl, ttlFont, 10) > maxTw) {
+        while (ttl.length > 6 && measureMathText(ctx, `${ttl}…`, ttlFont, 10) > maxTw) {
           ttl = ttl.slice(0, -1);
         }
         ttl = `${ttl}…`;
       }
-      ctx.fillText(ttl, padL, 13);
+      drawMathText(ctx, ttl, padL, 13, ttlFont, 10, 'left');
     }
 
     channels.forEach((ch, idx) => {
@@ -115,15 +115,13 @@ export class DerivativeCascadeCanvas {
       }
 
       // Channel title (top-left inside row) & live value (top-right inside row)
-      ctx.font = '500 9.5px "JetBrains Mono", monospace';
+      const rowFont = '500 9.5px "JetBrains Mono", monospace';
       ctx.fillStyle = t.textPrimary;
-      ctx.textAlign = 'left';
-      ctx.fillText(ch.title, padL + 5, yTop + 11);
+      drawMathText(ctx, ch.title, padL + 5, yTop + 11, rowFont, 9.5, 'left');
 
       if (ch.currentValue) {
         ctx.fillStyle = accentHex;
-        ctx.textAlign = 'right';
-        ctx.fillText(ch.currentValue, padL + plotW - 5, yTop + 11);
+        drawMathText(ctx, ch.currentValue, padL + plotW - 5, yTop + 11, rowFont, 9.5, 'right');
       }
 
       // Left y-scale labels (max & min)

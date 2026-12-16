@@ -198,7 +198,7 @@ export function renderHomeView(container: HTMLElement): void {
               const appCnt = list.length - coreCnt;
               const accentHex = ACCENTS[DOMAIN_ACCENTS[dom.id]].hex;
               const numLabel = String(idx + 1).padStart(2, '0');
-              return `<article class="domain-card-calm" data-home-domain-card="${dom.id}" style="--dom-accent:${accentHex};">
+              return `<article class="domain-card-calm" data-home-domain-card="${dom.id}" tabindex="0" role="button" aria-label="${dom.title}: ${list.length} Simulationen öffnen" style="--dom-accent:${accentHex};">
                 <div class="domain-card-calm-body">
                   <div class="domain-card-calm-top">
                     <span class="domain-seq-idx">${numLabel} →</span>
@@ -354,6 +354,13 @@ export function renderHomeView(container: HTMLElement): void {
     card.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('button')) return;
       openDomain(card.dataset.homeDomainCard as DomainId);
+    });
+    card.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement) !== card) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openDomain(card.dataset.homeDomainCard as DomainId);
+      }
     });
   });
 

@@ -24,6 +24,7 @@ export const CONST = {
   G: 6.6743e-11, // m^3 / (kg s^2)
   g: 9.81, // m/s^2 (Erdbeschleunigung)
   kB: 1.380649e-23, // J/K
+  sigma: 5.670374419e-8, // W / (m^2 K^4)
   NA: 6.02214076e23, // 1/mol
   E1_H_eV: -13.605693, // eV
   eV: 1.602176634e-19, // J
@@ -182,5 +183,27 @@ export const NATURAL_CONSTANTS: NaturalConstant[] = [
     unit: 'eV',
     domain: 'Atomphysik · Balmer-Serie',
     note: 'Energieniveaus im Bohr-Modell: $E_n = -\\frac{13{,}6\\,\\text{eV}}{n^2}$.',
+  },
+  {
+    id: 'kB',
+    symbol: 'k_B',
+    latex: 'k_{\\text{B}}',
+    name: 'Boltzmann-Konstante',
+    value: CONST.kB,
+    displayValue: '1,381 · 10⁻²³',
+    unit: 'J/K',
+    domain: 'Thermodynamik · Statistische Physik',
+    note: 'Verknüpft Temperatur mit mittlerer Teilchenenergie ($\\bar{E}_{\\text{kin}} = \\frac{3}{2} k_{\\text{B}} T$) und Entropie ($S = k_{\\text{B}} \\ln \\Omega$).',
+  },
+  {
+    id: 'sigma',
+    symbol: 'σ',
+    latex: '\\sigma',
+    name: 'Stefan-Boltzmann-Konstante',
+    value: CONST.sigma,
+    displayValue: '5,670 · 10⁻⁸',
+    unit: 'W/(m²·K⁴)',
+    domain: 'Thermodynamik · Klima · Astrophysik',
+    note: 'Bestimmt die Wärmestrahlung schwarzer Körper: $P = \\sigma \\cdot A \\cdot T^4$.',
   },
 ];

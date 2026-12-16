@@ -611,6 +611,23 @@ export function renderFoundation2D(
         ctx.arc(px, py, 3.8, 0, Math.PI * 2);
         ctx.fill();
       }
+      // Also animate parallel branch R1 carriers + explicit current direction arrow!
+      if (d.topology === 'parallel' && !d.shortCircuit) {
+        const midX = (left + right) * 0.56;
+        for (let j = 0; j < 4; j++) {
+          const u = ((j / 4 + phase) % 1 + 1) % 1;
+          ctx.fillStyle = d.showConventional ? ACCENTS.electric.hex : ACCENTS.electron.hex;
+          ctx.beginPath();
+          ctx.arc(midX, top + u * (bot - top), 3.4, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+      const arrCol = d.showConventional ? ACCENTS.electric.hex : ACCENTS.electron.hex;
+      const ax1 = cx - dir * 36;
+      const ax2 = cx + dir * 36;
+      drawArrow(ctx, ax1, top - 16, ax2, top - 16, arrCol, 2, 6);
+      ctx.fillStyle = arrCol;
+      drawMathText(ctx, d.showConventional ? `I = ${d.iTotalA.toFixed(2).replace('.', ',')} A` : 'e⁻-Drift', cx, top - 24, monoSm, 9.5, 'center');
     }
 
     ctx.fillStyle = t.textSecondary;
@@ -749,6 +766,42 @@ export function renderFoundation2D(
       ctx.stroke();
       ctx.setLineDash([]);
       drawMeter(px, midY, 'V', `${d.uLoadV.toFixed(1).replace('.', ',')} V`, false);
+    }
+
+    // Animated current flow dots & technical current arrow when switch S is closed!
+    if (d.switchClosed && !d.fuseBlown && d.faultKind !== 'open' && d.iCircuitA > 0.02) {
+      const speed = d.faultKind === 'short' ? 2.4 : Math.min(1.8, 0.28 + d.iCircuitA * 0.22);
+      const phase = (d.time * speed) % 1;
+      const loopRight = d.preset === 'ammeterWrong' ? right - 95 : right;
+      const loopW = loopRight - left;
+      const loopH = bot - top;
+      const perim = 2 * (loopW + loopH);
+      const col = d.faultKind === 'short' ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
+      for (let i = 0; i < 12; i++) {
+        const s = ((i / 12 + phase) % 1) * perim;
+        let px = left;
+        let py = top;
+        if (s < loopW) {
+          px = left + s;
+          py = top;
+        } else if (s < loopW + loopH) {
+          px = left + loopW;
+          py = top + (s - loopW);
+        } else if (s < 2 * loopW + loopH) {
+          px = left + loopW - (s - loopW - loopH);
+          py = bot;
+        } else {
+          px = left;
+          py = bot - (s - 2 * loopW - loopH);
+        }
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      drawArrow(ctx, left + 16, top - 16, left + 74, top - 16, col, 2, 6);
+      ctx.fillStyle = col;
+      drawMathText(ctx, `I = ${d.iCircuitA.toFixed(2).replace('.', ',')} A`, left + 45, top - 24, monoSm, 9, 'center');
     }
 
     ctx.fillStyle = t.textSecondary;
@@ -2117,37 +2170,61 @@ export function renderScience2D(
     }
     ctx.setLineDash([]);
 
-    // Runway pavement + Overrun red safety zone
+    // Runway pavement + piano-key threshold + dashed centerline + touchdown blocks + Overrun zone!
     ctx.fillStyle = d.surface === 'ice' ? ACCENTS.magnetic.hex : t.bgElevated;
-    ctx.globalAlpha = d.surface === 'ice' ? 0.25 : 1;
-    ctx.fillRect(sx, groundY, rwySpan, 18);
+    ctx.globalAlpha = d.surface === 'ice' ? 0.28 : 1;
+    ctx.fillRect(sx, groundY, rwySpan, 20);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = t.borderStrong;
-    ctx.strokeRect(sx, groundY, rwySpan, 18);
+    ctx.strokeRect(sx, groundY, rwySpan, 20);
+    // Piano-key threshold bars on runway start
+    ctx.fillStyle = 'rgba(255,255,255,0.68)';
+    for (let k = 0; k < 4; k++) {
+      ctx.fillRect(sx + 4, groundY + 2 + k * 4.2, 10, 2.2);
+    }
+    // Runway centerline dashes & touchdown zone markers
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    for (let rx = sx + 22; rx < rwyEndPx - 14; rx += 26) {
+      ctx.fillRect(rx, groundY + 9, 13, 2);
+    }
+    ctx.fillStyle = 'rgba(255,255,255,0.58)';
+    ctx.fillRect(sx + rwySpan * 0.16, groundY + 3, 18, 3);
+    ctx.fillRect(sx + rwySpan * 0.16, groundY + 14, 18, 3);
 
+    // Overrun safety zone
     ctx.fillStyle = ACCENTS.lorentz.hex;
     ctx.globalAlpha = d.overrun ? 0.42 : 0.16;
-    ctx.fillRect(rwyEndPx, groundY, sx + sw - rwyEndPx, 18);
+    ctx.fillRect(rwyEndPx, groundY, sx + sw - rwyEndPx, 20);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = ACCENTS.lorentz.hex;
-    ctx.strokeRect(rwyEndPx, groundY, sx + sw - rwyEndPx, 18);
+    ctx.strokeRect(rwyEndPx, groundY, sx + sw - rwyEndPx, 20);
 
-    // Distance ticks along runway
+    // Distance ticks along runway + V1 / VR tarmac decision flags!
     ctx.fillStyle = t.textMuted;
     for (const frac of [0, 0.25, 0.5, 0.75, 1]) {
       const mx = sx + frac * rwySpan;
-      drawMathText(ctx, `${Math.round(frac * d.runwayM)} m`, mx, groundY + 32, monoSm, 9, 'center');
+      drawMathText(ctx, `${Math.round(frac * d.runwayM)} m`, mx, groundY + 34, monoSm, 9, 'center');
     }
 
-    // 3° Landing glideslope reference line in landing mode
+    // 3° Landing glideslope + 4-light PAPI precision approach path indicator in landing mode!
     if (d.flightMode === 'landing') {
+      const tdX = sx + rwySpan * 0.22;
       ctx.strokeStyle = ACCENTS.magnetic.hex;
       ctx.setLineDash([5, 4]);
       ctx.beginPath();
       ctx.moveTo(sx, groundY - 46 * pxPerAltM);
-      ctx.lineTo(sx + rwySpan * 0.24, groundY);
+      ctx.lineTo(tdX, groundY);
       ctx.stroke();
       ctx.setLineDash([]);
+      // 4-light PAPI box beside touchdown zone (2 white, 2 red = on 3° glidepath!)
+      for (let p = 0; p < 4; p++) {
+        ctx.fillStyle = p < 2 ? '#ffffff' : ACCENTS.lorentz.hex;
+        ctx.beginPath();
+        ctx.arc(tdX + 12 + p * 7, groundY - 5, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, 'PAPI 3°', tdX + 22, groundY - 12, monoSm, 8, 'center');
     }
 
     // Headwind / Tailwind visual indicator strip above runway when wind != 0!
@@ -2169,15 +2246,29 @@ export function renderScience2D(
     }
 
     // Detailed Side-Profile Aircraft (5 distinct silhouettes: C172, A320, B737, A350, B747!)
+    const sc = d.aircraft === 'c172' ? 0.72 : d.aircraft === 'b747' ? 1.18 : d.aircraft === 'a350' ? 1.1 : 1.0;
     const normX = Math.max(0.04, Math.min(1.12, (d.usedM + (d.flightMode === 'landing' ? 350 : 0)) / Math.max(100, d.runwayM)));
     const acX = sx + normX * rwySpan;
-    const acY = groundY - 12 - Math.min(130, d.altM) * pxPerAltM;
+    // Wheel tires sit FLUSH on groundY when altM === 0 (gear bottom is at local y = 14 * sc)!
+    const acY = groundY - 14.5 * sc - Math.min(130, d.altM) * pxPerAltM;
+
+    // Touchdown white tire smoke puffs right after landing contact!
+    if (d.touchdownTime !== undefined && d.touchdownTime >= 0) {
+      const age = d.time - d.touchdownTime;
+      if (age >= 0 && age < 2.2) {
+        const alpha = Math.max(0, 0.72 * (1 - age / 2.2));
+        ctx.fillStyle = `rgba(226, 232, 240, ${alpha.toFixed(2)})`;
+        for (let k = 0; k < 4; k++) {
+          ctx.beginPath();
+          ctx.arc(acX - 8 - k * 9 - age * 14, groundY - 3 - k * 2.5 - age * 5, 4 + age * 5 + k * 1.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
 
     ctx.save();
     ctx.translate(acX, acY);
     ctx.rotate(-(d.pitchDeg * Math.PI) / 180);
-
-    const sc = d.aircraft === 'c172' ? 0.68 : d.aircraft === 'b747' ? 1.18 : d.aircraft === 'a350' ? 1.1 : 1.0;
     ctx.scale(sc, sc);
 
     ctx.fillStyle = t.bgSurface;
@@ -2200,6 +2291,7 @@ export function renderScience2D(
     ctx.fill();
     ctx.stroke();
 
+    // Vertical tail fin
     ctx.beginPath();
     ctx.moveTo(-36, -5);
     ctx.lineTo(-46, -24);
@@ -2210,18 +2302,51 @@ export function renderScience2D(
     ctx.fill();
     ctx.stroke();
 
+    // Cockpit window + cabin window strip
     ctx.fillStyle = ACCENTS.magnetic.hex;
     ctx.fillRect(34, d.aircraft === 'b747' ? -9 : -3, 7, 3);
+    if (d.aircraft !== 'c172') {
+      ctx.fillStyle = 'rgba(148, 163, 184, 0.55)';
+      for (let wx = -24; wx <= 24; wx += 6) {
+        ctx.fillRect(wx, -2, 3.2, 2.2);
+      }
+    }
 
-    if (d.aircraft === 'c172') {
+    // Wing root + deflected trailing-edge Flaps proportional to flapsDeg!
+    ctx.fillStyle = t.bgElevated;
+    ctx.strokeStyle = t.textSecondary;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(14, 1);
+    ctx.lineTo(-10, 3);
+    ctx.lineTo(-10, 6);
+    ctx.lineTo(14, 4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    if (d.flapsDeg > 2) {
+      const fAng = (d.flapsDeg / 40) * 0.65;
       ctx.strokeStyle = ACCENTS.electric.hex;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(51, -11);
-      ctx.lineTo(51, 13);
+      ctx.moveTo(-9, 4);
+      ctx.lineTo(-9 - Math.cos(fAng) * 11, 4 + Math.sin(fAng) * 11);
+      ctx.stroke();
+    }
+
+    if (d.aircraft === 'c172') {
+      // Spinning propeller blur disc!
+      const pLen = 9 + Math.abs(Math.sin(d.time * 28)) * 4;
+      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(51, -pLen);
+      ctx.lineTo(51, pLen);
       ctx.stroke();
     } else {
       ctx.fillStyle = t.bgElevated;
+      ctx.strokeStyle = t.textPrimary;
+      ctx.lineWidth = 1.3;
       ctx.fillRect(-4, 5, 16, 7);
       ctx.strokeRect(-4, 5, 16, 7);
       if (d.aircraft === 'b747') {
@@ -2229,19 +2354,27 @@ export function renderScience2D(
         ctx.strokeRect(-16, 6, 12, 6);
       }
       if (d.flightMode === 'takeoff' && d.throttlePct > 20) {
+        const flicker = Math.sin(d.time * 36) * 3;
         ctx.fillStyle = ACCENTS.electric.hex;
         ctx.beginPath();
         ctx.moveTo(-4, 6);
-        ctx.lineTo(-24 - (d.throttlePct / 100) * 14, 8.5);
+        ctx.lineTo(-24 - (d.throttlePct / 100) * 18 + flicker, 8.5);
         ctx.lineTo(-4, 11);
         ctx.closePath();
         ctx.fill();
-      } else if ((d.phase === 'abort' || d.phase === 'rollout') && d.reverserOn && d.vNowKts > 15) {
+      } else if ((d.phase === 'abort' || d.phase === 'rollout' || d.phase === 'overrun') && d.reverserOn && d.vNowKts > 15) {
+        // Forward-deflected thrust reverser cowl & dual exhaust plumes!
         ctx.fillStyle = ACCENTS.electric.hex;
         ctx.beginPath();
         ctx.moveTo(6, 5);
-        ctx.lineTo(20, -2);
-        ctx.lineTo(14, 6);
+        ctx.lineTo(24, -4);
+        ctx.lineTo(16, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(6, 11);
+        ctx.lineTo(22, 16);
+        ctx.lineTo(14, 11);
         ctx.closePath();
         ctx.fill();
       }
@@ -2253,12 +2386,12 @@ export function renderScience2D(
       ctx.lineWidth = 2.6;
       ctx.beginPath();
       ctx.moveTo(-4, -5);
-      ctx.lineTo(-14, -14);
+      ctx.lineTo(-14, -15);
       ctx.stroke();
     }
 
-    // Landing gear & glowing carbon brakes (retracted when altM > 15 m!)
-    if (d.altM < 15) {
+    // Landing gear with rotating tires & glowing carbon brakes (retracted when altM > 18 m!)
+    if (d.altM < 18) {
       ctx.strokeStyle = t.textSecondary;
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -2267,21 +2400,50 @@ export function renderScience2D(
       ctx.moveTo(-2, 6);
       ctx.lineTo(-2, 12);
       ctx.stroke();
+      const wRot = d.usedM * 0.25;
+      // Main gear bogie + glowing carbon brake core
       ctx.fillStyle = d.brakeTempC > 850 ? ACCENTS.lorentz.hex : d.brakeTempC > 300 ? ACCENTS.electric.hex : t.textPrimary;
       ctx.beginPath();
-      ctx.arc(-2, 12, 3.2, 0, Math.PI * 2);
+      ctx.arc(-2, 12, 3.6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = t.bgCanvas;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(-2 - Math.cos(wRot) * 2.6, 12 - Math.sin(wRot) * 2.6);
+      ctx.lineTo(-2 + Math.cos(wRot) * 2.6, 12 + Math.sin(wRot) * 2.6);
+      ctx.stroke();
+      // Nose wheel
       ctx.fillStyle = t.textPrimary;
       ctx.beginPath();
-      ctx.arc(28, 12, 2.5, 0, Math.PI * 2);
+      ctx.arc(28, 12, 2.8, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
 
-    // Live Lift & Weight vectors on aircraft
-    const liftLen = Math.min(55, (d.fLiftKn / Math.max(1, d.fWeightKn)) * 42);
-    if (liftLen > 4) drawArrow(ctx, acX, acY - 8, acX, acY - 8 - liftLen, ACCENTS.motion.hex, 2, 6);
-    drawArrow(ctx, acX, acY + 8, acX, acY + 46, ACCENTS.neutral.hex, 1.8, 5);
+    // 4 Labeled Live Aerodynamic & Braking Force Vectors on Aircraft (F_A, F_G, F_Schub, F_Brems/F_W)!
+    const liftLen = Math.min(58, (d.fLiftKn / Math.max(1, d.fWeightKn)) * 42);
+    if (liftLen > 4) {
+      drawArrow(ctx, acX, acY - 12, acX, acY - 12 - liftLen, ACCENTS.motion.hex, 2.2, 6);
+      ctx.fillStyle = ACCENTS.motion.hex;
+      drawMathText(ctx, `F_A`, acX + 7, acY - 14 - liftLen * 0.65, monoSm, 8.8, 'left');
+    }
+    drawArrow(ctx, acX, acY + 10, acX, acY + 46, ACCENTS.neutral.hex, 1.8, 5);
+    ctx.fillStyle = t.textSecondary;
+    drawMathText(ctx, 'F_G', acX + 7, acY + 42, monoSm, 8.8, 'left');
+
+    if (d.fThrustKn > 0.5) {
+      const tLen = Math.min(56, 18 + (d.fThrustKn / Math.max(1, d.fWeightKn)) * 75);
+      drawArrow(ctx, acX + 46 * sc, acY, acX + 46 * sc + tLen, acY, ACCENTS.electric.hex, 2.2, 6);
+      ctx.fillStyle = ACCENTS.electric.hex;
+      drawMathText(ctx, 'F_Schub', acX + 46 * sc + tLen * 0.5, acY - 9, monoSm, 8.5, 'center');
+    }
+    const totalRetardKn = d.fBrakeKn + (d.fDragKn ?? 0);
+    if (totalRetardKn > 0.4) {
+      const bLen = Math.min(64, 16 + (totalRetardKn / Math.max(1, d.fWeightKn)) * 70);
+      drawArrow(ctx, acX - 44 * sc, acY, acX - 44 * sc - bLen, acY, ACCENTS.lorentz.hex, 2.2, 6);
+      ctx.fillStyle = ACCENTS.lorentz.hex;
+      drawMathText(ctx, d.fBrakeKn > 0.4 ? 'F_Brems' : 'F_W', acX - 44 * sc - bLen * 0.5, acY - 9, monoSm, 8.5, 'center');
+    }
 
     // Compact Top-Right Flight Telemetry Strip (generous width so V1/VR never clip!)
     const cw = Math.min(316, sw * 0.56);

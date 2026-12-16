@@ -69,7 +69,11 @@ export function createEntropyRuntime(): ExperimentRuntime {
       const nTotal = Math.round(Math.max(20, Math.min(80, num(params, 'nParticles', 52))));
       const demonActive = bool(params, 'demonActive', false);
       initMols(nTotal, !demonActive);
-      histS = [[0, 0]];
+      const nHot = mols.filter((m) => m.hot).length;
+      const nCold = mols.length - nHot;
+      const nHotL = mols.filter((m) => m.hot && m.x < 0.5).length;
+      const nColdL = mols.filter((m) => !m.hot && m.x < 0.5).length;
+      histS = [[0, lnBinom(nHot, nHotL) + lnBinom(nCold, nColdL)]];
     },
     step(dt, params) {
       const nTotal = Math.round(Math.max(20, Math.min(80, num(params, 'nParticles', 52))));
@@ -107,8 +111,13 @@ export function createEntropyRuntime(): ExperimentRuntime {
         }
       }
 
-      const nL = mols.filter((m) => m.x < 0.5).length;
-      const sKb = lnBinom(mols.length, nL);
+      // Species-resolved Boltzmann configurational entropy: S/k_B = ln(C(N_hot, n_hot,L)) + ln(C(N_cold, n_cold,L))
+      // -> rises during free expansion AND genuinely drops toward 0 when Maxwell's Demon sorts hot/cold!
+      const nHot = mols.filter((m) => m.hot).length;
+      const nCold = mols.length - nHot;
+      const nHotL = mols.filter((m) => m.hot && m.x < 0.5).length;
+      const nColdL = mols.filter((m) => !m.hot && m.x < 0.5).length;
+      const sKb = lnBinom(nHot, nHotL) + lnBinom(nCold, nColdL);
       if (histS.length === 0 || t - histS[histS.length - 1][0] >= 0.1) {
         histS.push([t, sKb]);
         if (histS.length > 180) histS.shift();
@@ -122,8 +131,12 @@ export function createEntropyRuntime(): ExperimentRuntime {
       const rightMols = mols.filter((m) => m.x >= 0.5);
       const nLeft = leftMols.length;
       const nRight = rightMols.length;
-      const sKb = lnBinom(nTotal, nLeft);
-      const sMaxKb = lnBinom(nTotal, Math.floor(nTotal / 2));
+      const nHot = mols.filter((m) => m.hot).length;
+      const nCold = nTotal - nHot;
+      const nHotL = leftMols.filter((m) => m.hot).length;
+      const nColdL = leftMols.length - nHotL;
+      const sKb = lnBinom(nHot, nHotL) + lnBinom(nCold, nColdL);
+      const sMaxKb = lnBinom(nHot, Math.floor(nHot / 2)) + lnBinom(nCold, Math.floor(nCold / 2));
       const avgTemp = (arr: Mol[]) =>
         arr.length === 0 ? 300 : arr.reduce((acc, m) => acc + (m.hot ? 460 : 210), 0) / arr.length;
       const tLeftK = avgTemp(leftMols);
@@ -197,34 +210,57 @@ export function createPhaseDiagramRuntime(): ExperimentRuntime {
     const pressBar = Math.max(0.002, Math.min(250, num(params, 'pressBar', 1.013)));
 
     const tripleT = substance === 'water' ? 0.01 : -56.6;
-    const tripleP = substance === 'water' ? 0.0061 : 5.11;
-    const critT = substance === 'water' ? 374 : 31.1;
-    const critP = substance === 'water' ? 220.6 : 73.8;
+    const tripleP = substance === 'water' ? 0.006117 : 5.11;
+    const critT = substance === 'water' ? 374.0 : 31.1;
+    const critP = substance === 'water' ? 220.64 : 73.8;
 
-    // Clausius-Clapeyron vapor pressure curve P_vap(T)
-    let pVap = 1;
-    let tMelt = 0;
-    let boilAtP = 100;
+    // Self-consistent Antoine / Clausius-Clapeyron vapor & sublimation pressure curves with exact analytical inverse!
+    // Water Antoine fitted exactly through triple (0.01°C, 0.006117 bar), 1 atm (100°C, 1.01325 bar) & critical (374°C, 220.64 bar)
+    const H2O_A = 5.19029;
+    const H2O_B = 1729.52;
+    const H2O_C = 233.59;
+    const pBoundary = (tc: number): number => {
+      const tk = Math.max(80, tc + 273.15);
+      if (substance === 'water') {
+        if (tc < tripleT) {
+          // Exact ice sublimation Clausius-Clapeyron (ΔH_sub/R ≈ 6139 K)
+          return tripleP * Math.exp(6139 * (1 / 273.16 - 1 / tk));
+        }
+        return Math.pow(10, H2O_A - H2O_B / Math.max(10, tc + H2O_C));
+      }
+      if (tc < tripleT) {
+        // Exact CO2 sublimation anchored at (-78.5°C, 1.013 bar) and triple (-56.6°C, 5.11 bar)
+        return tripleP * Math.exp(3114.5 * (1 / 216.55 - 1 / tk));
+      }
+      // Exact CO2 boiling anchored at triple (-56.6°C, 5.11 bar) and critical (+31.1°C, 73.8 bar)
+      return tripleP * Math.exp(2006.0 * (1 / 216.55 - 1 / tk));
+    };
+
+    const pVap = pBoundary(tempC);
+    const tMelt =
+      substance === 'water'
+        ? 0.01 - 0.0074 * Math.max(0, pressBar - tripleP) // negative slope (anomalous water!)
+        : tripleT + 0.021 * Math.max(0, pressBar - tripleP);
+
+    // Exact analytical inverse of pBoundary(T) for boiling / sublimation temperature at current pressBar
+    let boilAtP: number;
     if (substance === 'water') {
-      const T = tempC + 273.15;
-      pVap = 0.00611 * Math.exp(17.27 * (tempC / Math.max(10, tempC + 237.3)));
-      // Water melting curve has negative slope (ice melts under high pressure!)
-      tMelt = 0.01 - 0.0074 * (pressBar - tripleP);
-      // Boiling temp at current pressure (inverted Antoine approximation)
-      boilAtP = pressBar < tripleP ? tripleT : Math.min(critT, 100 + 28.5 * Math.log(Math.max(0.006, pressBar) / 1.013));
-      void T;
+      if (pressBar < tripleP) {
+        boilAtP = 1 / (1 / 273.16 - Math.log(Math.max(1e-6, pressBar) / tripleP) / 6139) - 273.15;
+      } else {
+        boilAtP = Math.min(critT, H2O_B / Math.max(0.1, H2O_A - Math.log10(Math.min(critP, pressBar))) - H2O_C);
+      }
+    } else if (pressBar < tripleP) {
+      boilAtP = 1 / (1 / 216.55 - Math.log(Math.max(1e-4, pressBar) / tripleP) / 3114.5) - 273.15;
     } else {
-      // CO2 sublimation / boiling curves
-      pVap = 5.11 * Math.exp(0.031 * (tempC - tripleT));
-      tMelt = tripleT + 0.021 * (pressBar - tripleP);
-      boilAtP = tripleT + Math.log(Math.max(0.01, pressBar) / 5.11) / 0.031;
+      boilAtP = Math.min(critT, 1 / (1 / 216.55 - Math.log(Math.min(critP, pressBar) / tripleP) / 2006.0) - 273.15);
     }
 
     let phase: 'solid' | 'liquid' | 'gas' | 'supercritical';
     if (tempC >= critT && pressBar >= critP) {
       phase = 'supercritical';
     } else if (pressBar < tripleP) {
-      phase = tempC < tripleT && pressBar >= pVap * 0.9 ? 'solid' : tempC < tripleT - 20 * Math.log(tripleP / Math.max(1e-4, pressBar)) ? 'solid' : 'gas';
+      phase = tempC < boilAtP ? 'solid' : 'gas';
     } else if (tempC < tMelt) {
       phase = 'solid';
     } else if (pressBar >= pVap) {
@@ -233,7 +269,7 @@ export function createPhaseDiagramRuntime(): ExperimentRuntime {
       phase = 'gas';
     }
 
-    return { substance, tempC, pressBar, phase, tripleT, tripleP, critT, critP, boilAtP } as const;
+    return { substance, tempC, pressBar, phase, tripleT, tripleP, critT, critP, boilAtP, pBoundary } as const;
   };
 
   return {
@@ -266,13 +302,10 @@ export function createPhaseDiagramRuntime(): ExperimentRuntime {
               : 'Überkritisches Fluid';
 
       const vapCurve: Array<[number, number]> = [];
-      for (let i = 0; i <= 40; i++) {
-        const tc = c.tripleT + (i / 40) * (c.critT - c.tripleT);
-        const pv =
-          c.substance === 'water'
-            ? 0.00611 * Math.exp(17.27 * (tc / (tc + 237.3)))
-            : 5.11 * Math.exp(0.031 * (tc - c.tripleT));
-        vapCurve.push([tc, Math.log10(Math.max(1e-3, pv))]);
+      const tStart = c.substance === 'co2' ? -95 : c.tripleT;
+      for (let i = 0; i <= 48; i++) {
+        const tc = tStart + (i / 48) * (c.critT - tStart);
+        vapCurve.push([tc, Math.log10(Math.max(1e-3, c.pBoundary(tc)))]);
       }
 
       return {
@@ -428,15 +461,16 @@ export function createExoplanetRuntime(): ExperimentRuntime {
     // Transit depth ΔF/F = (R_p / R_star)^2  (R_sun ≈ 109.1 R_earth)
     const rRatio = planetRadiusRe / 109.1;
     const transitDepthPpm = rRatio * rRatio * 1e6;
-    // Impact parameter b = (a / R_star) * cos(i); with hot-Jupiter a/R_star ≈ 8 * (P/4)^(2/3)
-    const aOverRStar = 6.5 * Math.pow(periodDays / 4.0, 2 / 3);
+    // Exact Kepler 3rd Law around 1 M_sun / 1 R_sun star: a/R_star = 10.60 * (P / 4 d)^(2/3)
+    const aOverRStar = 10.60 * Math.pow(periodDays / 4.0, 2 / 3);
     const incRad = (inclinationDeg * Math.PI) / 180;
     const impactB = aOverRStar * Math.cos(incRad);
     const hasTransit = impactB < 1 + rRatio;
     // Radial velocity semi-amplitude K ≈ 28.4 m/s * M_j * (P/1yr)^(-1/3) * sin(i)
     const rvAmpMs = 28.4 * planetMassMj * Math.pow(periodDays / 365.25, -1 / 3) * Math.sin(incRad);
-    const phase = (t * 0.22) % 1; // 0..1 orbit; transit centered at phase = 0.5
-    return { inclinationDeg, incRad, planetRadiusRe, planetMassMj, periodDays, rRatio, transitDepthPpm, impactB, hasTransit, rvAmpMs, phase };
+    // Couple 3D orbital period speed inversely with periodDays!
+    const phase = (t * 0.24 * (4.5 / periodDays)) % 1; // 0..1 orbit; transit centered at phase = 0.5
+    return { inclinationDeg, incRad, planetRadiusRe, planetMassMj, periodDays, rRatio, aOverRStar, transitDepthPpm, impactB, hasTransit, rvAmpMs, phase };
   };
 
   return {
@@ -448,33 +482,34 @@ export function createExoplanetRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
-      // 3D Mini-system with viewer along +Z; inclination tilts orbital plane around X!
-      const orbR = 2.1;
+      // 3D Mini-system raised to cy = 1.92 so even at 45° inclination planet clears base!
+      const cy = 1.92;
+      const orbR = Math.min(2.32, 1.35 + Math.pow(c.periodDays / 4.5, 2 / 3) * 0.62);
       const theta = (c.phase - 0.5) * 2 * Math.PI; // 0 = front (+Z, transit!)
       const px = Math.sin(theta) * orbR;
-      const pyRaw = 0;
       const pzRaw = Math.cos(theta) * orbR;
-      // Rotate around X by (90 - inclination) so i=90° is edge-on in XZ plane!
       const tilt = Math.PI / 2 - c.incRad;
-      const py = 1.45 + pyRaw * Math.cos(tilt) - pzRaw * Math.sin(tilt);
-      const pz = pyRaw * Math.sin(tilt) + pzRaw * Math.cos(tilt);
-      // Star slight reflex wobble (exaggerated visibly so Doppler shift makes intuitive sense!)
+      const py = cy - pzRaw * Math.sin(tilt);
+      const pz = pzRaw * Math.cos(tilt);
+      // Star reflex wobble opposite to planet (v_rad > 0 = receding toward -Z = redshift!)
       const wobR = Math.min(0.24, 0.04 + c.planetMassMj * 0.025);
       const sx = -Math.sin(theta) * wobR;
-      const sy = 1.45 + Math.cos(theta) * wobR * Math.sin(tilt);
+      const sy = cy + Math.cos(theta) * wobR * Math.sin(tilt);
       const sz = -Math.cos(theta) * wobR * Math.cos(tilt);
+      // Astrophysical radial velocity: positive when star recedes (-Z, redshift), negative when approaching (+Z, blueshift)
+      const vRadNow = -c.rvAmpMs * Math.sin(theta);
 
       const bodies: SceneBody3D[] = [
         { id: 'exo-base', kind: 'cylinder', position: [0, 0.06, 0], scale: [2.6, 0.12, 2.6], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'exo-barycenter', kind: 'sphere', position: [0, 1.45, 0], scale: [0.06, 0.06, 0.06], material: 'ceramicWhite', layer: 'measuring' },
-        { id: 'exo-star', kind: 'sphere', position: [sx, sy, sz], scale: [0.68, 0.68, 0.68], material: 'tungstenHot', layer: 'apparatus' },
-        { id: 'exo-corona', kind: 'sphere', position: [sx, sy, sz], scale: [0.82, 0.82, 0.82], material: 'translucent:electric', opacity: 0.24, layer: 'micro' },
-        { id: 'exo-planet', kind: 'sphere', position: [px, py, pz], scale: [0.12 + c.planetRadiusRe * 0.011, 0.12 + c.planetRadiusRe * 0.011, 0.12 + c.planetRadiusRe * 0.011], material: 'enamelBlue', layer: 'apparatus' },
-        // Observer telescope reference on +Z axis
-        { id: 'exo-tel-stand', kind: 'cylinder', position: [0, 0.72, 3.1], scale: [0.08, 1.32, 0.08], material: 'brushedAlu', layer: 'measuring' },
-        { id: 'exo-tel-tube', kind: 'cylinder', position: [0, 1.45, 3.1], rotation: [Math.PI / 2, 0, 0], scale: [0.14, 0.65, 0.14], material: 'darkSteel', layer: 'measuring' },
-        { id: 'exo-tel-lens', kind: 'ring', position: [0, 1.45, 2.77], scale: [0.14, 0.14, 1], material: 'glow:magnetic', layer: 'measuring' },
-        { id: 'exo-pedestal', kind: 'cylinder', position: [0, 0.42, 0], scale: [0.1, 0.62, 0.1], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'exo-barycenter', kind: 'sphere', position: [0, cy, 0], scale: [0.06, 0.06, 0.06], material: 'ceramicWhite', layer: 'measuring' },
+        { id: 'exo-star', kind: 'sphere', position: [sx, sy, sz], scale: [0.64, 0.64, 0.64], material: 'tungstenHot', layer: 'apparatus' },
+        { id: 'exo-corona', kind: 'sphere', position: [sx, sy, sz], scale: [0.78, 0.78, 0.78], material: 'translucent:electric', opacity: 0.24, layer: 'micro' },
+        { id: 'exo-planet', kind: 'sphere', position: [px, py, pz], scale: [0.11 + c.planetRadiusRe * 0.011, 0.11 + c.planetRadiusRe * 0.011, 0.11 + c.planetRadiusRe * 0.011], material: 'enamelBlue', layer: 'apparatus' },
+        // Observer telescope reference on +Z axis aligned with system center cy
+        { id: 'exo-tel-stand', kind: 'cylinder', position: [0, cy * 0.5, 3.25], scale: [0.08, cy - 0.12, 0.08], material: 'brushedAlu', layer: 'measuring' },
+        { id: 'exo-tel-tube', kind: 'cylinder', position: [0, cy, 3.25], rotation: [Math.PI / 2, 0, 0], scale: [0.14, 0.65, 0.14], material: 'darkSteel', layer: 'measuring' },
+        { id: 'exo-tel-lens', kind: 'ring', position: [0, cy, 2.92], scale: [0.14, 0.14, 1], material: 'glow:magnetic', layer: 'measuring' },
+        { id: 'exo-pedestal', kind: 'cylinder', position: [0, (cy - 0.36) * 0.5, 0], scale: [0.09, cy - 0.44, 0.09], material: 'darkSteel', layer: 'apparatus' },
         { id: 'exo-degree-ring', kind: 'ring', position: [0, 0.13, 0], rotation: [-Math.PI / 2, 0, 0], scale: [2.2, 2.2, 1], material: 'brushedAlu', layer: 'measuring' },
       ];
 
@@ -483,25 +518,35 @@ export function createExoplanetRuntime(): ExperimentRuntime {
         const a = (k / 60) * Math.PI * 2;
         const x = Math.sin(a) * orbR;
         const z0 = Math.cos(a) * orbR;
-        orbTrail.push([x, 1.45 - z0 * Math.sin(tilt), z0 * Math.cos(tilt)]);
+        orbTrail.push([x, cy - z0 * Math.sin(tilt), z0 * Math.cos(tilt)]);
       }
 
-      // Compute normalized light curve & RV curve over phase 0..1
+      // Compute normalized light curve (with smooth grazing transit overlap!) & RV curve over phase 0..1
       const lightCurve: Array<[number, number]> = [];
       const rvCurve: Array<[number, number]> = [];
-      for (let i = 0; i <= 80; i++) {
-        const ph = i / 80;
+      for (let i = 0; i <= 96; i++) {
+        const ph = i / 96;
         const th = (ph - 0.5) * 2 * Math.PI;
         let flux = 1.0;
         if (c.hasTransit && Math.cos(th) > 0) {
-          const dSky = Math.hypot(Math.sin(th) * (6.5 * Math.pow(c.periodDays / 4, 2 / 3)), c.impactB);
-          if (dSky < 1) {
-            const limb = Math.sqrt(Math.max(0.15, 1 - dSky * dSky));
-            flux = 1 - (c.transitDepthPpm / 1e6) * (0.75 + 0.25 * limb);
+          const dSky = Math.hypot(Math.sin(th) * c.aOverRStar, c.impactB);
+          const rp = c.rRatio;
+          if (dSky < 1 + rp) {
+            let overlapFrac = 1.0;
+            if (dSky > 1 - rp) {
+              // Exact circle-circle intersection area divided by (pi * rp^2) for smooth ingress/egress & grazing transit!
+              const c1 = Math.max(-1, Math.min(1, (dSky * dSky + rp * rp - 1) / (2 * dSky * rp)));
+              const c2 = Math.max(-1, Math.min(1, (dSky * dSky + 1 - rp * rp) / (2 * dSky)));
+              const term = Math.max(0, (-dSky + rp + 1) * (dSky + rp - 1) * (dSky - rp + 1) * (dSky + rp + 1));
+              const area = rp * rp * Math.acos(c1) + Math.acos(c2) - 0.5 * Math.sqrt(term);
+              overlapFrac = Math.max(0, Math.min(1, area / (Math.PI * rp * rp)));
+            }
+            const limb = Math.sqrt(Math.max(0.15, 1 - Math.min(1, dSky * dSky)));
+            flux = 1 - (c.transitDepthPpm / 1e6) * overlapFrac * (0.75 + 0.25 * limb);
           }
         }
         lightCurve.push([ph, flux * 100]);
-        rvCurve.push([ph, c.rvAmpMs * Math.sin(th)]);
+        rvCurve.push([ph, -c.rvAmpMs * Math.sin(th)]);
       }
 
       return {
@@ -510,16 +555,16 @@ export function createExoplanetRuntime(): ExperimentRuntime {
         bodies,
         vectors: [
           { id: 'vec-exo-v', origin: [px, py, pz], dir: [Math.cos(theta), Math.sin(theta) * Math.sin(tilt), -Math.sin(theta) * Math.cos(tilt)], length: 0.75, accent: 'motion', label: '\\vec{v}_{\\text{Planet}}', layer: 'kinematicVectors' },
-          { id: 'vec-exo-rv', origin: [sx, sy, sz], dir: [0, 0, Math.sin(theta) >= 0 ? 1 : -1], length: Math.max(0.15, Math.abs(Math.sin(theta)) * 0.8), accent: Math.sin(theta) >= 0 ? 'lorentz' : 'magnetic', label: 'v_{\\text{rad}}', layer: 'kinematicVectors', magnitudeText: `${(c.rvAmpMs * Math.sin(theta)).toFixed(0)} m/s` },
+          { id: 'vec-exo-rv', origin: [sx, sy, sz], dir: [0, 0, vRadNow >= 0 ? -1 : 1], length: Math.max(0.15, Math.abs(Math.sin(theta)) * 0.8), accent: vRadNow >= 0 ? 'lorentz' : 'magnetic', label: 'v_{\\text{rad}}', layer: 'kinematicVectors', magnitudeText: `${vRadNow >= 0 ? '+' : ''}${vRadNow.toFixed(0)} m/s (${vRadNow >= 0 ? 'Rot' : 'Blau'})` },
         ],
         trails: [{ id: 'exo-orbit', points: orbTrail, accent: 'magnetic', layer: 'trajectory' }],
         cameraPresets: [
-          { id: 'overview', label: 'Orbit 3D (Kippbar)', position: [3.2, 2.5, 4.4], target: [0, 1.4, 0] },
-          { id: 'telescope', label: 'Blick von der Erde (+z)', position: [0, 1.45, 5.2], target: [0, 1.45, 0] },
-          { id: 'top', label: 'Draufsicht', position: [0.05, 5.8, 0.05], target: [0, 1.4, 0] },
+          { id: 'overview', label: 'Orbit 3D (Kippbar)', position: [3.4, 2.8, 4.6], target: [0, cy, 0] },
+          { id: 'telescope', label: 'Blick von der Erde (+z)', position: [0, cy, 5.4], target: [0, cy, 0] },
+          { id: 'top', label: 'Draufsicht', position: [0.05, 6.2, 0.05], target: [0, cy, 0] },
         ],
         annotations: [
-          { id: 'ann-exo-tr', position: [0, 1.45, 2.1], title: c.hasTransit ? 'Transit sichtbar!' : 'Kein Transit (Inklination zu flach)', detail: 'Nur wenn i ≈ 90° ist, zieht der Planet vor der Sternscheibe vorbei.' },
+          { id: 'ann-exo-tr', position: [0, cy, orbR], title: c.hasTransit ? 'Transit sichtbar!' : 'Kein Transit (Inklination zu flach)', detail: 'Nur wenn i ≈ 90° ist, zieht der Planet vor der Sternscheibe vorbei.' },
         ],
         coordinateLegend: { xAxis: '+x: Bahnebene', yAxis: '+y: Himmelsebene', zAxis: '+z: Blick zur Erde' },
         view2D: {
@@ -818,35 +863,42 @@ export function createGroundEffectRuntime(): ExperimentRuntime {
         { id: 'ge-fuselage', kind: 'cylinder', position: [0, wingY + 0.05, -0.5], rotation: [Math.PI / 2, 0, 0], scale: [0.22, 2.5, 0.22], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'ge-nose', kind: 'cone', position: [0, wingY + 0.05, -1.98], rotation: [-Math.PI / 2, 0, 0], scale: [0.22, 0.55, 0.22], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'ge-cockpit', kind: 'dome', position: [0, wingY + 0.17, -1.45], scale: [0.17, 0.12, 0.36], material: 'bakeliteDark', layer: 'apparatus' },
-        { id: 'ge-wing-l', kind: 'box', position: [-halfSpan * 0.5, wingY, -0.65], rotation: [0.06, 0.22, 0.04], scale: [halfSpan, 0.07, 0.52], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'ge-wing-r', kind: 'box', position: [halfSpan * 0.5, wingY, -0.65], rotation: [0.06, -0.22, -0.04], scale: [halfSpan, 0.07, 0.52], material: 'brushedAlu', layer: 'apparatus' },
+        // Positive dihedral (wingtips rise slightly upward!) + sweptback wings
+        { id: 'ge-wing-l', kind: 'box', position: [-halfSpan * 0.5, wingY, -0.65], rotation: [0.05, 0.22, -0.04], scale: [halfSpan, 0.07, 0.52], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'ge-wing-r', kind: 'box', position: [halfSpan * 0.5, wingY, -0.65], rotation: [0.05, -0.22, 0.04], scale: [halfSpan, 0.07, 0.52], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'ge-tail-v', kind: 'box', position: [0, wingY + 0.38, 0.62], rotation: [-0.25, 0, 0], scale: [0.06, 0.68, 0.42], material: 'enamelBlue', layer: 'apparatus' },
         { id: 'ge-tail-h', kind: 'box', position: [0, wingY + 0.14, 0.68], scale: [1.1, 0.05, 0.28], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'ge-eng-l', kind: 'hollowCylinder', position: [-0.72, wingY - 0.12, -0.78], rotation: [Math.PI / 2, 0, 0], scale: [0.14, 0.42, 0.14], material: 'darkSteel', geo: { innerRadius: 0.72 }, layer: 'apparatus' },
         { id: 'ge-eng-r', kind: 'hollowCylinder', position: [0.72, wingY - 0.12, -0.78], rotation: [Math.PI / 2, 0, 0], scale: [0.14, 0.42, 0.14], material: 'darkSteel', geo: { innerRadius: 0.72 }, layer: 'apparatus' },
       ];
 
+      // Exact swept wingtip coordinates for anchored winglets & vortices!
+      const tipX = halfSpan * 0.5 + halfSpan * 0.5 * Math.cos(0.22);
+      const tipY = wingY + halfSpan * 0.5 * Math.sin(0.04);
+      const tipZ = -0.65 + halfSpan * 0.5 * Math.sin(0.22);
+
       if (c.winglets) {
         bodies.push(
-          { id: 'ge-winglet-l', kind: 'box', position: [-halfSpan, wingY + 0.2, -0.45], rotation: [0, 0, 0.24], scale: [0.05, 0.42, 0.26], material: 'enamelRed', layer: 'apparatus' },
-          { id: 'ge-winglet-r', kind: 'box', position: [halfSpan, wingY + 0.2, -0.45], rotation: [0, 0, -0.24], scale: [0.05, 0.42, 0.26], material: 'enamelRed', layer: 'apparatus' },
+          { id: 'ge-winglet-l', kind: 'box', position: [-tipX, tipY + 0.19, tipZ], rotation: [0, 0, 0.22], scale: [0.05, 0.42, 0.28], material: 'enamelRed', layer: 'apparatus' },
+          { id: 'ge-winglet-r', kind: 'box', position: [tipX, tipY + 0.19, tipZ], rotation: [0, 0, -0.22], scale: [0.05, 0.42, 0.28], material: 'enamelRed', layer: 'apparatus' },
         );
       }
 
-      // Helical counter-rotating wingtip vortices (wake turbulence) damped by ground effect & winglets!
+      // Helical counter-rotating wingtip vortices: curl UP around wingtip -> INWARD -> DOWNWASH behind wing!
       const trails: Trail3D[] = [];
       const vortexAmp = (0.14 + c.cL * 0.16) * (c.winglets ? 0.68 : 1.0) * (0.45 + 0.55 * c.phiGround);
       for (const side of [-1, 1]) {
         const pts: Vec3[] = [];
         for (let i = 0; i <= 48; i++) {
           const u = i / 48;
-          const z = -0.4 + u * 4.1;
+          const z = tipZ + u * 4.2;
           const phase = u * 16 - t * 6.5;
           const rHelix = vortexAmp * (0.55 + u * 0.9);
           // Ground pushes vortices outward and flattens them!
           const outward = (1 - c.phiGround) * u * 0.65;
-          const x = side * (halfSpan + outward) + Math.cos(phase) * rHelix * side;
-          const y = Math.max(0.14, wingY - u * 0.18 * c.phiGround + Math.sin(phase) * rHelix);
+          const x = side * (tipX + outward) + Math.cos(phase) * rHelix * side;
+          // Negated sin(phase) ensures dy/dt > 0 outboard (upwash outside tip) and dy/dt < 0 inboard (downwash!)
+          const y = Math.max(0.14, tipY - u * 0.18 * c.phiGround - Math.sin(phase) * rHelix);
           pts.push([x, y, z]);
         }
         trails.push({ id: `ge-vortex-${side > 0 ? 'r' : 'l'}`, points: pts, accent: side > 0 ? 'lorentz' : 'magnetic', layer: 'trajectory' });
@@ -871,10 +923,10 @@ export function createGroundEffectRuntime(): ExperimentRuntime {
         cameraPresets: [
           { id: 'overview', label: 'Wirbelschleppen 3D', position: [3.6, 2.2, 4.2], target: [0, wingY, 0.6] },
           { id: 'rear', label: 'Heckansicht (Randwirbel)', position: [0, wingY + 0.4, 4.8], target: [0, wingY, -0.4] },
-          { id: 'wingtip', label: 'Winglet Detail', position: [halfSpan + 1.4, wingY + 0.7, 0.8], target: [halfSpan, wingY, -0.4] },
+          { id: 'wingtip', label: 'Winglet Detail', position: [tipX + 1.4, tipY + 0.7, tipZ + 1.2], target: [tipX, tipY, tipZ] },
         ],
         annotations: [
-          { id: 'ann-ge-vort', position: [halfSpan, wingY + 0.3, 1.2], title: 'Randwirbel (Wirbelschleppe)', detail: 'Druckausgleich von Flügelunterseite nach Oberseite rollt sich zu hochenergetischen Wirbelzöpfen auf.' },
+          { id: 'ann-ge-vort', position: [tipX, tipY + 0.3, 1.2], title: 'Randwirbel (Wirbelschleppe)', detail: 'Druckausgleich von Flügelunterseite nach Oberseite rollt sich zu hochenergetischen Wirbelzöpfen auf (innen: Abwind).' },
         ],
         coordinateLegend: { xAxis: '+x: Spannweite b', yAxis: '+y: Höhe h/b', zAxis: '+z: Nachlaufwirbel' },
         statusBadge: {
@@ -883,7 +935,7 @@ export function createGroundEffectRuntime(): ExperimentRuntime {
           tone: c.heightSpanFrac < 0.4 ? 'ok' : 'neutral',
         },
         plot: {
-          title: 'Wieselsberger-Bodeneffekt: Relativer induzierter Widerstand φ(h/b)',
+          title: 'McCormick/Wieselsberger-Näherung: Induzierter Widerstand φ(h/b)',
           xLabel: 'Relative Höhe h / b',
           yLabel: 'c_W,i / c_W,i,frei [%]',
           xMin: 0,
@@ -1107,24 +1159,34 @@ export function createTurbofanRuntime(): ExperimentRuntime {
   let t = 0;
   let fanAngle = 0;
 
+  const evalCycle = (bypassRatio: number, throttlePct: number, vInMs: number) => {
+    const pressureRatio = 12 + (throttlePct / 100) * 28; // OPR up to 40
+    const tCombK = 900 + (throttlePct / 100) * 950; // up to 1850 K!
+    // Core-power energy-conservation model: fixed fuel burn rate at given throttle, split between core & fan bypass
+    const mCore = 42 * (0.38 + 0.62 * (throttlePct / 100));
+    const mBypass = mCore * bypassRatio;
+    const fuelKgS = mCore * 0.024 * (0.55 + 0.45 * (throttlePct / 100)); // ~1.0 kg/s at full power
+    const jetPowerW = fuelKgS * 43e6 * 0.36; // ~36% thermal efficiency of modern high-OPR core
+    // Share of kinetic power transferred by LP turbine to bypass fan (rises with BPR)
+    const fanShare = (0.85 * bypassRatio) / (1.8 + bypassRatio);
+    const pCoreJet = jetPowerW * (1 - fanShare);
+    const pBypassJet = jetPowerW * fanShare * 0.88; // 88% fan/LP-turbine transfer efficiency
+    // Exact kinetic-energy conservation: 1/2 m_dot (v_exit^2 - v_0^2) = P_jet -> ram drag reduces net thrust as vInMs rises!
+    const vCoreExit = Math.sqrt(vInMs * vInMs + (2 * pCoreJet) / Math.max(1, mCore));
+    const vBypassExit = Math.sqrt(vInMs * vInMs + (2 * pBypassJet) / Math.max(1, mBypass));
+    const thrustN = mCore * Math.max(0, vCoreExit - vInMs) + mBypass * Math.max(0, vBypassExit - vInMs);
+    const thrustKn = Math.max(1, thrustN / 1000);
+    const vExitEff = (mCore * vCoreExit + mBypass * vBypassExit) / (mCore + mBypass);
+    // Exact TSFC [g/(kN·s)] = (fuelKgS * 1000) / thrustKn -> synced 1:1 with plot!
+    const tsfc = (fuelKgS * 1000) / thrustKn;
+    return { bypassRatio, throttlePct, vInMs, pressureRatio, tCombK, mCore, mBypass, vCoreExit, vBypassExit, thrustKn, vExitEff, tsfc };
+  };
+
   const calc = (params: ParamValues) => {
     const bypassRatio = Math.max(0.5, Math.min(12.0, num(params, 'bypassRatio', 8.5)));
     const throttlePct = Math.max(20, Math.min(100, num(params, 'throttlePct', 85)));
     const vInMs = Math.max(0, Math.min(260, num(params, 'vInMs', 80))); // flight speed
-    const pressureRatio = 12 + (throttlePct / 100) * 28; // OPR up to 40
-    const tCombK = 900 + (throttlePct / 100) * 950; // up to 1850 K!
-    // Core mass flow m_core, bypass mass flow m_bypass = BPR * m_core
-    const mCore = 38 * (0.4 + 0.6 * (throttlePct / 100));
-    const mBypass = mCore * bypassRatio;
-    const vCoreExit = vInMs + 280 + (throttlePct / 100) * 320;
-    const vBypassExit = vInMs + 85 + (throttlePct / 100) * (165 / Math.pow(bypassRatio / 4 + 0.5, 0.35));
-    // Exact momentum thrust equation: F = m_dot_core*(v_c - v_0) + m_dot_bypass*(v_b - v_0)
-    const thrustN = mCore * Math.max(0, vCoreExit - vInMs) + mBypass * Math.max(0, vBypassExit - vInMs);
-    const thrustKn = thrustN / 1000;
-    const vExitEff = (mCore * vCoreExit + mBypass * vBypassExit) / (mCore + mBypass);
-    // Specific fuel consumption improves drastically at high Bypass Ratio!
-    const tsfc = (28.5 / (1 + 0.14 * bypassRatio)) * (0.85 + 0.25 * (vInMs / 250));
-    return { bypassRatio, throttlePct, vInMs, pressureRatio, tCombK, mCore, mBypass, vCoreExit, vBypassExit, thrustKn, vExitEff, tsfc };
+    return evalCycle(bypassRatio, throttlePct, vInMs);
   };
 
   return {
@@ -1139,16 +1201,20 @@ export function createTurbofanRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
-      const cy = 1.42;
-      const outerR = 0.72 + Math.min(0.42, c.bypassRatio * 0.032);
+      const cy = 1.56;
+      const outerR = 0.70 + Math.min(0.40, c.bypassRatio * 0.031);
+      const pylonY = cy + outerR + 0.16;
+      const standH = Math.max(0.45, cy - outerR + 0.06);
+      const fadeSpec = { focusPoint: [0, cy, 0] as Vec3, nearDist: 2.3, farDist: 5.8, minOpacity: 0.12 };
 
       const bodies: SceneBody3D[] = [
-        // Test-cell steel gantry & thrust cradle (all y >= 0)
-        { id: 'tf-base', kind: 'box', position: [0, 0.08, 0], scale: [4.6, 0.16, 2.6], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'tf-pylon-1', kind: 'box', position: [-0.4, 2.48, 0], scale: [1.4, 0.35, 0.28], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'tf-stand-l', kind: 'cylinder', position: [-1.4, 0.5, 0], scale: [0.12, 0.85, 0.12], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'tf-stand-r', kind: 'cylinder', position: [1.2, 0.5, 0], scale: [0.12, 0.85, 0.12], material: 'brushedAlu', layer: 'apparatus' },
-        // Outer bypass nacelle with Auto-Fade Cutaway!
+        // Test-cell steel gantry & side cradle struts (zero fan blade clipping!)
+        { id: 'tf-base', kind: 'box', position: [0, 0.08, 0], scale: [4.6, 0.16, 2.8], material: 'matteObsidian', layer: 'apparatus' },
+        { id: 'tf-pylon-1', kind: 'box', position: [-0.35, pylonY, 0], scale: [1.55, 0.30, 0.24], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'tf-stand-l', kind: 'cylinder', position: [-0.35, 0.16 + standH * 0.5, -outerR * 0.62], scale: [0.10, standH, 0.10], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'tf-stand-r', kind: 'cylinder', position: [-0.35, 0.16 + standH * 0.5, outerR * 0.62], scale: [0.10, standH, 0.10], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'tf-stand-rear', kind: 'cylinder', position: [1.35, 0.16 + (cy - 0.44) * 0.5, 0], scale: [0.11, cy - 0.48, 0.11], material: 'brushedAlu', layer: 'apparatus' },
+        // Outer bypass nacelle & inlet lip sharing Auto-Fade Cutaway!
         {
           id: 'tf-nacelle',
           kind: 'hollowCylinder',
@@ -1158,36 +1224,36 @@ export function createTurbofanRuntime(): ExperimentRuntime {
           material: 'enamelSilver',
           geo: { innerRadius: 0.88, cutaway: true },
           layer: 'housing',
-          autoFade: { focusPoint: [0, cy, 0], nearDist: 2.3, farDist: 5.8, minOpacity: 0.12 },
+          autoFade: fadeSpec,
         },
-        { id: 'tf-inlet-lip', kind: 'torus', position: [-1.52, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [outerR * 0.94, outerR * 0.94, 0.55], material: 'brushedAlu', layer: 'housing' },
+        { id: 'tf-inlet-lip', kind: 'torus', position: [-1.52, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [outerR * 0.94, outerR * 0.94, 0.55], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
         // Central shaft + nose spinner cone
         { id: 'tf-shaft', kind: 'cylinder', position: [0.1, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.12, 3.1, 0.12], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'tf-spinner', kind: 'cone', position: [-1.55, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.24, 0.42, 0.24], material: 'bakeliteDark', layer: 'apparatus' },
         // Cold-air multi-stage compressor (blue-steel)
         { id: 'tf-comp-1', kind: 'cylinder', position: [-0.62, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.46, 0.38, 0.46], material: 'enamelBlue', layer: 'apparatus' },
         { id: 'tf-comp-2', kind: 'cylinder', position: [-0.15, cy, 0], rotation: [fanAngle * 1.6, 0, Math.PI / 2], scale: [0.38, 0.42, 0.38], material: 'accent:magnetic', layer: 'apparatus' },
-        // Annular Combustor glowing amber-orange!
-        { id: 'tf-combustor', kind: 'hollowCylinder', position: [0.42, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.44, 0.56, 0.44], material: 'tungstenHot', geo: { innerRadius: 0.52, cutaway: true }, layer: 'micro' },
+        // Annular Combustor on apparatus layer (visible even without micro layer) + glowing plasma flame ring
+        { id: 'tf-combustor', kind: 'hollowCylinder', position: [0.42, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.44, 0.56, 0.44], material: 'tungstenHot', geo: { innerRadius: 0.52, cutaway: true }, layer: 'apparatus' },
         { id: 'tf-flame-ring', kind: 'torus', position: [0.42, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [0.32, 0.32, 0.42], material: 'glow:electric', layer: 'micro' },
-        // High & Low pressure Turbine stages (hot copper/amber)
-        { id: 'tf-turb-1', kind: 'cylinder', position: [0.95, cy, 0], rotation: [-fanAngle * 1.4, 0, Math.PI / 2], scale: [0.42, 0.3, 0.42], material: 'tungstenWarm', layer: 'apparatus' },
-        { id: 'tf-turb-2', kind: 'cylinder', position: [1.32, cy, 0], rotation: [-fanAngle, 0, Math.PI / 2], scale: [0.48, 0.28, 0.48], material: 'brushedCopper', layer: 'apparatus' },
+        // High & Low pressure Turbine stages rotating in SAME direction as connected shaft!
+        { id: 'tf-turb-1', kind: 'cylinder', position: [0.95, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.42, 0.3, 0.42], material: 'tungstenWarm', layer: 'apparatus' },
+        { id: 'tf-turb-2', kind: 'cylinder', position: [1.32, cy, 0], rotation: [fanAngle, 0, Math.PI / 2], scale: [0.48, 0.28, 0.48], material: 'brushedCopper', layer: 'apparatus' },
         // Exhaust core nozzle & center plug
         { id: 'tf-nozzle', kind: 'hollowCylinder', position: [1.75, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.42, 0.55, 0.42], material: 'darkSteel', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
         { id: 'tf-plug', kind: 'cone', position: [2.05, cy, 0], rotation: [0, 0, -Math.PI / 2], scale: [0.22, 0.58, 0.22], material: 'ironCore', layer: 'apparatus' },
       ];
 
-      // 8 rotating Titanium Fan Blades at inlet (x = -1.25)
+      // 8 rotating Titanium Fan Blades at inlet (x = -1.25) strictly inside inner radius (0.86 * outerR)
       for (let b = 0; b < 8; b++) {
         const a = fanAngle + (b * Math.PI) / 4;
-        const rMid = outerR * 0.52;
+        const rMid = outerR * 0.48;
         bodies.push({
           id: `tf-blade-${b}`,
           kind: 'box',
           position: [-1.25, cy + Math.cos(a) * rMid, Math.sin(a) * rMid],
           rotation: [a, 0.32, 0],
-          scale: [0.14, outerR * 0.72, 0.04],
+          scale: [0.14, outerR * 0.68, 0.04],
           material: 'darkSteel',
           layer: 'apparatus',
         });
@@ -1201,8 +1267,11 @@ export function createTurbofanRuntime(): ExperimentRuntime {
       ];
 
       const bprCurve: Array<[number, number]> = [];
+      let maxTsfc = 24;
       for (let b = 0.5; b <= 12; b += 0.5) {
-        bprCurve.push([b, 28.5 / (1 + 0.14 * b)]);
+        const val = evalCycle(b, c.throttlePct, c.vInMs).tsfc;
+        if (val > maxTsfc) maxTsfc = val;
+        bprCurve.push([b, val]);
       }
 
       return {
@@ -1210,8 +1279,8 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         time: t,
         bodies,
         vectors: [
-          { id: 'vec-tf-thrust', origin: [-1.7, cy, 0], dir: [-1, 0, 0], length: Math.min(1.6, 0.35 + c.thrustKn / 120), accent: 'motion', label: '\\vec{F}_{\\text{Schub}}', layer: 'forceVectors', formula: 'F = \\dot{m}\\,(v_{\\text{a}} - v_{\\text{e}})', magnitudeText: `${c.thrustKn.toFixed(0)} kN` },
-          { id: 'vec-tf-jet', origin: [2.2, cy, 0], dir: [1, 0, 0], length: 0.9, accent: 'electric', label: '\\vec{v}_{\\text{Abgas}}', layer: 'kinematicVectors', magnitudeText: `${c.vExitEff.toFixed(0)} m/s` },
+          { id: 'vec-tf-thrust', origin: [-1.7, cy, 0], dir: [-1, 0, 0], length: Math.min(1.6, 0.35 + c.thrustKn / 140), accent: 'motion', label: '\\vec{F}_{\\text{Schub}}', layer: 'forceVectors', formula: 'F = \\dot{m}\\,(v_{\\text{a}} - v_{\\text{e}})', magnitudeText: `${c.thrustKn.toFixed(0)} kN` },
+          { id: 'vec-tf-jet', origin: [2.2, cy, 0], dir: [1, 0, 0], length: Math.max(0.45, Math.min(1.65, c.vExitEff / 360)), accent: 'electric', label: '\\vec{v}_{\\text{Abgas}}', layer: 'kinematicVectors', magnitudeText: `${c.vExitEff.toFixed(0)} m/s` },
         ],
         trails,
         cameraPresets: [
@@ -1250,8 +1319,8 @@ export function createTurbofanRuntime(): ExperimentRuntime {
           yLabel: 'TSFC [g / (kN·s)]',
           xMin: 0,
           xMax: 12,
-          yMin: 8,
-          yMax: 28,
+          yMin: 0,
+          yMax: Math.ceil(maxTsfc * 1.12),
           cursorX: c.bypassRatio,
           series: [{ id: 'tsfc', label: 'TSFC(BPR)', accent: 'motion', points: bprCurve }],
         },

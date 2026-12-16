@@ -24,11 +24,13 @@ function bool(p: ParamValues, key: string, fallback: boolean): boolean {
   return typeof v === 'boolean' ? v : fallback;
 }
 
-/** 0.1 Freier Fall & Fallröhre (Vakuum, Helium, Luft, CO₂, Wasser inkl. Auftrieb & quadratischer Strömungswiderstand + Planeten-g + Lichtschranken) */
+/** 0.1 Freier Fall & Fallröhre (Vakuum, Helium, Luft, CO₂, Wasser inkl. Auftrieb, Materialwahl & exaktem RK4 für Kugel + Feder) */
 export function createFreeFallRuntime(): ExperimentRuntime {
   let t = 0;
   let y = 5.0;
   let v = 0;
+  let yF = 5.0;
+  let vF = 0;
   let histY: Array<[number, number]> = [];
   let histV: Array<[number, number]> = [];
   let histA: Array<[number, number]> = [];
@@ -38,85 +40,125 @@ export function createFreeFallRuntime(): ExperimentRuntime {
     {
       rho: number; // kg/m^3
       label: string;
-      dragScale: number;
-      featherV: number; // reference disc terminal speed m/s (0 = floats/buoyant)
       fluidMat?: SceneBody3D['material'];
     }
   > = {
-    vacuum: { rho: 0, label: 'Vakuum (0 kg/m³)', dragScale: 0, featherV: 999 },
-    helium: { rho: 0.178, label: 'Helium (0,18 kg/m³)', dragScale: 0.025, featherV: 5.4 },
-    air: { rho: 1.225, label: 'Luft (1,23 kg/m³)', dragScale: 0.16, featherV: 2.1 },
-    co2: { rho: 1.98, label: 'CO₂-Gas (1,98 kg/m³)', dragScale: 0.26, featherV: 1.55, fluidMat: 'translucent:neutral' },
-    water: { rho: 998, label: 'Wasser (998 kg/m³ · Auftrieb!)', dragScale: 1.35, featherV: 0.18, fluidMat: 'translucent:magnetic' },
+    vacuum: { rho: 0, label: 'Vakuum (0 kg/m³)' },
+    helium: { rho: 0.178, label: 'Helium (0,18 kg/m³)' },
+    air: { rho: 1.225, label: 'Luft (1,23 kg/m³)' },
+    co2: { rho: 1.98, label: 'CO₂-Gas (1,98 kg/m³)', fluidMat: 'translucent:neutral' },
+    water: { rho: 998, label: 'Wasser (998 kg/m³ · Auftrieb!)', fluidMat: 'translucent:magnetic' },
+  };
+
+  const bodyMatMap: Record<string, { rho: number; label: string; mat: SceneBody3D['material'] }> = {
+    steel: { rho: 7850, label: 'Stahl (7850 kg/m³)', mat: 'enamelSilver' },
+    alu: { rho: 2700, label: 'Aluminium (2700 kg/m³)', mat: 'brushedAlu' },
+    wood: { rho: 650, label: 'Holz (650 kg/m³)', mat: 'brushedCopper' },
+    cork: { rho: 240, label: 'Kork (240 kg/m³)', mat: 'brass' },
   };
 
   const resolveMediumKey = (params: ParamValues): string => {
     const raw = params.medium;
     if (typeof raw === 'string' && raw in mediumMap) return raw;
-    // Legacy backwards-compatibility with boolean airDrag
     return bool(params, 'airDrag', false) ? 'air' : 'vacuum';
+  };
+
+  const getPhys = (params: ParamValues) => {
+    const h0 = num(params, 'height', 5.0);
+    const medKey = resolveMediumKey(params);
+    const med = mediumMap[medKey] ?? mediumMap.vacuum;
+    const matKey = str(params, 'bodyMaterial', 'steel');
+    const bMat = bodyMatMap[matKey] ?? bodyMatMap.steel;
+    const m = Math.max(0.05, num(params, 'mass', 0.5));
+    const gLoc = num(params, 'gravity', CONST.g);
+    const vol = m / bMat.rho;
+    const rSphere = Math.cbrt((3 * vol) / (4 * Math.PI));
+    const areaSphere = Math.PI * rSphere * rSphere;
+    const buoyancyRatio = med.rho / bMat.rho;
+    const kDrag = medKey === 'vacuum' ? 0 : 0.5 * 0.47 * med.rho * areaSphere;
+    const mF = 0.002;
+    const kFeather = medKey === 'vacuum' ? 0 : 0.5 * 1.15 * med.rho * 0.0025;
+    const buoyFeather = med.rho / 1150;
+    return { h0, medKey, med, matKey, bMat, m, gLoc, rSphere, buoyancyRatio, kDrag, mF, kFeather, buoyFeather };
   };
 
   return {
     reset(params) {
       t = 0;
-      y = num(params, 'height', 5.0);
+      const p = getPhys(params);
+      const floats = p.buoyancyRatio >= 1;
+      y = floats ? 0.25 : p.h0;
       v = 0;
-      const gLoc = num(params, 'gravity', CONST.g);
-      const medKey = resolveMediumKey(params);
-      const med = mediumMap[medKey] ?? mediumMap.vacuum;
-      const buoyancyFrac = Math.min(0.88, med.rho / 7850);
-      const a0 = -gLoc * (1 - buoyancyFrac);
+      yF = p.h0;
+      vF = 0;
+      const a0 = -p.gLoc * (1 - p.buoyancyRatio);
       histY = [[0, y]];
       histV = [[0, 0]];
-      histA = [[0, a0]];
+      histA = [[0, Math.abs(a0)]];
     },
     step(dt, params) {
-      const h0 = num(params, 'height', 5.0);
-      const medKey = resolveMediumKey(params);
-      const med = mediumMap[medKey] ?? mediumMap.vacuum;
-      const m = num(params, 'mass', 0.5);
-      const gLoc = num(params, 'gravity', CONST.g);
-      // Steel sphere density ~7850 kg/m³ -> exact displaced volume V = m / rhoSteel -> buoyancy F_A = rhoMed * V * g!
-      const rhoSteel = 7850;
-      const buoyancyFrac = Math.min(0.88, med.rho / rhoSteel);
-      const kDrag = medKey === 'vacuum' ? 0 : num(params, 'dragCoeff', med.dragScale);
+      const p = getPhys(params);
+      const floats = p.buoyancyRatio >= 1;
 
-      if (y <= 0.18 && t > 0.15) {
+      if ((!floats && y <= 0 && t > 0.15) || (floats && y >= p.h0 && t > 0.35)) {
         t = 0;
-        y = h0;
+        y = floats ? 0.25 : p.h0;
         v = 0;
+        yF = p.h0;
+        vF = 0;
         histY = [[0, y]];
         histV = [[0, 0]];
-        histA = [[0, -gLoc * (1 - buoyancyFrac)]];
+        histA = [[0, Math.abs(-p.gLoc * (1 - p.buoyancyRatio))]];
         return;
       }
 
-      // 4 RK4 substeps for unconditional stability even in high-drag water; drag ALWAYS opposes velocity (-k/m * vy * |vy|)!
       const substeps = 4;
       const hSub = dt / substeps;
-      let state: number[] = [y, v];
+      let sBall: number[] = [y, v];
+      let sFeath: number[] = [yF, vF];
       for (let i = 0; i < substeps; i++) {
-        state = rk4Step(
+        sBall = rk4Step(
           (_tt, s) => {
             const vy = s[1];
-            const a = -gLoc * (1 - buoyancyFrac) - (kDrag / Math.max(0.05, m)) * vy * Math.abs(vy);
+            const a = -p.gLoc * (1 - p.buoyancyRatio) - (p.kDrag / p.m) * vy * Math.abs(vy);
             return [vy, a];
           },
           t + i * hSub,
-          state,
+          sBall,
           hSub
         );
-        if (state[0] <= 0.18) {
-          state[0] = 0.18;
-          state[1] = 0;
-          break;
+        if (!floats && sBall[0] <= 0) {
+          sBall[0] = 0;
+          sBall[1] = 0;
+        } else if (floats && sBall[0] >= p.h0) {
+          sBall[0] = p.h0;
+          sBall[1] = 0;
+        }
+        sFeath = rk4Step(
+          (_tt, s) => {
+            const vy = s[1];
+            const a = -p.gLoc * (1 - p.buoyFeather) - (p.kFeather / p.mF) * vy * Math.abs(vy);
+            return [vy, a];
+          },
+          t + i * hSub,
+          sFeath,
+          hSub
+        );
+        if (sFeath[0] <= 0) {
+          sFeath[0] = 0;
+          sFeath[1] = 0;
         }
       }
       t += dt;
-      y = Math.max(0.18, state[0]);
-      v = y <= 0.18 ? 0 : state[1];
-      const aInst = y <= 0.18 ? 0 : -gLoc * (1 - buoyancyFrac) - (kDrag / Math.max(0.05, m)) * v * Math.abs(v);
+      y = Math.max(0, Math.min(p.h0, sBall[0]));
+      v = (!floats && y <= 0) || (floats && y >= p.h0) ? 0 : sBall[1];
+      yF = Math.max(0, Math.min(p.h0, sFeath[0]));
+      vF = yF <= 0 ? 0 : sFeath[1];
+
+      const aInst =
+        (!floats && y <= 0) || (floats && y >= p.h0)
+          ? 0
+          : -p.gLoc * (1 - p.buoyancyRatio) - (p.kDrag / p.m) * v * Math.abs(v);
 
       histY.push([t, y]);
       histV.push([t, Math.abs(v)]);
@@ -128,35 +170,33 @@ export function createFreeFallRuntime(): ExperimentRuntime {
       }
     },
     snapshot(params) {
-      const h0 = num(params, 'height', 5.0);
-      const medKey = resolveMediumKey(params);
-      const med = mediumMap[medKey] ?? mediumMap.vacuum;
-      const hasMedium = medKey !== 'vacuum';
-      const m = num(params, 'mass', 0.5);
-      const gLoc = num(params, 'gravity', CONST.g);
-      const rhoSteel = 7850;
-      const buoyancyFrac = Math.min(0.88, med.rho / rhoSteel);
-      const kDrag = hasMedium ? num(params, 'dragCoeff', med.dragScale) : 0;
+      const p = getPhys(params);
+      const hasMedium = p.medKey !== 'vacuum';
+      const floats = p.buoyancyRatio >= 1;
       const tubeH = 4.6;
-      const scaleY = (val: number) => 0.18 + (val / Math.max(1, h0)) * (tubeH - 0.36);
+      const scaleY = (val: number) => 0.32 + (val / Math.max(1, p.h0)) * (tubeH - 0.36);
       const ballY = scaleY(y);
-      const featherY = hasMedium
-        ? Math.max(0.18, scaleY(Math.max(0, h0 - Math.min(h0, t * med.featherV))))
-        : ballY;
+      const featherY = 0.20 + (yF / Math.max(1, p.h0)) * (tubeH - 0.24);
 
-      const fg = m * gLoc;
-      const fBuoy = fg * buoyancyFrac;
-      const fDrag = kDrag * v * v;
-      const aNow = y <= 0.18 ? 0 : Math.max(0, (fg - fBuoy - fDrag) / Math.max(0.05, m));
-      const vTerm = kDrag > 1e-4 ? Math.sqrt(Math.max(0, (fg - fBuoy) / kDrag)) : Infinity;
-      const atTerminal = hasMedium && Number.isFinite(vTerm) && Math.abs(v) >= vTerm * 0.92 && y > 0.2;
-      const tVac = Math.sqrt((2 * h0) / Math.max(0.2, gLoc));
+      const fg = p.m * p.gLoc;
+      const fBuoy = fg * p.buoyancyRatio;
+      const fDrag = p.kDrag * v * v;
+      const aSigned =
+        (!floats && y <= 0) || (floats && y >= p.h0)
+          ? 0
+          : -p.gLoc * (1 - p.buoyancyRatio) - (p.kDrag / p.m) * v * Math.abs(v);
+      const aNow = Math.abs(aSigned);
+      const vTerm = p.kDrag > 1e-6 ? Math.sqrt(Math.abs(fg - fBuoy) / p.kDrag) : Infinity;
+      const atTerminal = hasMedium && Number.isFinite(vTerm) && Math.abs(v) >= vTerm * 0.92 && y > 0.05 && y < p.h0 - 0.05;
+      const tVac = Math.sqrt((2 * p.h0) / Math.max(0.2, p.gLoc));
+      const h0 = p.h0;
+      const gLoc = p.gLoc;
+      const med = p.med;
+      const medKey = p.medKey;
 
       const bodies: SceneBody3D[] = [
-        // Heavy bakelite vacuum base flush at y = 0
         { id: 'base-plate', kind: 'cylinder', position: [0, 0.08, 0], scale: [1.35, 0.16, 1.35], material: 'bakeliteDark', layer: 'apparatus' },
         { id: 'vacuum-valve', kind: 'cylinder', position: [1.15, 0.14, 0], rotation: [0, 0, Math.PI / 2], scale: [0.09, 0.35, 0.09], material: 'brass', layer: 'apparatus' },
-        // Authentic HOLLOW glass fall tube + crisp glass rim rings
         {
           id: 'fall-tube',
           kind: 'hollowCylinder',
@@ -185,17 +225,13 @@ export function createFreeFallRuntime(): ExperimentRuntime {
           material: 'labGlassRim',
           layer: 'housing',
         },
-        // Top electromagnet release cap
         { id: 'top-cap', kind: 'cylinder', position: [0, 0.16 + tubeH + 0.07, 0], scale: [1.02, 0.14, 1.02], material: 'darkSteel', layer: 'apparatus' },
-        // Two optical photogate rings mounted cleanly outside glass
         { id: 'gate-1', kind: 'hollowCylinder', position: [0, 3.2, 0], scale: [1.12, 0.1, 1.12], material: 'brushedAlu', geo: { innerRadius: 0.88 }, layer: 'measuring' },
         { id: 'gate-2', kind: 'hollowCylinder', position: [0, 1.2, 0], scale: [1.12, 0.1, 1.12], material: 'brushedAlu', geo: { innerRadius: 0.88 }, layer: 'measuring' },
-        // Falling steel sphere (left) and reference feather/disc (right)
-        { id: 'steel-ball', kind: 'sphere', position: [-0.32, ballY, 0], scale: [0.16, 0.16, 0.16], material: 'enamelSilver', layer: 'apparatus' },
+        { id: 'steel-ball', kind: 'sphere', position: [-0.32, ballY, 0], scale: [0.16, 0.16, 0.16], material: p.bMat.mat, layer: 'apparatus' },
         { id: 'feather-disc', kind: 'cylinder', position: [0.32, featherY, 0], scale: [0.16, 0.04, 0.16], material: 'accent:electric', layer: 'apparatus' },
       ];
 
-      // Translucent gas/liquid column inside the hollow tube when filled with water or heavy CO2
       if (med.fluidMat) {
         bodies.push({
           id: 'fall-fluid',
@@ -224,28 +260,28 @@ export function createFreeFallRuntime(): ExperimentRuntime {
         {
           id: 'vel',
           origin: [-0.32, ballY, 0.24],
-          dir: [0, -1, 0],
+          dir: [0, v >= 0 ? 1 : -1, 0],
           length: Math.min(1.5, Math.abs(v) * 0.1),
           accent: 'motion',
           label: '\\vec{v}',
           layer: 'kinematicVectors',
           formula: 'v(t) = g \\cdot t',
           magnitudeText: `${Math.abs(v).toFixed(2).replace('.', ',')} m/s`,
-          description: 'Momentangeschwindigkeit der fallenden Kugel: wächst im Vakuum streng linear mit der Zeit.',
+          description: floats ? 'Aufstiegsgeschwindigkeit durch Auftrieb (ρ_Körper < ρ_Wasser).' : 'Momentangeschwindigkeit der fallenden Kugel: wächst im Vakuum streng linear mit der Zeit.',
         },
       ];
       if (hasMedium && fDrag > 0.04) {
         vectors.push({
           id: 'fair',
           origin: [-0.32, ballY, 0],
-          dir: [0, 1, 0],
+          dir: [0, v >= 0 ? -1 : 1, 0],
           length: Math.min(1.3, 0.2 + fDrag * 0.06),
           accent: 'lorentz',
           label: '\\vec{F}_{\\text{W}}',
           layer: 'forceVectors',
           formula: 'F_{\\text{W}} = \\frac{1}{2} c_{\\text{W}} \\rho A v^2',
           magnitudeText: `${fDrag.toFixed(2).replace('.', ',')} N`,
-          description: `Strömungswiderstand im Medium ${med.label}: wächst quadratisch mit v bis zur Endgeschwindigkeit.`,
+          description: `Strömungswiderstand im Medium ${med.label}: wirkt stets entgegen der Bewegungsrichtung.`,
         });
       }
       if (fBuoy > 0.05) {
@@ -253,13 +289,13 @@ export function createFreeFallRuntime(): ExperimentRuntime {
           id: 'fbuoy',
           origin: [-0.14, ballY, 0],
           dir: [0, 1, 0],
-          length: Math.min(1.1, 0.18 + fBuoy * 0.12),
+          length: Math.min(1.4, 0.18 + fBuoy * 0.08),
           accent: 'magnetic',
           label: '\\vec{F}_{\\text{A}}',
           layer: 'forceVectors',
           formula: 'F_{\\text{A}} = \\rho_{\\text{Med}} \\cdot V \\cdot g',
           magnitudeText: `${fBuoy.toFixed(2).replace('.', ',')} N`,
-          description: 'Archimedische Auftriebskraft durch verdrängte Flüssigkeit (besonders in Wasser spürbar!).',
+          description: floats ? 'Auftrieb größer als Gewichtskraft (ρ_Körper < ρ_Medium) → Körper steigt auf!' : 'Archimedische Auftriebskraft durch verdrängte Flüssigkeit.',
         });
       }
 
@@ -304,24 +340,28 @@ export function createFreeFallRuntime(): ExperimentRuntime {
             { title: 'Beschleunigung |a(t)| = |v̇(t)|', yLabel: 'a [m/s²]', yMin: 0, yMax: Math.max(12, gLoc * 1.25), accent: 'magnetic', points: histA, currentValue: `${aNow.toFixed(2).replace('.', ',')} m/s²` },
           ],
         },
-        statusBadge: y <= 0.19
-          ? { label: 'Aufprall erreicht', detail: 'y = 0 m', tone: 'neutral' }
-          : atTerminal
-            ? { label: 'Endgeschwindigkeit v_End', detail: `F_W + F_A ≈ F_G (${vTerm.toFixed(2).replace('.', ',')} m/s)`, tone: 'ok' }
-            : !hasMedium
-              ? { label: 'Freier Fall (Vakuum)', detail: `a = g = ${gLoc.toFixed(2).replace('.', ',')} m/s²`, tone: 'ok' }
-              : { label: `Fall im Medium (${medKey === 'water' ? 'Auftrieb + Drag' : 'Drag'})`, detail: `a = ${aNow.toFixed(2).replace('.', ',')} m/s²`, tone: 'neutral' },
+        statusBadge: floats
+          ? { label: `SCHWIMMT / STEIGT AUF! (${p.bMat.label})`, detail: `F_A = ${fBuoy.toFixed(2).replace('.', ',')} N > F_G = ${fg.toFixed(2).replace('.', ',')} N`, tone: 'ok' }
+          : y <= 0.01
+            ? { label: 'Aufprall erreicht', detail: 'y = 0,00 m', tone: 'neutral' }
+            : atTerminal
+              ? { label: 'Endgeschwindigkeit v_End', detail: `F_W + F_A ≈ F_G (${vTerm.toFixed(2).replace('.', ',')} m/s)`, tone: 'ok' }
+              : !hasMedium
+                ? { label: 'Freier Fall (Vakuum)', detail: `a = g = ${gLoc.toFixed(2).replace('.', ',')} m/s²`, tone: 'ok' }
+                : { label: `Fall im Medium (${medKey === 'water' ? 'Auftrieb + Drag' : 'Drag'})`, detail: `a = ${aNow.toFixed(2).replace('.', ',')} m/s²`, tone: 'neutral' },
         readouts: [
           { label: 'Aktuelle Höhe $y$', value: y.toFixed(2), unit: 'm', accent: 'electric' },
           { label: 'Tempo $|v|$', value: Math.abs(v).toFixed(2), unit: 'm/s', accent: 'motion' },
           { label: 'Beschleunigung $a$', value: aNow.toFixed(2), unit: 'm/s²', accent: 'magnetic' },
           { label: 'Medium-Dichte $\\rho$', value: med.rho.toFixed(med.rho < 10 ? 2 : 0).replace('.', ','), unit: 'kg/m³', accent: 'neutral' },
         ],
-        causalStepIndex: y <= 0.2 ? 3 : hasMedium ? 2 : 1,
-        statusText: hasMedium
-          ? `Medium ${med.label} ($g = ${gLoc.toFixed(2).replace('.', ',')}\\,\\text{m/s}^2$): Strömungswiderstand${fBuoy > 0.05 ? ' & Auftrieb' : ''} bremst die Vergleichsscheibe stark ab.`
-          : `Evakuierte Fallröhre ($g = ${gLoc.toFixed(2).replace('.', ',')}\\,\\text{m/s}^2$): Stahlkugel und Feder fallen exakt synchron — unabhängig von der Masse!`,
-        metrics: { y, v: Math.abs(v), air: hasMedium ? 1 : 0, fallen: h0 - y, rho: med.rho, aNow },
+        causalStepIndex: y <= 0.05 ? 3 : hasMedium ? 2 : 1,
+        statusText: floats
+          ? `${p.bMat.label} in ${med.label}: Auftrieb ($${fBuoy.toFixed(2).replace('.', ',')}\\,\\text{N}$) übersteigt Gewichtskraft ($${fg.toFixed(2).replace('.', ',')}\\,\\text{N}$) — Körper treibt nach oben!`
+          : hasMedium
+            ? `Medium ${med.label} ($g = ${gLoc.toFixed(2).replace('.', ',')}\\,\\text{m/s}^2$): Strömungswiderstand${fBuoy > 0.05 ? ' & Auftrieb' : ''} bremst Kugel (${p.bMat.label}) und Vergleichsscheibe ab.`
+            : `Evakuierte Fallröhre ($g = ${gLoc.toFixed(2).replace('.', ',')}\\,\\text{m/s}^2$): ${p.bMat.label} und Feder fallen exakt synchron — unabhängig von der Masse!`,
+        metrics: { y, v: Math.abs(v), air: hasMedium ? 1 : 0, fallen: Math.abs(h0 - y), rho: med.rho, aNow, floats: floats ? 1 : 0 },
       };
     },
   };
@@ -402,8 +442,9 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           sPhys += vx * dt + 0.5 * a * dt * dt;
           vx = Math.max(0, vx + a * dt);
         }
-        x = -3.6 + sPhys * 0.85;
-        if (x > 3.2) {
+        x = -3.6 + sPhys * 0.65;
+        const dropLimit = mHang > 1e-6 && sPhys * 0.65 > 1.75;
+        if (x > 3.2 || dropLimit) {
           sPhys = 0;
           x = -3.6;
           vx = num(params, 'v0', 0.4);
@@ -424,12 +465,12 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
         return;
       }
 
-      // FULL PROJECTILE MOTION (horizontal, oblique, upward, downward, wind, quadratic drag, gravity!)
       const h0 = num(params, 'height', 2.5);
       const v0 = num(params, 'v0', 7.5);
       const alphaRad = (num(params, 'angleDeg', 35) * Math.PI) / 180;
       const gLoc = num(params, 'gravity', CONST.g);
       const drag = num(params, 'dragCoeff', 0.02);
+      const mass = Math.max(0.1, num(params, 'mass', 1.0));
       const wind = num(params, 'wind', 0.0);
 
       if (y <= 0 && t > 0.08) {
@@ -439,7 +480,7 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
         vx = v0 * Math.cos(alphaRad);
         vy = v0 * Math.sin(alphaRad);
         apexY = h0;
-        trail = [[-3.8, 0.12 + h0 * 0.42, 0]];
+        trail = [[-3.8, 0.20 + h0 * 0.42, 0]];
         histS = [[0, h0]];
         return;
       }
@@ -449,8 +490,9 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           const vRelX = s[2] - wind;
           const vRelY = s[3];
           const vRelMag = Math.hypot(vRelX, vRelY);
-          const ax = -drag * vRelMag * vRelX;
-          const ay = -gLoc - drag * vRelMag * vRelY;
+          const kOverM = drag / mass;
+          const ax = -kOverM * vRelMag * vRelX;
+          const ay = -gLoc - kOverM * vRelMag * vRelY;
           return [s[2], s[3], ax, ay];
         },
         t,
@@ -465,7 +507,7 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
       if (y > apexY) apexY = y;
 
       const xScene = -3.8 + x * 0.48;
-      const yScene = 0.12 + y * 0.42;
+      const yScene = 0.20 + y * 0.42;
       trail.push([Math.min(5.2, Math.max(-5.2, xScene)), yScene, 0]);
       if (trail.length > 180) trail.shift();
       histS.push([x, y]);
@@ -476,51 +518,50 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
         const mCart = num(params, 'mass', 1.0);
         const mHang = num(params, 'hangMass', 0.25);
         const mu = num(params, 'mu', 0.0);
+        const hasHang = mHang > 1e-6;
         const { a, fTension, sticking } = computeTrackDynamics(mCart, mHang, mu, vx);
-        const dropDist = Math.min(1.55, Math.max(0.22, (x + 3.6) * 0.22));
-        const weightY = Math.max(0.24, 1.85 - dropDist);
+        const railY = 2.04;
+        const dropDist = Math.min(1.75, Math.max(0, x + 3.6));
+        const weightY = Math.max(0.24, railY - 0.14 - dropDist);
 
         const bodies: SceneBody3D[] = [
-          // Elevated precision air track rail on 2 stands flush at y = 0
-          ...buildLabStand('tr-st-l', -3.2, 0, 1.5),
-          ...buildLabStand('tr-st-r', 3.0, 0, 1.5),
-          { id: 'air-rail', kind: 'box', position: [-0.1, 1.62, 0], scale: [7.4, 0.24, 0.56], material: 'brushedAlu' },
-          // Two optical photogates straddling track cleanly
-          { id: 'pg1-l', kind: 'box', position: [-1.5, 1.98, 0.36], scale: [0.08, 0.55, 0.08], material: 'darkSteel' },
-          { id: 'pg1-r', kind: 'box', position: [-1.5, 1.98, -0.36], scale: [0.08, 0.55, 0.08], material: 'darkSteel' },
-          { id: 'pg1-top', kind: 'box', position: [-1.5, 2.26, 0], scale: [0.1, 0.08, 0.8], material: 'darkSteel' },
-          { id: 'pg2-l', kind: 'box', position: [1.5, 1.98, 0.36], scale: [0.08, 0.55, 0.08], material: 'darkSteel' },
-          { id: 'pg2-r', kind: 'box', position: [1.5, 1.98, -0.36], scale: [0.08, 0.55, 0.08], material: 'darkSteel' },
-          { id: 'pg2-top', kind: 'box', position: [1.5, 2.26, 0], scale: [0.1, 0.08, 0.8], material: 'darkSteel' },
-          // Glider cart riding flush on top of rail (1.62 + 0.12 = 1.74 -> center at 1.92)
-          { id: 'cart-body', kind: 'box', position: [x, 1.92, 0], scale: [0.95, 0.32, 0.52], material: 'accent:electric' },
-          { id: 'cart-flag', kind: 'box', position: [x, 2.16, 0], scale: [0.12, 0.16, 0.04], material: 'matteObsidian' },
-          // Low-friction brass pulley mounted at right rail end (x = 3.72)
-          { id: 'pulley-wheel', kind: 'torus', position: [3.78, 1.88, 0], scale: [0.18, 0.18, 0.25], material: 'brass' },
-          // Hanging slotted mass suspended vertically below pulley (x = 3.96)
-          { id: 'hang-weight', kind: 'cylinder', position: [3.96, weightY, 0], scale: [0.16, 0.26, 0.16], material: 'brushedCopper' },
+          ...buildLabStand('tr-st-l', -3.2, 0, railY - 0.12),
+          ...buildLabStand('tr-st-r', 3.0, 0, railY - 0.12),
+          { id: 'air-rail', kind: 'box', position: [-0.1, railY, 0], scale: [7.4, 0.24, 0.56], material: 'brushedAlu' },
+          { id: 'pg1-l', kind: 'box', position: [-1.5, railY + 0.30, 0.32], scale: [0.08, 0.68, 0.08], material: 'darkSteel', layer: 'measuring' },
+          { id: 'pg1-r', kind: 'box', position: [-1.5, railY + 0.30, -0.32], scale: [0.08, 0.68, 0.08], material: 'darkSteel', layer: 'measuring' },
+          { id: 'pg1-top', kind: 'box', position: [-1.5, railY + 0.64, 0], scale: [0.1, 0.08, 0.72], material: 'darkSteel', layer: 'measuring' },
+          { id: 'pg2-l', kind: 'box', position: [1.5, railY + 0.30, 0.32], scale: [0.08, 0.68, 0.08], material: 'darkSteel', layer: 'measuring' },
+          { id: 'pg2-r', kind: 'box', position: [1.5, railY + 0.30, -0.32], scale: [0.08, 0.68, 0.08], material: 'darkSteel', layer: 'measuring' },
+          { id: 'pg2-top', kind: 'box', position: [1.5, railY + 0.64, 0], scale: [0.1, 0.08, 0.72], material: 'darkSteel', layer: 'measuring' },
+          { id: 'cart-body', kind: 'box', position: [x, railY + 0.30, 0], scale: [0.95, 0.32, 0.52], material: 'accent:electric' },
+          { id: 'cart-flag', kind: 'box', position: [x, railY + 0.54, 0], scale: [0.12, 0.16, 0.04], material: 'matteObsidian' },
+          { id: 'pulley-bracket', kind: 'box', position: [3.68, railY + 0.12, 0], scale: [0.22, 0.24, 0.14], material: 'darkSteel', layer: 'apparatus' },
+          { id: 'pulley-wheel', kind: 'torus', position: [3.80, railY + 0.24, 0], scale: [0.17, 0.17, 0.24], material: 'brass', layer: 'apparatus' },
         ];
+        if (hasHang) {
+          bodies.push({ id: 'hang-weight', kind: 'cylinder', position: [3.97, weightY, 0], scale: [0.16, 0.26, 0.16], material: 'brushedCopper' });
+        }
 
-        return {
-          experimentId: 'ef-track',
-          time: t,
-          bodies,
-          vectors: [
-            {
-              id: 'v-vec',
-              origin: [x, 2.25, 0],
-              dir: [1, 0, 0],
-              length: Math.min(1.6, 0.25 + vx * 0.24),
-              accent: 'motion',
-              label: '\\vec{v}',
-              layer: 'kinematicVectors',
-              formula: 'v(t) = a \\cdot t + v_0',
-              magnitudeText: `${vx.toFixed(2).replace('.', ',')} m/s`,
-              description: 'Geschwindigkeit des Luftkissen-Wagens entlang der Schiene.',
-            },
+        const trackVectors: Vector3D[] = [
+          {
+            id: 'v-vec',
+            origin: [x, railY + 0.63, 0],
+            dir: [1, 0, 0],
+            length: Math.min(1.6, 0.25 + vx * 0.24),
+            accent: 'motion',
+            label: '\\vec{v}',
+            layer: 'kinematicVectors',
+            formula: 'v(t) = a \\cdot t + v_0',
+            magnitudeText: `${vx.toFixed(2).replace('.', ',')} m/s`,
+            description: 'Geschwindigkeit des Luftkissen-Wagens entlang der Schiene.',
+          },
+        ];
+        if (hasHang) {
+          trackVectors.push(
             {
               id: 'f-tens',
-              origin: [x + 0.5, 1.92, 0],
+              origin: [x + 0.5, railY + 0.30, 0],
               dir: [1, 0, 0],
               length: Math.min(1.3, fTension * 0.22),
               accent: 'electric',
@@ -532,7 +573,7 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
             },
             {
               id: 'f-hang',
-              origin: [3.96, weightY - 0.14, 0],
+              origin: [3.97, weightY - 0.14, 0],
               dir: [0, -1, 0],
               length: Math.min(1.1, mHang * CONST.g * 0.22),
               accent: 'lorentz',
@@ -542,26 +583,37 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
               magnitudeText: `${(mHang * CONST.g).toFixed(2).replace('.', ',')} N`,
               description: 'Antreibende Gewichtskraft der Anhängemasse m_A über die Umlenkrolle.',
             },
-          ],
-          trails: [
-            {
-              id: 'pulley-string',
-              points: [
-                [x + 0.48, 1.92, 0],
-                [3.78, 2.04, 0],
-                [3.96, 1.88, 0],
-                [3.96, weightY + 0.13, 0],
-              ],
-              accent: 'neutral',
-            },
-          ],
+          );
+        }
+
+        return {
+          experimentId: 'ef-track',
+          time: t,
+          bodies,
+          vectors: trackVectors,
+          trails: hasHang
+            ? [
+                {
+                  id: 'pulley-string',
+                  points: [
+                    [x + 0.48, railY + 0.30, 0],
+                    [3.80, railY + 0.41, 0],
+                    [3.97, railY + 0.24, 0],
+                    [3.97, weightY + 0.13, 0],
+                  ],
+                  accent: 'neutral',
+                },
+              ]
+            : [],
           annotations: [
-            { id: 'ann-cart', position: [x, 2.35, 0], title: 'Luftkissen-Wagen (m_W)', detail: 'Schwebt nahezu reibungsfrei; wird zusammen mit m_A beschleunigt.' },
-            { id: 'ann-pulley', position: [3.96, weightY + 0.25, 0], title: 'Anhängemasse (m_A)', detail: 'Klausur-Klassiker: Beide Massen werden beschleunigt → a = m_A·g / (m_W + m_A)!' },
+            { id: 'ann-cart', position: [x, railY + 0.72, 0], title: 'Luftkissen-Wagen (m_W)', detail: 'Schwebt nahezu reibungsfrei; wird zusammen mit m_A beschleunigt.' },
+            ...(hasHang
+              ? [{ id: 'ann-pulley', position: [3.97, weightY + 0.25, 0] as Vec3, title: 'Anhängemasse (m_A)', detail: 'Klausur-Klassiker: Beide Massen werden beschleunigt → a = m_A·g / (m_W + m_A)!' }]
+              : []),
           ],
           cameraPresets: [
-            { id: 'overview', label: 'Gesamt', position: [0.4, 3.8, 7.6], target: [0.2, 1.5, 0] },
-            { id: 'pulley', label: 'Umlenkrolle Detail', position: [3.8, 2.4, 2.6], target: [3.7, 1.6, 0] },
+            { id: 'overview', label: 'Gesamt', position: [0.4, 3.8, 7.6], target: [0.2, 1.7, 0] },
+            { id: 'pulley', label: 'Umlenkrolle Detail', position: [3.8, 2.6, 2.6], target: [3.7, 1.9, 0] },
           ],
           coordinateLegend: { xAxis: '+x: Fahrbahn', yAxis: '+y: Höhe', zAxis: '+z: Tiefe' },
           plot: {
@@ -592,7 +644,7 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           },
           statusBadge: sticking
             ? { label: 'Haftreibung (Stillstand)', detail: `F_G,A ≤ μ·m_W·g`, tone: 'warn' }
-            : mHang <= 1e-6 && a < -0.01
+            : !hasHang && a < -0.01
               ? { label: 'Abbremsen durch Reibung', detail: `a = ${a.toFixed(2).replace('.', ',')} m/s²`, tone: 'warn' }
               : Math.abs(a) < 0.01
                 ? { label: 'Gleichförmige Bewegung', detail: `a = 0 m/s²`, tone: 'ok' }
@@ -603,33 +655,66 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
             { label: 'Seilkraft $F_{\\text{Seil}}$', value: fTension.toFixed(2), unit: 'N', accent: 'lorentz' },
             { label: 'Gesamtmasse $m_{\\text{ges}}$', value: (mCart + mHang).toFixed(2), unit: 'kg', accent: 'neutral' },
           ],
-          causalStepIndex: mHang > 0.01 ? 1 : 0,
+          causalStepIndex: hasHang ? 1 : 0,
           statusText:
-            mHang <= 1e-6
+            !hasHang
               ? `Keine Anhängemasse ($m_{\\text{A}} = 0\\,\\text{kg}$): Seilkraft $F_{\\text{Seil}} = 0\\,\\text{N}$, ${a < -0.01 ? `Reibung bremst mit $a = ${a.toFixed(2).replace('.', ',')}\\,\\text{m/s}^2$` : 'gleichförmige Trägheitsbewegung ($a = 0$)'}.`
               : sticking
                 ? `Haftreibung verhindert Bewegung: $m_{\\text{A}} g = ${(mHang * CONST.g).toFixed(2).replace('.', ',')}\\,\\text{N} \\le F_{\\text{R}} = ${(mu * mCart * CONST.g).toFixed(2).replace('.', ',')}\\,\\text{N}$ ($F_{\\text{Seil}} = m_{\\text{A}} g$).`
                 : `Gekoppeltes System (Umlenkrolle): $a = \\frac{m_{\\text{A}} g - F_{\\text{R}}}{m_{\\text{W}} + m_{\\text{A}}} = ${a.toFixed(2).replace('.', ',')}\\,\\text{m/s}^2$ (Seilkraft $F_{\\text{Seil}} = ${fTension.toFixed(2).replace('.', ',')}\\,\\text{N} < m_{\\text{A}} g$).`,
-          metrics: { a, vx, s: x + 3.6, fTension },
+          metrics: { a, vx, s: sPhys, fTension },
         };
       }
 
-      // FULL OBLIQUE + HORIZONTAL + VERTICAL PROJECTILE MOTION LAB
       const h0 = num(params, 'height', 2.5);
       const v0 = num(params, 'v0', 7.5);
       const alphaDeg = num(params, 'angleDeg', 35);
       const alphaRad = (alphaDeg * Math.PI) / 180;
       const gLoc = num(params, 'gravity', CONST.g);
       const drag = num(params, 'dragCoeff', 0.02);
+      const mass = Math.max(0.1, num(params, 'mass', 1.0));
       const wind = num(params, 'wind', 0.0);
 
-      // Analytical vacuum reference trajectory for instant Klausur comparison!
       const v0x = v0 * Math.cos(alphaRad);
       const v0y = v0 * Math.sin(alphaRad);
       const disc = Math.max(0, v0y * v0y + 2 * gLoc * h0);
       const tVacFlight = (v0y + Math.sqrt(disc)) / Math.max(0.2, gLoc);
       const vacRange = v0x * tVacFlight;
       const vacMaxH = v0y > 0 ? h0 + (v0y * v0y) / (2 * gLoc) : h0;
+
+      const kOverM = drag / mass;
+      let realRange = vacRange;
+      let realMaxH = vacMaxH;
+      let realFlightT = tVacFlight;
+      if (drag > 1e-4) {
+        let sSim = [0, h0, v0x, v0y];
+        let tSim = 0;
+        let maxHSim = h0;
+        const dtSim = 0.02;
+        for (let step = 0; step < 600; step++) {
+          const prev = sSim;
+          sSim = rk4Step(
+            (_tt, s) => {
+              const rx = s[2] - wind;
+              const ry = s[3];
+              const rm = Math.hypot(rx, ry);
+              return [s[2], s[3], -kOverM * rm * rx, -gLoc - kOverM * rm * ry];
+            },
+            tSim,
+            sSim,
+            dtSim,
+          );
+          tSim += dtSim;
+          if (sSim[1] > maxHSim) maxHSim = sSim[1];
+          if (sSim[1] <= 0 && step > 1) {
+            const frac = prev[1] / Math.max(1e-6, prev[1] - sSim[1]);
+            realRange = prev[0] + frac * (sSim[0] - prev[0]);
+            realFlightT = tSim - dtSim * (1 - frac);
+            break;
+          }
+        }
+        realMaxH = maxHSim;
+      }
 
       const vacPts2D: Array<[number, number]> = [];
       const vacPts3D: Vec3[] = [];
@@ -638,22 +723,19 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
         const px = v0x * tt;
         const py = Math.max(0, h0 + v0y * tt - 0.5 * gLoc * tt * tt);
         vacPts2D.push([px, py]);
-        vacPts3D.push([Math.min(5.4, -3.8 + px * 0.48), 0.12 + py * 0.42, -0.18]);
+        vacPts3D.push([Math.min(5.4, -3.8 + px * 0.48), 0.20 + py * 0.42, -0.18]);
       }
 
-      const mountY = 0.12 + h0 * 0.42;
+      const mountY = Math.max(0.36, 0.20 + h0 * 0.42);
       const ballXScene = Math.min(5.4, Math.max(-5.2, -3.8 + x * 0.48));
-      const ballYScene = 0.12 + y * 0.42;
-      const landXScene = Math.min(5.2, -3.8 + vacRange * 0.48);
+      const ballYScene = 0.20 + y * 0.42;
+      const landXScene = Math.min(5.2, -3.8 + realRange * 0.48);
 
       const bodies: SceneBody3D[] = [
-        // Telescoping aluminum tripod stand flush on y = 0 up to launcher pivot
-        ...buildLabStand('launch-stand', -3.8, 0, Math.max(0.22, mountY - 0.14), 0.48),
-        // Brass protractor mount housing & elevation angle quadrant
+        ...buildLabStand('launch-stand', -3.8, 0, Math.max(0.24, mountY - 0.12), 0.48),
         { id: 'launch-pivot', kind: 'cylinder', position: [-3.8, mountY, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.24, 0.26, 0.24], material: 'brass', layer: 'apparatus' },
         { id: 'launch-breech', kind: 'cylinder', position: [-3.8 - Math.cos(alphaRad) * 0.22, mountY - Math.sin(alphaRad) * 0.22, 0], rotation: [0, 0, alphaRad - Math.PI / 2], scale: [0.16, 0.28, 0.16], material: 'brass', layer: 'apparatus' },
         { id: 'launch-spring', kind: 'helix', position: [-3.8 - Math.cos(alphaRad) * 0.08, mountY - Math.sin(alphaRad) * 0.08, 0], rotation: [0, 0, alphaRad - Math.PI / 2], scale: [0.09, 0.34, 0.09], material: 'enamelSilver', geo: { turns: 6, tubeRadius: 0.12 }, layer: 'apparatus' },
-        // Tilting launch barrel aligned to exact angleDeg!
         {
           id: 'launch-barrel',
           kind: 'hollowCylinder',
@@ -664,19 +746,18 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           geo: { innerRadius: 0.72 },
           layer: 'apparatus',
         },
-        // Steel projectile ball
         { id: 'proj-ball', kind: 'sphere', position: [ballXScene, ballYScene, 0], scale: [0.15, 0.15, 0.15], material: 'glow:electric', layer: 'apparatus', castShadow: true },
-        // Floor distance scale ruler & landing marker flush at y = 0.02
         { id: 'range-scale', kind: 'box', position: [0.7, 0.025, 0], scale: [9.4, 0.05, 0.44], material: 'bakeliteDark', layer: 'apparatus' },
-        { id: 'vac-target', kind: 'ring', position: [landXScene, 0.058, 0], rotation: [-Math.PI / 2, 0, 0], scale: [0.28, 0.28, 1], material: 'accent:magnetic', layer: 'measuring' },
+        { id: 'vac-target', kind: 'ring', position: [landXScene, 0.058, 0], rotation: [-Math.PI / 2, 0, 0], scale: [0.28, 0.28, 1], material: 'accent:electric', layer: 'measuring' },
       ];
-      // Brass elevation ticks on launcher protractor (0°..75°) & meter ticks along landing ruler
-      for (let d = 0; d <= 75; d += 15) {
+      for (let d = -45; d <= 75; d += 15) {
         const dr = (d * Math.PI) / 180;
+        const ty = mountY + Math.sin(dr) * 0.56;
+        if (ty < 0.08) continue;
         bodies.push({
           id: `launch-arc-${d}`,
           kind: 'box',
-          position: [-3.8 + Math.cos(dr) * 0.56, mountY + Math.sin(dr) * 0.56, 0.14],
+          position: [-3.8 + Math.cos(dr) * 0.56, ty, 0.14],
           rotation: [0, 0, dr],
           scale: [0.07, 0.02, 0.02],
           material: d === Math.round(alphaDeg / 15) * 15 ? 'enamelRed' : 'brass',
@@ -800,7 +881,7 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
             yNow: y,
             vx,
             vy,
-            apexY: Math.max(vacMaxH, apexY),
+            apexY: realMaxH,
             points: vacPts2D,
           },
         },
@@ -809,9 +890,9 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           xLabel: 'Weite x [m]',
           yLabel: 'Höhe y [m]',
           xMin: 0,
-          xMax: Math.max(4, vacRange * 1.2),
+          xMax: Math.max(4, Math.max(vacRange, realRange) * 1.18),
           yMin: 0,
-          yMax: Math.max(3, vacMaxH * 1.2),
+          yMax: Math.max(3, Math.max(vacMaxH, realMaxH) * 1.18),
           cursorX: x,
           series: [
             { id: 'real', label: 'Reale Bahn y(x) [m]', accent: 'electric', points: histS },
@@ -819,14 +900,14 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           ],
         },
         readouts: [
-          { label: 'Wurfweite (Vakuum)', value: vacRange.toFixed(2), unit: 'm', accent: 'magnetic' },
-          { label: 'Scheitelhöhe $h_{\\max}$', value: Math.max(vacMaxH, apexY).toFixed(2), unit: 'm', accent: 'electric' },
-          { label: 'Flugdauer $t_{\\text{Flug}}$', value: tVacFlight.toFixed(2), unit: 's', accent: 'neutral' },
-          { label: 'Tempo $|v(t)|$', value: Math.hypot(vx, vy).toFixed(2), unit: 'm/s', accent: 'motion' },
+          { label: drag > 1e-4 ? 'Wurfweite (Real / Vak.)' : 'Wurfweite $s$', value: drag > 1e-4 ? `${realRange.toFixed(2).replace('.', ',')} / ${vacRange.toFixed(2).replace('.', ',')}` : vacRange.toFixed(2).replace('.', ','), unit: 'm', accent: 'magnetic' },
+          { label: 'Scheitelhöhe $h_{\\max}$', value: realMaxH.toFixed(2).replace('.', ','), unit: 'm', accent: 'electric' },
+          { label: 'Flugdauer $t_{\\text{Flug}}$', value: realFlightT.toFixed(2).replace('.', ','), unit: 's', accent: 'neutral' },
+          { label: 'Tempo $|v(t)|$', value: Math.hypot(vx, vy).toFixed(2).replace('.', ','), unit: 'm/s', accent: 'motion' },
         ],
         causalStepIndex: vy > 0 ? 1 : 2,
-        statusText: `${kindLabel} (α = ${alphaDeg}°, g = ${gLoc.toFixed(2)} m/s², c_w = ${drag.toFixed(2)}, Wind = ${wind.toFixed(1)} m/s): Scheitel ${vacMaxH.toFixed(2)} m, Vakuum-Weite ${vacRange.toFixed(2)} m.`,
-        metrics: { range: vacRange, tFlight: tVacFlight, vx, vy: Math.abs(vy), angleDeg: alphaDeg, maxH: vacMaxH },
+        statusText: `${kindLabel} (α = ${alphaDeg}°, m = ${mass.toFixed(1).replace('.', ',')} kg, g = ${gLoc.toFixed(2).replace('.', ',')} m/s², k = ${drag.toFixed(2).replace('.', ',')}, Wind = ${wind.toFixed(1).replace('.', ',')} m/s): Scheitel ${realMaxH.toFixed(2).replace('.', ',')} m, Weite ${realRange.toFixed(2).replace('.', ',')} m.`,
+        metrics: { range: realRange, vacRange, tFlight: realFlightT, vx, vy: Math.abs(vy), angleDeg: alphaDeg, maxH: realMaxH },
       };
     },
   };
@@ -851,14 +932,15 @@ export function createInclineRuntime(): ExperimentRuntime {
       const rad = (deg * Math.PI) / 180;
       const m = num(params, 'mass', 2.0);
       const muStatic = num(params, 'muStatic', 0.32);
-      const muKinetic = num(params, 'mu', 0.22);
+      const muKinetic = Math.min(muStatic, num(params, 'mu', 0.22));
       const fPull = num(params, 'pullForce', 0);
       const pullRad = (num(params, 'pullAngle', 0) * Math.PI) / 180;
 
       const fh = m * CONST.g * Math.sin(rad);
-      const fn = Math.max(0, m * CONST.g * Math.cos(rad) - fPull * Math.sin(pullRad));
-      const fPullPar = fPull * Math.cos(pullRad); // pulls UP the ramp
-      const fNetNoFric = fh - fPullPar; // positive = down ramp
+      const fnRaw = m * CONST.g * Math.cos(rad) - fPull * Math.sin(pullRad);
+      const fn = Math.max(0, fnRaw);
+      const fPullPar = fPull * Math.cos(pullRad);
+      const fNetNoFric = fh - fPullPar;
 
       let a = 0;
       if (Math.abs(v) < 0.02) {
@@ -890,17 +972,19 @@ export function createInclineRuntime(): ExperimentRuntime {
       const rad = (deg * Math.PI) / 180;
       const m = num(params, 'mass', 2.0);
       const muStatic = num(params, 'muStatic', 0.32);
-      const muKinetic = num(params, 'mu', 0.22);
+      const muKinetic = Math.min(muStatic, num(params, 'mu', 0.22));
       const fPull = num(params, 'pullForce', 0);
       const pullRad = (num(params, 'pullAngle', 0) * Math.PI) / 180;
 
       const fg = m * CONST.g;
       const fh = fg * Math.sin(rad);
-      const fn = Math.max(0, fg * Math.cos(rad) - fPull * Math.sin(pullRad));
+      const fnRaw = fg * Math.cos(rad) - fPull * Math.sin(pullRad);
+      const liftedOff = fnRaw <= 0.01;
+      const fn = Math.max(0, fnRaw);
       const frMax = muStatic * fn;
       const frKin = muKinetic * fn;
       const fNetNoFric = fh - fPull * Math.cos(pullRad);
-      const sticks = Math.abs(v) < 0.02 && Math.abs(fNetNoFric) <= frMax;
+      const sticks = !liftedOff && Math.abs(v) < 0.02 && Math.abs(fNetNoFric) <= frMax;
       const a = sticks ? 0 : (fNetNoFric - Math.sign(v || fNetNoFric) * frKin) / Math.max(0.2, m);
 
       const rampLen = 5.0;
@@ -915,20 +999,18 @@ export function createInclineRuntime(): ExperimentRuntime {
 
       const topRampX = pivotX - rampLen * Math.cos(rad);
       const topRampY = pivotY + rampLen * Math.sin(rad);
+      const railOffX = 0.095 * Math.sin(rad);
+      const railOffY = 0.095 * Math.cos(rad);
       const bodies: SceneBody3D[] = [
-        // Heavy bench base plate flush at y = 0 + brass pivot hinge assembly at right corner
         { id: 'inc-base', kind: 'box', position: [0, 0.06, 0], scale: [6.6, 0.12, 2.3], material: 'bakeliteDark', layer: 'apparatus' },
         { id: 'inc-hinge', kind: 'cylinder', position: [pivotX, pivotY, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.12, 1.62, 0.12], material: 'brass', layer: 'apparatus' },
-        // Support jack column + brass height-locking collar on left side exactly meeting ramp underside
         ...buildLabStand('inc-jack', rampCenterX - 1.8 * Math.cos(rad), 0, Math.max(0.2, rampCenterY + 1.8 * Math.sin(rad) - 0.12), 0.34),
         { id: 'inc-lock', kind: 'cylinder', position: [rampCenterX - 1.8 * Math.cos(rad), Math.max(0.28, (rampCenterY + 1.8 * Math.sin(rad)) * 0.55), 0], scale: [0.11, 0.12, 0.11], material: 'brass', layer: 'apparatus' },
-        // Aluminum inclined plane with machined side guard rails
         { id: 'ramp', kind: 'box', position: [rampCenterX, rampCenterY, 0], rotation: [0, 0, -rad], scale: [rampLen, 0.16, 1.5], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'ramp-rail-f', kind: 'box', position: [rampCenterX, rampCenterY + 0.07, 0.72], rotation: [0, 0, -rad], scale: [rampLen, 0.06, 0.06], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'ramp-rail-b', kind: 'box', position: [rampCenterX, rampCenterY + 0.07, -0.72], rotation: [0, 0, -rad], scale: [rampLen, 0.06, 0.06], material: 'darkSteel', layer: 'apparatus' },
-        // Precision pulley mounted at upper end of incline
-        { id: 'inc-pulley', kind: 'cylinder', position: [topRampX - 0.16 * Math.cos(rad), topRampY + 0.18 + 0.16 * Math.sin(rad), 0], rotation: [Math.PI / 2, 0, 0], scale: [0.18, 0.1, 0.18], material: 'brass', layer: 'apparatus' },
-        // Friction test block (copper mass + friction sole pad) resting cleanly on top of ramp surface
+        { id: 'ramp-rail-f', kind: 'box', position: [rampCenterX + railOffX, rampCenterY + railOffY, 0.72], rotation: [0, 0, -rad], scale: [rampLen, 0.06, 0.06], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'ramp-rail-b', kind: 'box', position: [rampCenterX + railOffX, rampCenterY + railOffY, -0.72], rotation: [0, 0, -rad], scale: [rampLen, 0.06, 0.06], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'inc-pulley-arm', kind: 'box', position: [topRampX - 0.08 * Math.cos(rad) + 0.09 * Math.sin(rad), topRampY + 0.08 * Math.sin(rad) + 0.09 * Math.cos(rad), 0], rotation: [0, 0, -rad], scale: [0.24, 0.18, 0.14], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'inc-pulley', kind: 'cylinder', position: [topRampX - 0.16 * Math.cos(rad) + 0.18 * Math.sin(rad), topRampY + 0.16 * Math.sin(rad) + 0.18 * Math.cos(rad), 0], rotation: [Math.PI / 2, 0, 0], scale: [0.18, 0.1, 0.18], material: 'brass', layer: 'apparatus' },
         { id: 'block', kind: 'box', position: [bx, by, 0], rotation: [0, 0, -rad], scale: [0.84, 0.46, 0.74], material: 'brushedCopper', layer: 'apparatus', castShadow: true },
         { id: 'block-sole', kind: 'box', position: [bx - 0.25 * Math.sin(rad), by - 0.25 * Math.cos(rad), 0], rotation: [0, 0, -rad], scale: [0.84, 0.05, 0.74], material: 'rubberFoot', layer: 'apparatus' },
       ];
@@ -1065,9 +1147,11 @@ export function createInclineRuntime(): ExperimentRuntime {
             { label: 'F_R', value: sticks ? Math.abs(fNetNoFric) : frKin, max: Math.max(25, fg * 1.1), accent: 'lorentz' },
           ],
         },
-        statusBadge: sticks
-          ? { label: 'Haftreibung (Stillstand)', detail: `|F_H − F_Zug,∥| ≤ μ_H·F_N`, tone: 'ok' }
-          : { label: 'Gleitbewegung aktiv', detail: `a = ${a.toFixed(2).replace('.', ',')} m/s²`, tone: 'warn' },
+        statusBadge: liftedOff
+          ? { label: 'Klotz hebt ab! (F_N = 0 N)', detail: 'F_Zug·sin(β) ≥ F_G·cos(α) → kein Bodenkontakt!', tone: 'alert' }
+          : sticks
+            ? { label: 'Haftreibung (Stillstand)', detail: `|F_H − F_Zug,∥| ≤ μ_H·F_N`, tone: 'ok' }
+            : { label: 'Gleitbewegung aktiv', detail: `a = ${a.toFixed(2).replace('.', ',')} m/s²`, tone: 'warn' },
         readouts: [
           { label: 'Hangabtrieb $F_{\\text{H}}$', value: fh.toFixed(2), unit: 'N', accent: 'electric' },
           { label: 'Normalkraft $F_{\\text{N}}$', value: fn.toFixed(2), unit: 'N', accent: 'magnetic' },
@@ -1075,10 +1159,12 @@ export function createInclineRuntime(): ExperimentRuntime {
           { label: 'Beschleunigung $a$', value: a.toFixed(2), unit: 'm/s²', accent: 'motion' },
         ],
         causalStepIndex: sticks ? 2 : 3,
-        statusText: sticks
-          ? `Haftreibung hält Klotz fest (|F_H − F_Zug| ≤ μ_H·F_N = ${frMax.toFixed(1)} N).`
-          : `Gleitbewegung (μ_G = ${muKinetic.toFixed(2)}): a = ${a.toFixed(2)} m/s² (Zugkraft F_Zug = ${fPull.toFixed(1)} N unter β = ${num(params, 'pullAngle', 0)}°).`,
-        metrics: { fh, fn, fr: frKin, a },
+        statusText: liftedOff
+          ? `Abheben: Die vertikale Komponente von $F_{\\text{Zug}}$ übersteigt $F_{\\text{G}}\\cos\\alpha$ — Normalkraft $F_{\\text{N}} = 0\\,\\text{N}$!`
+          : sticks
+            ? `Haftreibung hält Klotz fest (|F_H − F_Zug| ≤ μ_H·F_N = ${frMax.toFixed(1)} N).`
+            : `Gleitbewegung (μ_G = ${muKinetic.toFixed(2)}): a = ${a.toFixed(2)} m/s² (Zugkraft F_Zug = ${fPull.toFixed(1)} N unter β = ${num(params, 'pullAngle', 0)}°).`,
+        metrics: { fh, fn, fr: frKin, a, sticks: sticks ? 1 : 0 },
       };
     },
   };
@@ -1093,6 +1179,10 @@ export function createCollisionRuntime(): ExperimentRuntime {
   let v2 = -1.0;
   let collided = false;
   let eKinInit = 0;
+  let lastInitSig = '';
+
+  const initSig = (params: ParamValues) =>
+    `${num(params, 'm1', 1.5)}|${num(params, 'm2', 2.0)}|${num(params, 'v1', 3.2)}|${num(params, 'v2', -1.0)}|${num(params, 'restitution', 1.0)}`;
 
   return {
     reset(params) {
@@ -1105,23 +1195,34 @@ export function createCollisionRuntime(): ExperimentRuntime {
       const m1 = num(params, 'm1', 1.5);
       const m2 = num(params, 'm2', 2.0);
       eKinInit = 0.5 * m1 * v1 * v1 + 0.5 * m2 * v2 * v2;
+      lastInitSig = initSig(params);
     },
     step(dt, params) {
+      const sig = initSig(params);
+      if (!collided && sig !== lastInitSig) {
+        this.reset(params);
+      }
       const m1 = num(params, 'm1', 1.5);
       const m2 = num(params, 'm2', 2.0);
-      const kRest = num(params, 'restitution', 1.0); // 0 = inelastic, 1 = elastic!
+      const kRest = num(params, 'restitution', 1.0);
 
       t += dt;
       x1 += v1 * dt * 0.55;
       x2 += v2 * dt * 0.55;
 
-      // Exact bumper clearance distance = 1.18 (0.55 half-width × 2 + 0.08 bumper)
       if (!collided && x2 - x1 <= 1.18 && v1 > v2) {
         collided = true;
+        const mid = (x1 + x2) * 0.5;
+        x1 = mid - 0.59;
+        x2 = mid + 0.59;
         const v1New = (m1 * v1 + m2 * v2 - m2 * kRest * (v1 - v2)) / (m1 + m2);
         const v2New = (m1 * v1 + m2 * v2 + m1 * kRest * (v1 - v2)) / (m1 + m2);
         v1 = v1New;
         v2 = v2New;
+      } else if (x2 - x1 < 1.18) {
+        const mid = (x1 + x2) * 0.5;
+        x1 = mid - 0.59;
+        x2 = mid + 0.59;
       }
 
       if (x1 < -4.2 || x2 > 4.2 || t > 7.0) {
@@ -1139,18 +1240,15 @@ export function createCollisionRuntime(): ExperimentRuntime {
       const bodies: SceneBody3D[] = [
         ...buildLabStand('col-st-l', -3.6, 0, 0.36, 0.34),
         ...buildLabStand('col-st-r', 3.6, 0, 0.36, 0.34),
-        // Precision triangular air-track rail + rubber end stops
         { id: 'col-rail', kind: 'box', position: [0, 0.44, 0], scale: [8.8, 0.16, 0.92], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'col-stop-l', kind: 'box', position: [-4.32, 0.68, 0], scale: [0.16, 0.36, 0.84], material: 'rubberFoot', layer: 'apparatus' },
         { id: 'col-stop-r', kind: 'box', position: [4.32, 0.68, 0], scale: [0.16, 0.36, 0.84], material: 'rubberFoot', layer: 'apparatus' },
-        // Twin optical photogate measurement bridges straddling the air track
-        { id: 'col-g1-l', kind: 'box', position: [-1.8, 1.02, 0.56], scale: [0.1, 1.0, 0.08], material: 'darkSteel', layer: 'measuring' },
-        { id: 'col-g1-r', kind: 'box', position: [-1.8, 1.02, -0.56], scale: [0.1, 1.0, 0.08], material: 'darkSteel', layer: 'measuring' },
-        { id: 'col-g1-t', kind: 'box', position: [-1.8, 1.5, 0], scale: [0.12, 0.08, 1.2], material: 'darkSteel', layer: 'measuring' },
-        { id: 'col-g2-l', kind: 'box', position: [1.8, 1.02, 0.56], scale: [0.1, 1.0, 0.08], material: 'darkSteel', layer: 'measuring' },
-        { id: 'col-g2-r', kind: 'box', position: [1.8, 1.02, -0.56], scale: [0.1, 1.0, 0.08], material: 'darkSteel', layer: 'measuring' },
-        { id: 'col-g2-t', kind: 'box', position: [1.8, 1.5, 0], scale: [0.12, 0.08, 1.2], material: 'darkSteel', layer: 'measuring' },
-        // Precision air-track gliders with mass weight posts & interchangeable elastic/inelastic bumpers
+        { id: 'col-g1-l', kind: 'box', position: [-1.8, 0.96, 0.48], scale: [0.1, 1.04, 0.08], material: 'darkSteel', layer: 'measuring' },
+        { id: 'col-g1-r', kind: 'box', position: [-1.8, 0.96, -0.48], scale: [0.1, 1.04, 0.08], material: 'darkSteel', layer: 'measuring' },
+        { id: 'col-g1-t', kind: 'box', position: [-1.8, 1.48, 0], scale: [0.12, 0.08, 1.04], material: 'darkSteel', layer: 'measuring' },
+        { id: 'col-g2-l', kind: 'box', position: [1.8, 0.96, 0.48], scale: [0.1, 1.04, 0.08], material: 'darkSteel', layer: 'measuring' },
+        { id: 'col-g2-r', kind: 'box', position: [1.8, 0.96, -0.48], scale: [0.1, 1.04, 0.08], material: 'darkSteel', layer: 'measuring' },
+        { id: 'col-g2-t', kind: 'box', position: [1.8, 1.48, 0], scale: [0.12, 0.08, 1.04], material: 'darkSteel', layer: 'measuring' },
         { id: 'cart-1', kind: 'box', position: [x1, 0.82, 0], scale: [1.0, 0.54, 0.68], material: 'accent:electric', layer: 'apparatus', castShadow: true },
         { id: 'cart-1-flag', kind: 'box', position: [x1, 1.22, 0], scale: [0.14, 0.26, 0.04], material: 'darkSteel', layer: 'measuring' },
         {
@@ -1179,31 +1277,33 @@ export function createCollisionRuntime(): ExperimentRuntime {
       }
 
       const vectors: Vector3D[] = [];
-      if (Math.abs(v1) > 0.05) {
+      const p1Val = m1 * v1;
+      const p2Val = m2 * v2;
+      if (Math.abs(p1Val) > 0.05) {
         vectors.push({
           id: 'p1',
           origin: [x1, 1.28, 0],
-          dir: [Math.sign(v1), 0, 0],
-          length: Math.min(1.6, Math.abs(v1) * 0.35),
+          dir: [Math.sign(p1Val), 0, 0],
+          length: Math.min(1.8, Math.max(0.22, Math.abs(p1Val) * 0.20)),
           accent: 'motion',
           label: '\\vec{p}_1',
           layer: 'kinematicVectors',
           formula: 'p_1 = m_1 \\cdot v_1',
-          magnitudeText: `${(m1 * v1).toFixed(2).replace('.', ',')} Ns`,
+          magnitudeText: `${p1Val.toFixed(2).replace('.', ',')} Ns`,
           description: 'Impuls des ersten Wagens: ändert sich beim Stoß exakt um −Δp des zweiten Wagens.',
         });
       }
-      if (Math.abs(v2) > 0.05) {
+      if (Math.abs(p2Val) > 0.05) {
         vectors.push({
           id: 'p2',
           origin: [x2, 1.28, 0],
-          dir: [Math.sign(v2), 0, 0],
-          length: Math.min(1.6, Math.abs(v2) * 0.35),
+          dir: [Math.sign(p2Val), 0, 0],
+          length: Math.min(1.8, Math.max(0.22, Math.abs(p2Val) * 0.20)),
           accent: 'lorentz',
           label: '\\vec{p}_2',
           layer: 'kinematicVectors',
           formula: 'p_2 = m_2 \\cdot v_2',
-          magnitudeText: `${(m2 * v2).toFixed(2).replace('.', ',')} Ns`,
+          magnitudeText: `${p2Val.toFixed(2).replace('.', ',')} Ns`,
           description: 'Impuls des zweiten Wagens: Gesamtimpuls p₁ + p₂ bleibt bei jedem Stoß erhalten.',
         });
       }
@@ -1259,7 +1359,7 @@ export function createCollisionRuntime(): ExperimentRuntime {
 
 /** 0.3 Kreisbewegung, Kepler 1–3 & Fluchtgeschwindigkeit (Kreis / Ellipse / Parabel / Hyperbel!) */
 export function createCircleKeplerRuntime(): ExperimentRuntime {
-  const GM = 14.0;
+  const GM_BASE = 14.0;
   let t = 0;
   let px = 3.0;
   let pz = 0;
@@ -1267,12 +1367,21 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
   let vz = 2.16;
   let trail: Vec3[] = [];
   let histSpeed: Array<[number, number]> = [];
+  let lastOrbSig = '';
+
+  const getOrbParams = (params: ParamValues) => {
+    const r0 = num(params, 'radius', 3.0);
+    const vFactor = num(params, 'vFactor', 0.85);
+    const centralMass = Math.max(0.4, Math.min(2.5, num(params, 'centralMass', 1.0)));
+    const GM = GM_BASE * centralMass;
+    return { r0, vFactor, centralMass, GM };
+  };
 
   return {
     reset(params) {
       t = 0;
-      const r0 = num(params, 'radius', 3.0);
-      const vFactor = num(params, 'vFactor', 0.85); // 1.0 = circle, sqrt(2) = escape!
+      const { r0, vFactor, centralMass, GM } = getOrbParams(params);
+      lastOrbSig = `${r0}|${vFactor}|${centralMass}`;
       const vCirc = Math.sqrt(GM / Math.max(0.8, r0));
       px = r0;
       pz = 0;
@@ -1282,6 +1391,12 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
       histSpeed = [[0, vz]];
     },
     step(dt, params) {
+      const { r0, vFactor, centralMass, GM } = getOrbParams(params);
+      const sig = `${r0}|${vFactor}|${centralMass}`;
+      if (sig !== lastOrbSig) {
+        this.reset(params);
+        return;
+      }
       const next = rk4Step(
         (_tt, s) => {
           const r2 = s[0] * s[0] + s[1] * s[1];
@@ -1311,41 +1426,38 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
     },
     snapshot(params) {
       const m = num(params, 'mass', 1.0);
-      const r0 = num(params, 'radius', 3.0);
-      const vFactor = num(params, 'vFactor', 0.85);
+      const { r0, vFactor, centralMass, GM } = getOrbParams(params);
       const r = Math.hypot(px, pz);
       const speed = Math.hypot(vx, vz);
-      const fz = (m * speed * speed) / Math.max(0.3, r);
+      const fGrav = (GM * m) / Math.max(0.35, r * r);
       const eSpec = 0.5 * speed * speed - GM / Math.max(0.4, r);
+      const hAng = px * vz - pz * vx;
+      const ecc = Math.sqrt(Math.max(0, 1 + (2 * eSpec * hAng * hAng) / (GM * GM)));
       const orbitType =
         eSpec >= 0.05
           ? 'Hyperbel (Entkommen > v_Flucht)'
           : eSpec > -0.05
             ? 'Parabel (Fluchtgeschwindigkeit √2·v_K)'
-            : Math.abs(vFactor - 1.0) < 0.03
+            : ecc < 0.04
               ? 'Kreisbahn (ε ≈ 0)'
               : 'Ellipsenbahn (Kepler 1–3)';
 
       const aSemi = eSpec < -0.05 ? -GM / (2 * eSpec) : r0;
       const period = eSpec < -0.05 ? 2 * Math.PI * Math.sqrt((aSemi * aSemi * aSemi) / GM) : Infinity;
       const keplerConst = Number.isFinite(period) ? (period * period) / Math.pow(aSemi, 3) : 0;
+      const starR = 0.44 + centralMass * 0.10;
 
       const bodies: SceneBody3D[] = [
-        // Precision museum Orrery pedestal & brass solar spindle flush at y = 0
         { id: 'orb-base', kind: 'cylinder', position: [0, 0.07, 0], scale: [1.05, 0.14, 1.05], material: 'bakeliteDark', layer: 'apparatus' },
         { id: 'orb-spindle', kind: 'cylinder', position: [0, 0.48, 0], scale: [0.07, 0.72, 0.07], material: 'brass', layer: 'apparatus' },
-        // Glowing central star + translucent solar corona shell
-        { id: 'central-star', kind: 'sphere', position: [0, 1.0, 0], scale: [0.54, 0.54, 0.54], material: 'tungstenHot', layer: 'apparatus' },
-        { id: 'star-corona', kind: 'sphere', position: [0, 1.0, 0], scale: [0.7, 0.7, 0.7], material: 'translucent:electric', layer: 'housing' },
-        // Orbiting planet + equatorial ring + tiny orbiting moon indicator
+        { id: 'central-star', kind: 'sphere', position: [0, 1.0, 0], scale: [starR, starR, starR], material: 'tungstenHot', layer: 'apparatus' },
+        { id: 'star-corona', kind: 'sphere', position: [0, 1.0, 0], scale: [starR * 1.28, starR * 1.28, starR * 1.28], material: 'translucent:electric', layer: 'micro' },
         { id: 'planet', kind: 'sphere', position: [px, 1.0, pz], scale: [0.22, 0.22, 0.22], material: 'accent:magnetic', layer: 'apparatus', castShadow: true },
         { id: 'planet-ring', kind: 'torus', position: [px, 1.0, pz], rotation: [Math.PI / 2.4, 0.3, 0], scale: [0.34, 0.34, 0.035], material: 'brass', layer: 'apparatus' },
         { id: 'planet-moon', kind: 'sphere', position: [px + Math.cos(t * 4.5) * 0.42, 1.04, pz + Math.sin(t * 4.5) * 0.42], scale: [0.055, 0.055, 0.055], material: 'ceramicWhite', layer: 'micro' },
-        // Graduated ecliptic brass reference ring at radius r0
         { id: 'ref-circle', kind: 'torus', position: [0, 1.0, 0], rotation: [Math.PI / 2, 0, 0], scale: [r0, r0, 0.045], material: 'brass', layer: 'measuring' },
         { id: 'ref-outer', kind: 'torus', position: [0, 1.0, 0], rotation: [Math.PI / 2, 0, 0], scale: [r0 * 1.35, r0 * 1.35, 0.025], material: 'wireframeCage', layer: 'measuring' },
       ];
-      // 12 ecliptic 30°-azimuth brass graduation ticks around r0
       for (let k = 0; k < 12; k++) {
         const ang = (k / 12) * Math.PI * 2;
         bodies.push({
@@ -1373,7 +1485,7 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
             label: '\\vec{v}',
             layer: 'kinematicVectors',
             formula: 'v_{\\text{K}} = \\sqrt{\\frac{G \\cdot M}{r}}',
-            magnitudeText: `${speed.toFixed(2).replace('.', ',')} (rel.)`,
+            magnitudeText: `${speed.toFixed(2).replace('.', ',')} AE/s`,
             description: 'Momentane Bahngeschwindigkeit tangential zur Bahn: wächst in Sonnennähe (Perihel) wegen des 2. Kepler-Gesetzes.',
           },
           {
@@ -1382,16 +1494,16 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
             dir: [-px, 0, -pz],
             length: Math.min(1.6, (GM / Math.max(0.6, r * r)) * 0.45),
             accent: 'lorentz',
-            label: '\\vec{F}_{\\text{G}} = \\vec{F}_{\\text{Z}}',
+            label: ecc < 0.04 ? '\\vec{F}_{\\text{G}} = \\vec{F}_{\\text{Z}}' : '\\vec{F}_{\\text{G}}',
             layer: 'forceVectors',
             formula: 'F_{\\text{G}} = G \\frac{M \\cdot m}{r^2}',
-            magnitudeText: `${fz.toFixed(2).replace('.', ',')} N`,
-            description: 'Gravitationskraft zeigt stets radial zum Zentralkörper und liefert die notwendige Zentripetalkraft.',
+            magnitudeText: `${fGrav.toFixed(2).replace('.', ',')} N`,
+            description: 'Gravitationskraft zeigt stets radial zum Zentralkörper und skaliert exakt mit 1/r².',
           },
         ],
         trails: [{ id: 'orbit-trail', points: trail, accent: 'magnetic' }],
         annotations: [
-          { id: 'ann-star', position: [0, 1.95, 0], title: 'Zentralkörper (Brennpunkt)', detail: 'Nach dem 1. Kepler-Gesetz steht das Zentralgestirn in einem Brennpunkt der Bahnellipse.' },
+          { id: 'ann-star', position: [0, 1.95, 0], title: `Zentralkörper ($M = ${centralMass.toFixed(1).replace('.', ',')} M_0$)`, detail: 'Nach dem 1. Kepler-Gesetz steht das Zentralgestirn in einem Brennpunkt der Bahnellipse.' },
           { id: 'ann-planet', position: [px * 1.12, 1.38, pz * 1.12], title: `Satellit ($r = ${r.toFixed(2).replace('.', ',')}\\,\\text{AE}$)`, detail: 'Im Perihel ist die Gravitationskraft am größten und der Körper am schnellsten.' },
         ],
         cameraPresets: [
@@ -1410,21 +1522,21 @@ export function createCircleKeplerRuntime(): ExperimentRuntime {
           series: [{ id: 'v', label: 'Bahngeschwindigkeit v(t) [AE/s]', accent: 'motion', points: histSpeed }],
         },
         statusBadge: eSpec >= 0.05
-          ? { label: 'Hyperbelbahn (Entkommen)', detail: 'v₀ > v_Flucht', tone: 'alert' }
+          ? { label: 'Hyperbelbahn (Entkommen)', detail: `ε = ${ecc.toFixed(2).replace('.', ',')} > 1 · v₀ > v_Flucht`, tone: 'alert' }
           : eSpec > -0.05
-            ? { label: 'Fluchtgeschwindigkeit erreicht', detail: 'v₀ ≈ √2 · v_Kreis', tone: 'warn' }
-            : Math.abs(vFactor - 1.0) < 0.03
+            ? { label: 'Fluchtgeschwindigkeit erreicht', detail: `ε ≈ 1 · v₀ ≈ √2 · v_Kreis`, tone: 'warn' }
+            : ecc < 0.04
               ? { label: 'Kreisbahn (ε ≈ 0)', detail: 'F_G = F_Z konstant', tone: 'ok' }
-              : { label: 'Gebundene Ellipse', detail: 'Kepler 1–3 aktiv', tone: 'ok' },
+              : { label: `Gebundene Ellipse (ε = ${ecc.toFixed(2).replace('.', ',')})`, detail: 'Kepler 1–3 aktiv', tone: 'ok' },
         readouts: [
-          { label: 'Bahnform', value: `${orbitType.split(' ')[0]} (${vFactor.toFixed(2).replace('.', ',')}×)`, unit: '', accent: 'electric' },
+          { label: 'Bahnform (ε)', value: `${orbitType.split(' ')[0]} (ε = ${ecc.toFixed(2).replace('.', ',')})`, unit: '', accent: 'electric' },
           { label: 'Abstand $r(t)$', value: r.toFixed(2), unit: 'AE', accent: 'magnetic' },
-          { label: 'Zentripetalkraft $F_{\\text{Z}}$', value: fz.toFixed(2), unit: 'N', accent: 'lorentz' },
+          { label: 'Gravitationskraft $F_{\\text{G}}$', value: fGrav.toFixed(2), unit: 'N', accent: 'lorentz' },
           { label: 'Kepler $T^2 / a^3$', value: keplerConst > 0 ? keplerConst.toFixed(3) : 'offen', unit: keplerConst > 0 ? 's²/AE³' : '', accent: 'motion' },
         ],
         causalStepIndex: eSpec >= 0 ? 2 : 1,
-        statusText: `${orbitType} — bei $v_0 = \\sqrt{2} \\cdot v_{\\text{Kreis}}$ ($1{,}41\\times$) erreicht der Körper exakt die Fluchtgeschwindigkeit!`,
-        metrics: { r, speed, fz, keplerConst, vFactor },
+        statusText: `${orbitType} ($M = ${centralMass.toFixed(1).replace('.', ',')}\\,M_0$) — bei $v_0 = \\sqrt{2} \\cdot v_{\\text{Kreis}}$ ($1{,}41\\times$) erreicht der Körper exakt die Fluchtgeschwindigkeit!`,
+        metrics: { r, speed, fz: fGrav, keplerConst, vFactor, ecc },
       };
     },
   };
@@ -1455,11 +1567,11 @@ export function createLightClockRuntime(): ExperimentRuntime {
       const halfTRest = L / cVis; // 1.0 s
       const halfTMov = gamma * halfTRest;
 
-      // Moving clock sweeps across x in [-1.6, +4.4] (span = 6.0 u = 2.5 * L)
+      // Moving clock sweeps across x in [-1.6, +4.4] (lab) or [+1.6, -4.4] (ship) -> ZERO overlap with resting clock!
       const dirSign = frame === 'lab' ? 1 : -1;
       const cycleSpan = 6.0;
-      const xStart = frame === 'lab' ? -1.6 : 4.4;
-      const restX = frame === 'lab' ? -3.4 : 2.6;
+      const xStart = frame === 'lab' ? -1.6 : 1.6;
+      const restX = frame === 'lab' ? -3.4 : 3.4;
       const isMoving = beta >= 0.015;
 
       const tCycle = isMoving ? cycleSpan / (beta * cVis) : 8.0;
@@ -1530,15 +1642,14 @@ export function createLightClockRuntime(): ExperimentRuntime {
       }
 
       const bodies: SceneBody3D[] = [
-        // Reference optical floor rail
-        { id: 'lc-rail', kind: 'box', position: [0.4, 0.08, 0], scale: [9.4, 0.16, 1.8], material: 'bakeliteDark', layer: 'apparatus' },
-        // Resting light clock (Eigenzeit Δt₀)
+        { id: 'lc-rail', kind: 'box', position: [0, 0.08, 0], scale: [10.0, 0.16, 1.8], material: 'bakeliteDark', layer: 'apparatus' },
+        { id: 'c1-carriage', kind: 'box', position: [restX, 0.38, 0], scale: [mirrorW0 * 0.72, 0.44, 0.56], material: 'darkSteel', layer: 'apparatus' },
         { id: 'c1-bot', kind: 'box', position: [restX, yBot - 0.05, 0], scale: [mirrorW0, 0.1, 0.88], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'c1-top', kind: 'box', position: [restX, yTop + 0.05, 0], scale: [mirrorW0, 0.1, 0.88], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'c1-post-l', kind: 'cylinder', position: [restX - postOffsetRest, yBot + L * 0.5, -0.34], scale: [0.032, L + 0.1, 0.032], material: 'darkSteel', layer: 'apparatus' },
         { id: 'c1-post-r', kind: 'cylinder', position: [restX + postOffsetRest, yBot + L * 0.5, -0.34], scale: [0.032, L + 0.1, 0.032], material: 'darkSteel', layer: 'apparatus' },
         { id: 'c1-photon', kind: 'sphere', position: [restX, restState.y, 0], scale: [0.13, 0.13, 0.13], material: 'glow:electric', layer: 'apparatus' },
-        // Moving light clock (Lorentz-contracted mirror width W0 / γ, invariant height L!)
+        { id: 'c2-carriage', kind: 'box', position: [xMov, 0.38, 0], scale: [Math.max(0.18, mirrorWMov * 0.72), 0.44, 0.56], material: 'brass', layer: 'apparatus' },
         { id: 'c2-bot', kind: 'box', position: [xMov, yBot - 0.05, 0], scale: [mirrorWMov, 0.1, 0.88], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'c2-top', kind: 'box', position: [xMov, yTop + 0.05, 0], scale: [mirrorWMov, 0.1, 0.88], material: 'brushedAlu', layer: 'apparatus' },
         { id: 'c2-post-l', kind: 'cylinder', position: [xMov - postOffsetMov, yBot + L * 0.5, -0.34], scale: [0.028, L + 0.1, 0.028], material: 'darkSteel', layer: 'apparatus' },
@@ -1665,6 +1776,11 @@ export function createLightClockRuntime(): ExperimentRuntime {
           yMax: 5.5,
           cursorX: beta,
           series: [{ id: 'gamma', label: 'γ(v/c)', accent: 'magnetic', points: gammaCurve }],
+        },
+        statusBadge: {
+          label: isMoving ? `Zeitdilatation γ = ${gamma.toFixed(2).replace('.', ',')} (v = ${beta.toFixed(2).replace('.', ',')} c)` : 'Beide Uhren ruhen (γ = 1,00)',
+          detail: isMoving ? `Bewegte Uhr tickt auf ${(100 / gamma).toFixed(1).replace('.', ',')} % · Spiegel kontrahiert auf ${(100 / gamma).toFixed(0)} % L₀` : 'Identische Taktrate Δt = Δt₀',
+          tone: gamma >= 2.0 ? 'warn' : 'ok',
         },
         readouts: [
           { label: 'Lorentzfaktor γ', value: gamma.toFixed(3), unit: '', accent: 'magnetic' },

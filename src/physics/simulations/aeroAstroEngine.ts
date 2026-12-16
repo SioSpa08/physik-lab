@@ -685,7 +685,8 @@ export function createAirfoilRuntime(): ExperimentRuntime {
 
       const flapBoost = (flapsDeg / 35) * 0.95;
       const alphaCrit = 15.2 + camber * 42 - (flapsDeg / 35) * 1.8 - Math.max(0, mach - 0.65) * 4;
-      const stalled = alphaEffDeg > alphaCrit;
+      const alphaCritNeg = -13.5 + camber * 18;
+      const stalled = alphaEffDeg > alphaCrit || alphaEffDeg < alphaCritNeg;
 
       // Finite-wing 3D lift-curve slope a_3D = a_2D / (1 + a_2D / (pi * e * AR))
       const arCorrection = aspectRatio / (aspectRatio + 2.0);
@@ -693,7 +694,12 @@ export function createAirfoilRuntime(): ExperimentRuntime {
       const evalCL = (a: number): number => {
         const a0 = -camber * 90 - (flapsDeg / 35) * 6.5;
         const linear = 0.106 * arCorrection * Math.min(1.65, pgFactor) * (a - a0) + flapBoost * 0.25;
-        if (a <= alphaCrit) return Math.max(-0.9, Math.min(3.1, linear));
+        if (a < alphaCritNeg) {
+          const under = alphaCritNeg - a;
+          const negPeak = Math.max(-1.4, 0.106 * arCorrection * Math.min(1.65, pgFactor) * (alphaCritNeg - a0) + flapBoost * 0.25);
+          return Math.min(-0.25, negPeak * Math.exp(-under * 0.16));
+        }
+        if (a <= alphaCrit) return Math.max(-1.4, Math.min(3.1, linear));
         const over = a - alphaCrit;
         const peak = Math.min(3.1, 0.106 * arCorrection * Math.min(1.65, pgFactor) * (alphaCrit - a0) + flapBoost * 0.25);
         return Math.max(0.32, peak * Math.exp(-over * 0.15) - over * 0.032);
@@ -704,7 +710,9 @@ export function createAirfoilRuntime(): ExperimentRuntime {
         const induced = (cl * cl) / (Math.PI * 0.85 * Math.max(2, aspectRatio));
         const waveDrag = mach > 0.78 ? 0.075 * Math.exp(-Math.pow((mach - 1.04) / 0.18, 2)) + (mach > 1.0 ? 0.025 / Math.sqrt(mach * mach - 0.85) : 0) : 0;
         const base = 0.014 + flapDrag + induced + waveDrag;
-        return a > alphaCrit ? base + 0.044 * (a - alphaCrit) : base;
+        if (a > alphaCrit) return base + 0.044 * (a - alphaCrit);
+        if (a < alphaCritNeg) return base + 0.038 * (alphaCritNeg - a);
+        return base;
       };
 
       const cL = evalCL(alphaEffDeg);
@@ -719,7 +727,7 @@ export function createAirfoilRuntime(): ExperimentRuntime {
       const vLowerMs = Math.sqrt(Math.max(1, vMs * vMs - (0.65 * Math.max(0, deltaPPa)) / rho));
 
       const clCurve: Array<[number, number]> = [];
-      for (let a = -8; a <= 24; a += 0.5) {
+      for (let a = -18; a <= 26; a += 0.5) {
         clCurve.push([a, evalCL(a)]);
       }
 
@@ -779,11 +787,11 @@ export function createAirfoilRuntime(): ExperimentRuntime {
           title: `Auftriebspolare c_A(α_eff) (Λ = ${aspectRatio.toFixed(1).replace('.', ',')} · M = ${mach.toFixed(2).replace('.', ',')})`,
           xLabel: 'Effektiver Anstellwinkel α_eff [°]',
           yLabel: 'Auftriebsbeiwert c_A',
-          xMin: -8,
-          xMax: 24,
-          yMin: -0.9,
+          xMin: -18,
+          xMax: 26,
+          yMin: -1.4,
           yMax: 3.1,
-          cursorX: alphaEffDeg,
+          cursorX: Math.max(-18, Math.min(26, alphaEffDeg)),
           series: [{ id: 'cl-alpha', label: 'c_A(α_eff)', accent: stalled ? 'lorentz' : 'motion', points: clCurve }],
         },
         readouts: [
@@ -814,6 +822,9 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
   let vyMs = 0;
   let pitchDeg = 0;
   let brakeTempC = 65;
+  let touchdownTime = -1;
+  let lastFlightMode = '';
+  let lastAircraft = '';
   let phase: 'roll' | 'rotate' | 'climb' | 'abort' | 'approach' | 'flare' | 'rollout' | 'stopped' | 'overrun' = 'roll';
   let histS: Array<[number, number]> = [[0, 0]];
   let histV: Array<[number, number]> = [[0, 0]];
@@ -839,8 +850,8 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
     const flapsDeg = num(params, 'flapsDeg', flightMode === 'landing' ? 35 : 15);
     const throttlePct = num(params, 'throttlePct', 100);
     const runwayM = num(params, 'runwayM', 2400);
-    const reverserOn = bool(params, 'reverserOn', aircraft !== 'c172');
-    const spoilersOn = bool(params, 'spoilersOn', aircraft !== 'c172');
+    const reverserOn = bool(params, 'reverserOn', aircraft !== 'c172') && aircraft !== 'c172';
+    const spoilersOn = bool(params, 'spoilersOn', aircraft !== 'c172') && aircraft !== 'c172';
 
     const { massKg, wingArea, maxThrustN, carbonMassKg } = acSpec;
     const mu = surface === 'dry' ? 0.52 : surface === 'wet' ? 0.28 : 0.11;
@@ -854,7 +865,8 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
     const v1KtsParam = num(params, 'v1Kts', Math.round(vRKts - 10));
     const v1Kts = Math.min(vRKts - 3, Math.max(Math.round(vStallKts + 5), v1KtsParam));
     const v1Ms = Math.max(5, (v1Kts - headwindKts) * 0.514444);
-    const startDistM = Math.min(runwayM * 0.65, (v1Ms * v1Ms) / (2 * 2.5));
+    const aNominal = Math.max(1.2, (maxThrustN / massKg) * 0.85);
+    const startDistM = Math.min(runwayM * 0.65, (v1Ms * v1Ms) / (2 * aNominal));
 
     return {
       flightMode,
@@ -883,40 +895,50 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
     };
   };
 
+  const initForCfg = (cfg: ReturnType<typeof getCfg>) => {
+    lastFlightMode = cfg.flightMode;
+    lastAircraft = cfg.aircraft;
+    t = 0;
+    brakeTempC = 75;
+    touchdownTime = -1;
+    vyMs = 0;
+    if (cfg.flightMode === 'takeoff') {
+      vMs = 0;
+      usedM = 60;
+      altM = 0;
+      pitchDeg = 0;
+      phase = 'roll';
+    } else if (cfg.flightMode === 'landing') {
+      // Begin final approach at V_Ref = 1.3 * V_Stall (IAS), groundspeed = V_Ref - Headwind!
+      const vRefAirMs = cfg.vStallKts * 1.3 * 0.514444;
+      vMs = Math.max(14, vRefAirMs - cfg.headwindMs);
+      usedM = -350;
+      altM = 52;
+      vyMs = -vMs * Math.tan((3 * Math.PI) / 180);
+      pitchDeg = 2.5;
+      phase = 'approach';
+    } else {
+      // RTO directly at decision speed V_1
+      vMs = cfg.v1Ms;
+      usedM = cfg.startDistM;
+      altM = 0;
+      pitchDeg = 0;
+      phase = 'abort';
+    }
+    histS = [[0, Math.max(0, usedM)]];
+    histV = [[0, Math.max(0, vMs + cfg.headwindMs) / 0.514444]];
+    histA = [[0, 0]];
+  };
+
   return {
     reset(params) {
-      const cfg = getCfg(params);
-      t = 0;
-      brakeTempC = 75;
-      vyMs = 0;
-      if (cfg.flightMode === 'takeoff') {
-        vMs = 0;
-        usedM = 60;
-        altM = 0;
-        pitchDeg = 0;
-        phase = 'roll';
-      } else if (cfg.flightMode === 'landing') {
-        // Begin final approach at V_Ref = 1.3 * V_Stall, height 55 m before threshold
-        vMs = cfg.vStallKts * 1.3 * 0.514444;
-        usedM = -350;
-        altM = 52;
-        vyMs = -vMs * Math.tan((3 * Math.PI) / 180);
-        pitchDeg = 2.5;
-        phase = 'approach';
-      } else {
-        // RTO directly at decision speed V_1
-        vMs = cfg.v1Ms;
-        usedM = cfg.startDistM;
-        altM = 0;
-        pitchDeg = 0;
-        phase = 'abort';
-      }
-      histS = [[0, Math.max(0, usedM)]];
-      histV = [[0, vMs / 0.514444]];
-      histA = [[0, 0]];
+      initForCfg(getCfg(params));
     },
     step(dt, params) {
       const cfg = getCfg(params);
+      if (cfg.flightMode !== lastFlightMode || cfg.aircraft !== lastAircraft) {
+        initForCfg(cfg);
+      }
       if (phase === 'stopped') return;
       if (phase === 'climb' && altM > 320) return;
 
@@ -952,7 +974,7 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
             vyMs = Math.max(2.0, Math.min(14.5, vyMs + aVert * h));
             altM += vyMs * h;
             const aLong = (thrustN - fDragN - cfg.massKg * CONST.g * Math.sin((pitchDeg * Math.PI) / 180)) / cfg.massKg;
-            vMs = Math.max(cfg.vStallKts * 0.514444, vMs + aLong * h);
+            vMs = Math.max(Math.max(10, cfg.vStallKts * 0.514444 - cfg.headwindMs), vMs + aLong * h);
             usedM += vMs * h;
             aShow = aLong;
           } else {
@@ -968,31 +990,34 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
           }
         } else if (cfg.flightMode === 'landing' && (phase === 'approach' || phase === 'flare')) {
           usedM += vMs * h;
-          if (altM < 11) {
+          if (altM < 12) {
             phase = 'flare';
-            pitchDeg = Math.min(6.5, pitchDeg + 2.2 * h);
-            vyMs = Math.min(-0.6, vyMs + 1.4 * h);
+            pitchDeg = Math.min(7.0, pitchDeg + 2.6 * h);
+            vyMs = Math.min(-0.65, vyMs + 1.6 * h);
           }
           altM += vyMs * h;
           if (altM <= 0) {
             altM = 0;
             vyMs = 0;
             pitchDeg = 0;
+            touchdownTime = t;
             phase = 'rollout';
           }
           aShow = -0.35;
         } else {
-          // Ground deceleration (RTO abort OR Landing rollout!)
+          // Ground deceleration (RTO abort OR Landing rollout!) — per-aircraft wing-area aerodynamics & true airspeed!
           if (vMs <= 0.1) {
             vMs = 0;
             phase = 'stopped';
             break;
           }
-          const liftFrac = cfg.spoilersOn ? 0.08 * Math.pow(vMs / Math.max(1, cfg.v1Ms), 2) : 0.62 * Math.pow(vMs / Math.max(1, cfg.v1Ms), 2);
-          const normalN = cfg.massKg * CONST.g * Math.max(0.15, 1 - liftFrac);
+          const cLGround = cfg.spoilersOn ? 0.05 : 0.25 + (cfg.flapsDeg / 35) * 0.45;
+          const fLiftGroundN = qDyn * cfg.wingArea * cLGround;
+          const normalN = Math.max(cfg.massKg * CONST.g * 0.15, cfg.massKg * CONST.g - fLiftGroundN);
           const fBrakeN = cfg.mu * normalN;
-          const fRevN = cfg.reverserOn ? cfg.massKg * 0.55 : 0;
-          const fAeroN = (cfg.spoilersOn ? 13.5 : 6.0) * vMs * vMs;
+          const fRevN = cfg.reverserOn ? cfg.maxThrustN * 0.34 : 0;
+          const cDGround = cfg.spoilersOn ? 0.14 : 0.055 + (cfg.flapsDeg / 35) * 0.03;
+          const fAeroN = qDyn * cfg.wingArea * cDGround;
           const aDecel = (fBrakeN + fRevN + fAeroN) / cfg.massKg;
           const vNext = Math.max(0, vMs - aDecel * h);
           const ds = 0.5 * (vMs + vNext) * h;
@@ -1007,7 +1032,7 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
 
       if (histV.length === 0 || t - histV[histV.length - 1][0] >= 0.2) {
         histS.push([t, Math.max(0, usedM)]);
-        histV.push([t, vMs / 0.514444]);
+        histV.push([t, Math.max(0, vMs + cfg.headwindMs) / 0.514444]);
         histA.push([t, aShow]);
         if (histV.length > 220) {
           histS.shift();
@@ -1018,6 +1043,9 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const cfg = getCfg(params);
+      if (cfg.flightMode !== lastFlightMode || cfg.aircraft !== lastAircraft) {
+        initForCfg(cfg);
+      }
       const vAirMs = Math.max(0, vMs + cfg.headwindMs);
       const vNowKts = vAirMs / 0.514444;
       const vGroundKts = vMs / 0.514444;
@@ -1025,13 +1053,15 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
       const overrun = usedM > cfg.runwayM && altM < 0.5;
       const remM = cfg.runwayM - usedM;
       const qDyn = 0.5 * 1.225 * vAirMs * vAirMs;
-      const fLiftKn =
-        altM > 0 || phase === 'rotate'
-          ? (qDyn * cfg.wingArea * Math.min(cfg.cLMax, 0.25 + (cfg.flapsDeg / 35) * 0.55 + pitchDeg * 0.095)) / 1000
-          : (cfg.spoilersOn ? 0.08 : 0.62) * (cfg.massKg * CONST.g) * Math.pow(vMs / Math.max(1, cfg.v1Ms), 2) / 1000;
+      const isBraking = (phase === 'abort' || phase === 'rollout' || phase === 'overrun') && vMs > 0.1;
+      const cLAir = Math.min(cfg.cLMax, 0.25 + (cfg.flapsDeg / 35) * 0.55 + Math.max(1.5, pitchDeg) * 0.095);
+      const cLGround = cfg.spoilersOn ? 0.05 : 0.25 + (cfg.flapsDeg / 35) * 0.45;
+      const fLiftKn = (qDyn * cfg.wingArea * (isBraking ? cLGround : cLAir)) / 1000;
       const fWeightKn = (cfg.massKg * CONST.g) / 1000;
       const fThrustKn = cfg.flightMode === 'takeoff' ? (cfg.maxThrustN * (cfg.throttlePct / 100)) / 1000 : 0;
-      const fBrakeKn = (phase === 'abort' || phase === 'rollout' || phase === 'overrun') && vMs > 0.1 ? (cfg.mu * Math.max(0.15, fWeightKn - fLiftKn)) : 0;
+      const fBrakeKn = isBraking ? (cfg.mu * Math.max(fWeightKn * 0.15, fWeightKn - fLiftKn)) : 0;
+      const cDNow = isBraking ? (cfg.spoilersOn ? 0.14 : 0.055 + (cfg.flapsDeg / 35) * 0.03) : (0.025 + (cfg.flapsDeg / 35) * 0.03 + 0.045 * cLAir * cLAir);
+      const fDragKn = (qDyn * cfg.wingArea * cDNow) / 1000;
       const climbFpm = vyMs * 196.85;
 
       const badge = overrun
@@ -1091,6 +1121,8 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
             fWeightKn,
             fThrustKn,
             fBrakeKn,
+            fDragKn,
+            touchdownTime,
             reverserOn: cfg.reverserOn,
             spoilersOn: cfg.spoilersOn,
             overrun,

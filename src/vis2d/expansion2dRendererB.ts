@@ -772,6 +772,45 @@ export function renderExpansion2D(
         ctx.strokeStyle = ACCENTS.electric.hex;
         ctx.strokeRect(midX - depW * 0.5, by, depW, bh);
 
+        // Animated charge carriers: holes (h+, coral) & electrons (e-, blue)
+        const rows = 4;
+        const driftSpeed = d.conducting ? Math.min(2.4, 0.35 + d.currentMa * 0.025) : 0;
+        const pullShift = d.biasV < 0 ? Math.min(26, Math.abs(d.biasV) * 6) : 0;
+        for (let r = 0; r < rows; r++) {
+          const py = by + 36 + (r / (rows - 1)) * (bh - 58);
+          for (let c = 0; c < 4; c++) {
+            const phase = (d.time * driftSpeed + c / 4 + r * 0.17) % 1;
+            // Holes in p-zone drifting right toward junction when conducting
+            const hx = d.conducting
+              ? bx + 10 + phase * (bw * 0.5 - 12)
+              : bx + 14 + (c / 3.5) * Math.max(18, bw * 0.5 - depW * 0.5 - 24) - pullShift * 0.4;
+            ctx.fillStyle = ACCENTS.positive.hex;
+            ctx.beginPath();
+            ctx.arc(Math.max(bx + 8, Math.min(midX - 2, hx)), py, 4.2, 0, Math.PI * 2);
+            ctx.fill();
+            // Electrons in n-zone drifting left toward junction when conducting
+            const ex = d.conducting
+              ? bx + bw - 10 - phase * (bw * 0.5 - 12)
+              : bx + bw - 14 - (c / 3.5) * Math.max(18, bw * 0.5 - depW * 0.5 - 24) + pullShift * 0.4;
+            ctx.fillStyle = ACCENTS.electron.hex;
+            ctx.beginPath();
+            ctx.arc(Math.min(bx + bw - 8, Math.max(midX + 2, ex)), py + 4, 3.8, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+        // Internal diffusion E-field arrow (n -> p) & external current/electron arrows!
+        drawVecArrow(ctx, midX + Math.min(34, depW * 0.4), by + bh - 16, midX - Math.min(34, depW * 0.4), by + bh - 16, ACCENTS.electric.hex, 2);
+        ctx.fillStyle = ACCENTS.electric.hex;
+        drawMathText(ctx, 'E_Diff', midX, by + bh - 24, MONO_XS, 8.5, 'center');
+        if (d.conducting && d.currentMa > 0.2) {
+          drawVecArrow(ctx, bx + 26, by - 10, bx + 116, by - 10, ACCENTS.motion.hex, 2.2);
+          ctx.fillStyle = ACCENTS.motion.hex;
+          drawMathText(ctx, `I = ${d.currentMa.toFixed(1).replace('.', ',')} mA (+ → −)`, bx + 124, by - 7, MONO_XS, 9, 'left');
+          drawVecArrow(ctx, bx + bw - 26, by - 10, bx + bw - 110, by - 10, ACCENTS.electron.hex, 2);
+          ctx.fillStyle = ACCENTS.electron.hex;
+          drawMathText(ctx, 'e⁻-Drift', bx + bw - 118, by - 7, MONO_XS, 9, 'right');
+        }
+
         ctx.fillStyle = ACCENTS.positive.hex;
         drawMathText(ctx, 'p-dotiert (Löcher h⁺)', bx + 12, by + 20, MONO_SM, 10, 'left');
         ctx.fillStyle = ACCENTS.electron.hex;
@@ -851,12 +890,32 @@ export function renderExpansion2D(
         ctx.fillRect(cx + 57, cy - 30, 48, 36);
         // Inversion channel connecting Source to Drain when U_GS > 1.4 V!
         if (chW > 0.5) {
-          ctx.fillStyle = ACCENTS.motion.hex;
+          ctx.fillStyle = 'rgba(116, 198, 122, 0.34)';
           ctx.fillRect(cx - 57, cy - 30, 114, chW);
+          // Animated electrons drifting Source -> Drain through inversion channel!
+          const eSpeed = Math.min(2.6, 0.3 + d.iDrainMa * 0.04);
+          for (let k = 0; k < 6; k++) {
+            const u = (d.time * eSpeed + k / 6) % 1;
+            const ex = cx - 52 + u * 104;
+            const ey = cy - 30 + chW * 0.5 + Math.sin(k * 2.3) * Math.max(0, chW * 0.25);
+            ctx.fillStyle = ACCENTS.electron.hex;
+            ctx.beginPath();
+            ctx.arc(ex, ey, 3.2, 0, Math.PI * 2);
+            ctx.fill();
+          }
+          // Technical drain current I_D (Drain -> Source) & electron flow e- (Source -> Drain)
+          drawVecArrow(ctx, cx + 44, cy + 40, cx - 44, cy + 40, ACCENTS.motion.hex, 2.2);
+          ctx.fillStyle = ACCENTS.motion.hex;
+          drawMathText(ctx, `I_D = ${d.iDrainMa.toFixed(1).replace('.', ',')} mA (D → S)`, cx, cy + 53, MONO_XS, 9, 'center');
         }
-        // Oxide + Metal Gate
+        // Oxide + Metal Gate + vertical E-field arrows from Gate into channel!
         ctx.fillStyle = ACCENTS.electric.hex;
         ctx.fillRect(cx - 58, cy - 52, 116, 12);
+        if (d.vGateV > 0.2) {
+          for (const gx of [-32, 0, 32]) {
+            drawVecArrow(ctx, cx + gx, cy - 39, cx + gx, cy - 30, ACCENTS.electric.hex, 1.5);
+          }
+        }
         ctx.fillStyle = t.textPrimary;
         drawMathText(ctx, `Gate U_GS = ${d.vGateV.toFixed(2).replace('.', ',')} V`, cx, cy - 60, MONO_SM, 10, 'center');
         drawMathText(ctx, 'Source (0 V)', cx - 81, cy + 22, MONO_XS, 9, 'center');
@@ -1203,15 +1262,16 @@ export function renderExpansion2D(
         ctx.moveTo(-iw * 0.44, 0);
         ctx.lineTo(iw * 0.44, 0);
         ctx.stroke();
-        const dashOff = (d.time * d.speedKmh * 1.6) % 44;
-        ctx.strokeStyle = 'rgba(255,255,255,0.22)';
-        ctx.setLineDash([16, 28]);
-        ctx.lineDashOffset = dashOff;
-        ctx.beginPath();
-        ctx.moveTo(-iw * 0.42, 6);
-        ctx.lineTo(iw * 0.42, 6);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        const dashStep = 48;
+        const dashOff = (d.time * d.speedKmh * 1.8) % dashStep;
+        ctx.strokeStyle = 'rgba(255,255,255,0.34)';
+        ctx.lineWidth = 2;
+        for (let dx = iw * 0.44 - dashOff; dx > -iw * 0.44; dx -= dashStep) {
+          ctx.beginPath();
+          ctx.moveTo(dx, 6);
+          ctx.lineTo(dx - 18, 6);
+          ctx.stroke();
+        }
 
         // DWPT Embedded Road Induction Coils & Resonant Magnetic Coupling Waves!
         if (d.mode === 'dynamic') {
@@ -1293,7 +1353,8 @@ export function renderExpansion2D(
         ctx.translate(carCx, roadY - 16);
       }
 
-      // Draw sleek EV fastback silhouette centered at (0, 0)
+      // Draw sleek RIGHT-FACING (+x) EV fastback silhouette centered at (0, 0)
+      // Short rear hatchback on LEFT (-78..-44), angled front windshield (+16..+44), long low nose on RIGHT (+44..+84)!
       const bodyG = ctx.createLinearGradient(0, -44, 0, 8);
       bodyG.addColorStop(0, d.evModel === 'perf800' ? '#4f86c6' : '#64748b');
       bodyG.addColorStop(1, '#1e293b');
@@ -1302,25 +1363,51 @@ export function renderExpansion2D(
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       ctx.moveTo(-78, 2);
-      ctx.lineTo(-76, -16);
-      ctx.lineTo(-44, -22);
-      ctx.lineTo(-14, -40);
-      ctx.lineTo(36, -40);
-      ctx.lineTo(68, -20);
-      ctx.lineTo(82, -12);
-      ctx.lineTo(82, 2);
+      ctx.lineTo(-78, -16);
+      ctx.lineTo(-56, -24);
+      ctx.lineTo(-26, -40);
+      ctx.lineTo(14, -40);
+      ctx.lineTo(44, -22);
+      ctx.lineTo(78, -14);
+      ctx.lineTo(84, -4);
+      ctx.lineTo(84, 2);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Glass cabin greenhouse
-      ctx.fillStyle = 'rgba(130, 195, 255, 0.28)';
+      // Glass cabin greenhouse + B-pillar (raked front windshield on RIGHT!)
+      ctx.fillStyle = 'rgba(130, 195, 255, 0.3)';
       ctx.beginPath();
-      ctx.moveTo(-36, -21);
-      ctx.lineTo(-12, -36);
-      ctx.lineTo(32, -36);
-      ctx.lineTo(56, -21);
+      ctx.moveTo(-48, -22);
+      ctx.lineTo(-24, -36);
+      ctx.lineTo(12, -36);
+      ctx.lineTo(38, -21);
       ctx.closePath();
       ctx.fill();
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(-4, -36);
+      ctx.lineTo(-4, -21);
+      ctx.stroke();
+
+      // Rear LED taillight on LEFT (-78) & front LED headlight + forward beam cone on RIGHT (+84)!
+      ctx.fillStyle = d.pBattKw < 0 ? '#ff3b30' : '#c0392b';
+      ctx.fillRect(-80, -15, 5, 8);
+      ctx.fillStyle = '#fff5cc';
+      ctx.fillRect(79, -11, 5, 6);
+      if (d.mode !== 'charge') {
+        const beamG = ctx.createLinearGradient(84, -8, 152, -8);
+        beamG.addColorStop(0, 'rgba(255, 244, 196, 0.32)');
+        beamG.addColorStop(1, 'rgba(255, 244, 196, 0.0)');
+        ctx.fillStyle = beamG;
+        ctx.beginPath();
+        ctx.moveTo(84, -11);
+        ctx.lineTo(152, -22);
+        ctx.lineTo(152, 4);
+        ctx.lineTo(84, -4);
+        ctx.closePath();
+        ctx.fill();
+      }
 
       // Translucent underfloor HV Battery Pack with live SoC fill bar!
       ctx.fillStyle = '#0d131a';
@@ -1331,7 +1418,7 @@ export function renderExpansion2D(
       ctx.lineWidth = 1;
       ctx.strokeRect(-44, -9, 88, 11);
 
-      // Rotating wheels (spinning in drive & dynamic modes)
+      // Rotating wheels (spinning clockwise for forward motion +x!)
       const wheelRot = d.mode !== 'charge' ? d.time * d.speedKmh * 0.14 : 0;
       for (const wx of [-48, 48]) {
         ctx.fillStyle = '#0b0e12';
@@ -1349,6 +1436,18 @@ export function renderExpansion2D(
           ctx.moveTo(wx - Math.cos(a) * 8, 4 - Math.sin(a) * 8);
           ctx.lineTo(wx + Math.cos(a) * 8, 4 + Math.sin(a) * 8);
           ctx.stroke();
+        }
+      }
+      // Forward force/velocity indicators on EV
+      if (d.mode !== 'charge' && d.speedKmh > 5) {
+        drawVecArrow(ctx, 88, -20, 88 + Math.min(58, 18 + d.speedKmh * 0.25), -20, ACCENTS.motion.hex, 2.2);
+        ctx.fillStyle = ACCENTS.motion.hex;
+        drawMathText(ctx, `v → ${d.speedKmh} km/h`, 92, -30, MONO_XS, 8.8, 'left');
+        if (d.pAeroKw > 1.5) {
+          const dragLen = Math.min(52, 16 + d.pAeroKw * 0.7);
+          drawVecArrow(ctx, -84, -22, -84 - dragLen, -22, ACCENTS.lorentz.hex, 2);
+          ctx.fillStyle = ACCENTS.lorentz.hex;
+          drawMathText(ctx, 'F_Luft', -88 - dragLen, -19, MONO_XS, 8.5, 'right');
         }
       }
       ctx.restore();
@@ -1518,12 +1617,19 @@ export function renderExpansion2D(
           ctx.fillRect(cx0 + wx, carTop + 8, 9, 10);
         }
 
-        // Bogies + glowing Eddy-Current brake magnets under bogies when braking!
+        // Bogies with spinning wheel spokes + glowing Eddy-Current brake magnets under bogies when braking!
+        const wRot = d.distM * 0.5;
         for (const bx of [cx0 + 16, cx0 + carW - 16]) {
           ctx.fillStyle = '#334155';
           ctx.beginPath();
-          ctx.arc(bx, trackY - 3.5, 4.2, 0, Math.PI * 2);
+          ctx.arc(bx, trackY - 3.5, 4.4, 0, Math.PI * 2);
           ctx.fill();
+          ctx.strokeStyle = '#cbd5e1';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(bx - Math.cos(wRot) * 3.4, trackY - 3.5 - Math.sin(wRot) * 3.4);
+          ctx.lineTo(bx + Math.cos(wRot) * 3.4, trackY - 3.5 + Math.sin(wRot) * 3.4);
+          ctx.stroke();
         }
         if (d.fEddyKn > 5) {
           ctx.fillStyle = ACCENTS.electric.hex;
@@ -1543,14 +1649,26 @@ export function renderExpansion2D(
       ctx.lineTo(panX + 6, catY);
       ctx.stroke();
 
-      // Force vectors directly on the train nose!
+      // Labeled Force vectors directly on the train nose!
       const noseX = trainX0 + trainW;
       const midY = carTop + carH * 0.5;
       if (d.fTractionKn > 2) {
-        drawVecArrow(ctx, noseX, midY, noseX + Math.min(72, d.fTractionKn * 0.25), midY, ACCENTS.motion.hex, 2.4);
+        const lenT = Math.min(68, 18 + d.fTractionKn * 0.22);
+        drawVecArrow(ctx, noseX + 2, midY, noseX + 2 + lenT, midY, ACCENTS.motion.hex, 2.4);
+        ctx.fillStyle = ACCENTS.motion.hex;
+        drawMathText(ctx, `F_Zug`, noseX + 6 + lenT * 0.5, midY - 8, MONO_XS, 8.8, 'center');
       }
       if (d.fAeroKn > 1) {
-        drawVecArrow(ctx, noseX, midY - 12, noseX - Math.min(82, d.fAeroKn * 1.1), midY - 12, ACCENTS.lorentz.hex, 2.2);
+        const lenA = Math.min(72, 16 + d.fAeroKn * 0.9);
+        drawVecArrow(ctx, noseX, midY - 14, noseX - lenA, midY - 14, ACCENTS.lorentz.hex, 2.2);
+        ctx.fillStyle = ACCENTS.lorentz.hex;
+        drawMathText(ctx, `F_Luft`, noseX - lenA - 4, midY - 11, MONO_XS, 8.8, 'right');
+      }
+      if (d.fEddyKn > 5) {
+        const lenE = Math.min(76, 18 + d.fEddyKn * 0.35);
+        drawVecArrow(ctx, trainX0, midY + 4, trainX0 - lenE, midY + 4, ACCENTS.electric.hex, 2.4);
+        ctx.fillStyle = ACCENTS.electric.hex;
+        drawMathText(ctx, `F_Wirbel`, trainX0 - lenE * 0.5, midY - 7, MONO_XS, 8.5, 'center');
       }
 
       // Banked curve cross-section inset when in curve mode!
@@ -1628,23 +1746,55 @@ export function renderExpansion2D(
         ctx.stroke();
         ctx.setLineDash([]);
 
-        // Car moving along curve (drifting outward with red skid marks if skidding!)
-        const carAng = -Math.PI * 0.5 + Math.sin(d.time * 0.9) * 0.24;
-        const driftOut = d.skidding ? 18 : 0;
+        // Car driving continuously FORWARD left-to-right along the curve (never reversing!)
+        const sweepProg = (d.time * (0.14 + Math.max(0.05, d.vKmh / 420))) % 1;
+        const carAng = -Math.PI * 0.78 + sweepProg * (Math.PI * 0.56);
+        const driftOut = d.skidding ? Math.min(24, sweepProg * 28) : 0;
         const carX = arcCx + Math.cos(carAng) * (arcR + driftOut);
         const carY = arcCy + Math.sin(carAng) * (arcR + driftOut);
+
+        // Tire skid-mark arcs behind rear tires when exceeding grip limit!
+        if (d.skidding && sweepProg > 0.06) {
+          ctx.strokeStyle = 'rgba(20, 24, 30, 0.75)';
+          ctx.lineWidth = 2.4;
+          for (const dr of [-5, 5]) {
+            ctx.beginPath();
+            ctx.arc(arcCx, arcCy, arcR + driftOut * 0.75 + dr, Math.max(-Math.PI * 0.78, carAng - 0.22), carAng);
+            ctx.stroke();
+          }
+        }
+
+        // Top-down car facing forward along tangent (+x local = front hood + bright headlights!)
         ctx.save();
         ctx.translate(carX, carY);
-        ctx.rotate(carAng + Math.PI / 2 + (d.skidding ? 0.32 : 0));
+        ctx.rotate(carAng + Math.PI / 2 + (d.skidding ? 0.28 : 0));
         ctx.fillStyle = d.skidding ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
+        ctx.strokeStyle = '#e2e8f0';
+        ctx.lineWidth = 1.2;
         ctx.beginPath();
-        ctx.roundRect(-22, -11, 44, 22, 6);
+        ctx.roundRect(-24, -11, 48, 22, [4, 7, 7, 4]);
         ctx.fill();
+        ctx.stroke();
+        // Front windshield on RIGHT (+x) & rear window on LEFT (-x)
         ctx.fillStyle = '#0f172a';
-        ctx.fillRect(-6, -8, 16, 16);
+        ctx.fillRect(3, -8, 10, 16);
+        ctx.fillRect(-15, -7, 7, 14);
+        // Front headlights (+x) & red taillights (-x)
+        ctx.fillStyle = '#fff5cc';
+        ctx.fillRect(21, -9, 3, 4);
+        ctx.fillRect(21, 5, 3, 4);
+        ctx.fillStyle = '#ff3b30';
+        ctx.fillRect(-24, -9, 3, 4);
+        ctx.fillRect(-24, 5, 3, 4);
         ctx.restore();
 
-        // Centripetal vector pointing toward curve center
+        // Tangent velocity vector v (forward!) + Centripetal force F_Z (inward toward curve center!)
+        const tx = -Math.sin(carAng);
+        const ty = Math.cos(carAng);
+        drawVecArrow(ctx, carX, carY, carX + tx * 48, carY + ty * 48, ACCENTS.motion.hex, 2.2);
+        ctx.fillStyle = ACCENTS.motion.hex;
+        drawMathText(ctx, 'v', carX + tx * 56, carY + ty * 56, MONO_XS, 9.2, 'center');
+
         const nx = -Math.cos(carAng);
         const ny = -Math.sin(carAng);
         drawVecArrow(ctx, carX, carY, carX + nx * 56, carY + ny * 56, ACCENTS.magnetic.hex, 2.5);
@@ -1680,26 +1830,36 @@ export function renderExpansion2D(
         const botH = ih - topH - 8;
         drawSwissCard(ctx, x0, y0, iw, topH, t, d.aquaplaning ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
         const roadY = y0 + topH - 28;
-        // Asphalt / wet shimmer / ice tint
+        // Asphalt / wet shimmer / ice tint + explicit right-to-left scrolling dashes & roadside posts!
         ctx.fillStyle = d.surface === 'ice' ? 'rgba(165, 224, 255, 0.28)' : d.surface === 'wet' ? 'rgba(56, 114, 168, 0.3)' : 'rgba(100, 110, 125, 0.25)';
         ctx.fillRect(x0 + 12, roadY, iw - 24, 16);
-        const dashOff = (d.distM * 6) % 48;
-        ctx.strokeStyle = 'rgba(255,255,255,0.4)';
-        ctx.lineWidth = 2;
-        ctx.setLineDash([18, 30]);
-        ctx.lineDashOffset = dashOff;
-        ctx.beginPath();
-        ctx.moveTo(x0 + 18, roadY + 8);
-        ctx.lineTo(x0 + iw - 18, roadY + 8);
-        ctx.stroke();
-        ctx.setLineDash([]);
+        const dashStep = 52;
+        const dashOff = (d.distM * 7) % dashStep;
+        ctx.strokeStyle = 'rgba(255,255,255,0.48)';
+        ctx.lineWidth = 2.2;
+        for (let dx = x0 + iw - 18 - dashOff; dx > x0 + 22; dx -= dashStep) {
+          ctx.beginPath();
+          ctx.moveTo(dx, roadY + 8);
+          ctx.lineTo(dx - 20, roadY + 8);
+          ctx.stroke();
+        }
+        // Scrolling highway delineator posts (Leitpfosten) behind guardrail for unmistakable forward motion (+x)!
+        const postStep = 130;
+        const postOff = (d.distM * 7) % postStep;
+        for (let px = x0 + iw - 22 - postOff; px > x0 + 22; px -= postStep) {
+          ctx.fillStyle = 'rgba(203, 213, 225, 0.35)';
+          ctx.fillRect(px, roadY - 14, 3, 14);
+          ctx.fillStyle = ACCENTS.electric.hex;
+          ctx.fillRect(px, roadY - 11, 3, 4);
+        }
 
         const carX = x0 + iw * 0.48;
         const pitch = d.scenario === 'emergency' && d.vKmh > 2 ? 0.05 : d.aMs2 > 1.5 ? -0.03 : 0;
         ctx.save();
         ctx.translate(carX, roadY - 15);
         ctx.rotate(pitch);
-        // Car silhouette
+        // Sculpted RIGHT-FACING (+x) sedan silhouette:
+        // Short rear trunk LEFT (-82..-54), cabin (-54..+14), raked windshield (+14..+44), long low front hood RIGHT (+44..+86)!
         const cg = ctx.createLinearGradient(0, -40, 0, 8);
         cg.addColorStop(0, '#94a3b8');
         cg.addColorStop(1, '#334155');
@@ -1707,19 +1867,57 @@ export function renderExpansion2D(
         ctx.strokeStyle = '#e2e8f0';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(-84, 2);
-        ctx.lineTo(-80, -16);
-        ctx.lineTo(-42, -20);
-        ctx.lineTo(-12, -38);
-        ctx.lineTo(36, -38);
-        ctx.lineTo(66, -18);
-        ctx.lineTo(86, -10);
+        ctx.moveTo(-82, 2);
+        ctx.lineTo(-82, -16);
+        ctx.lineTo(-56, -21);
+        ctx.lineTo(-28, -38);
+        ctx.lineTo(14, -38);
+        ctx.lineTo(44, -20);
+        ctx.lineTo(80, -13);
+        ctx.lineTo(86, -4);
         ctx.lineTo(86, 2);
         ctx.closePath();
         ctx.fill();
         ctx.stroke();
+        // Side cabin glass + B-pillar
+        ctx.fillStyle = 'rgba(130, 195, 255, 0.3)';
+        ctx.beginPath();
+        ctx.moveTo(-48, -20);
+        ctx.lineTo(-25, -34);
+        ctx.lineTo(12, -34);
+        ctx.lineTo(38, -19);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#334155';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-6, -34);
+        ctx.lineTo(-6, -19);
+        ctx.stroke();
+        // Rear brake/taillight on LEFT (-84) & front LED headlight + beam cone on RIGHT (+84)!
+        ctx.fillStyle = d.fBrakeKn > 0.3 ? '#ff2d20' : '#b83227';
+        ctx.fillRect(-84, -15, 5, 9);
+        if (d.fBrakeKn > 0.3) {
+          ctx.fillStyle = 'rgba(255, 45, 32, 0.32)';
+          ctx.beginPath();
+          ctx.arc(-84, -10, 12, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.fillStyle = '#fff5cc';
+        ctx.fillRect(80, -11, 6, 6);
+        const hlG = ctx.createLinearGradient(86, -8, 158, -8);
+        hlG.addColorStop(0, 'rgba(255, 244, 196, 0.34)');
+        hlG.addColorStop(1, 'rgba(255, 244, 196, 0.0)');
+        ctx.fillStyle = hlG;
+        ctx.beginPath();
+        ctx.moveTo(86, -11);
+        ctx.lineTo(158, -22);
+        ctx.lineTo(158, 4);
+        ctx.lineTo(86, -4);
+        ctx.closePath();
+        ctx.fill();
 
-        // Wheels + glowing brake rotors scaled to discTempC!
+        // Wheels rotating CLOCKWISE (+wRot) for forward rightwards (+x) travel + glowing brake rotors!
         const discGlow = Math.min(1, Math.max(0, (d.discTempC - 140) / 480));
         const wRot = d.distM * 0.4;
         for (const wx of [-50, 50]) {
@@ -1738,12 +1936,15 @@ export function renderExpansion2D(
           }
           ctx.strokeStyle = '#e2e8f0';
           ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(wx - Math.cos(wRot) * 7, 4 - Math.sin(wRot) * 7);
-          ctx.lineTo(wx + Math.cos(wRot) * 7, 4 + Math.sin(wRot) * 7);
-          ctx.stroke();
+          for (let sp = 0; sp < 2; sp++) {
+            const a = wRot + (sp * Math.PI) / 2;
+            ctx.beginPath();
+            ctx.moveTo(wx - Math.cos(a) * 8, 4 - Math.sin(a) * 8);
+            ctx.lineTo(wx + Math.cos(a) * 8, 4 + Math.sin(a) * 8);
+            ctx.stroke();
+          }
         }
-        // Aquaplaning water spray behind tires!
+        // Aquaplaning water spray behind rear tires (-x)!
         if (d.surface === 'wet' && d.vKmh > 35) {
           ctx.strokeStyle = d.aquaplaning ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex;
           ctx.lineWidth = 1.6;
@@ -1758,9 +1959,30 @@ export function renderExpansion2D(
         }
         ctx.restore();
 
-        // Force arrows
-        if (d.fDriveKn > 0.3) drawVecArrow(ctx, carX + 86, roadY - 22, carX + 86 + Math.min(72, d.fDriveKn * 10), roadY - 22, ACCENTS.motion.hex, 2.4);
-        if (d.fBrakeKn > 0.3) drawVecArrow(ctx, carX - 84, roadY - 22, carX - 84 - Math.min(82, d.fBrakeKn * 5.2), roadY - 22, ACCENTS.lorentz.hex, 2.6);
+        // Labeled Force & Velocity arrows!
+        if (d.vKmh > 2) {
+          drawVecArrow(ctx, carX + 88, roadY - 40, carX + 88 + Math.min(54, 18 + d.vKmh * 0.18), roadY - 40, ACCENTS.electric.hex, 2);
+          ctx.fillStyle = ACCENTS.electric.hex;
+          drawMathText(ctx, `v → ${d.vKmh.toFixed(0)} km/h`, carX + 94, roadY - 48, MONO_XS, 8.8, 'left');
+        }
+        if (d.fDriveKn > 0.3) {
+          const lenD = Math.min(72, 16 + d.fDriveKn * 8);
+          drawVecArrow(ctx, carX + 88, roadY - 22, carX + 88 + lenD, roadY - 22, ACCENTS.motion.hex, 2.4);
+          ctx.fillStyle = ACCENTS.motion.hex;
+          drawMathText(ctx, `F_Motor = ${d.fDriveKn.toFixed(1).replace('.', ',')} kN`, carX + 90 + lenD * 0.5, roadY - 10, MONO_XS, 8.5, 'center');
+        }
+        if (d.fBrakeKn > 0.3) {
+          const lenB = Math.min(82, 18 + d.fBrakeKn * 5);
+          drawVecArrow(ctx, carX - 86, roadY - 22, carX - 86 - lenB, roadY - 22, ACCENTS.lorentz.hex, 2.6);
+          ctx.fillStyle = ACCENTS.lorentz.hex;
+          drawMathText(ctx, `F_Bremse = ${d.fBrakeKn.toFixed(1).replace('.', ',')} kN`, carX - 90 - lenB, roadY - 18, MONO_XS, 8.8, 'right');
+        }
+        if (d.fDragKn > 0.15) {
+          const lenW = Math.min(54, 14 + d.fDragKn * 14);
+          drawVecArrow(ctx, carX - 86, roadY - 40, carX - 86 - lenW, roadY - 40, ACCENTS.magnetic.hex, 1.8);
+          ctx.fillStyle = ACCENTS.magnetic.hex;
+          drawMathText(ctx, `F_W`, carX - 90 - lenW, roadY - 37, MONO_XS, 8.5, 'right');
+        }
 
         ctx.fillStyle = t.textPrimary;
         drawMathText(

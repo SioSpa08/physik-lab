@@ -41,7 +41,7 @@ function renderExperimentCard(exp: ExperimentSpec): string {
       : '';
 
   return `
-    <article class="sim-card ${capstone ? 'is-capstone' : app ? 'is-application' : abi ? '' : 'is-extension'}" data-open-exp="${exp.id}" style="--dom-accent:${acc};">
+    <article class="sim-card ${capstone ? 'is-capstone' : app ? 'is-application' : abi ? '' : 'is-extension'}" data-open-exp="${exp.id}" tabindex="0" role="button" aria-label="${escapeAttr(exp.shortTitle)} öffnen" style="--dom-accent:${acc};">
       <div class="sim-card-thumb" style="border-top:2px solid ${acc};">
         ${renderExperimentThumbnailSvg(exp.id)}
         <div class="sim-card-thumb-badges">
@@ -93,7 +93,7 @@ function renderExperimentRow(exp: ExperimentSpec): string {
   const abi = isAbiturRelevant(exp);
 
   return `
-    <div class="sim-list-row" data-open-exp="${exp.id}" style="--dom-accent:${acc};">
+    <div class="sim-list-row" data-open-exp="${exp.id}" tabindex="0" role="button" aria-label="${escapeAttr(exp.shortTitle)} öffnen" style="--dom-accent:${acc};">
       <div class="sim-list-main">
         <div class="sim-list-title-row">
           ${
@@ -288,6 +288,11 @@ export function renderTopicsLibrary(container: HTMLElement): void {
       <div class="library-control-frame">
         <div class="library-header">
           <div class="library-title-group">
+            ${
+              domain !== 'all' || relFilter !== 'all' || grade !== 'all' || q
+                ? `<button class="icon-btn" id="lib-reset-domain-top" title="Zurück zu allen Fachbereichen">← Alle</button>`
+                : ''
+            }
             <h1>Themen</h1>
             <span class="mono library-count">${filtered.length} von ${EXPERIMENTS.length}</span>
           </div>
@@ -449,11 +454,29 @@ export function renderTopicsLibrary(container: HTMLElement): void {
     store.update({ mode: 'formula', formulaScope: 'all' });
   });
 
+  container.querySelector('#lib-reset-domain-top')?.addEventListener('click', () => {
+    store.update({
+      gradeFilter: 'all',
+      domainFilter: 'all',
+      subtopicFilter: 'all',
+      relevanceFilter: 'all',
+      librarySearch: '',
+    });
+  });
+
   container.querySelectorAll<HTMLElement>('[data-open-exp]').forEach((el) => {
     el.addEventListener('click', (e) => {
       if ((e.target as HTMLElement).closest('[data-launch-tab], [data-launch-mindmap]')) return;
       const id = el.dataset.openExp!;
       store.selectExperiment(id, undefined, 'lab');
+    });
+    el.addEventListener('keydown', (e) => {
+      if ((e.target as HTMLElement) !== el) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        const id = el.dataset.openExp!;
+        store.selectExperiment(id, undefined, 'lab');
+      }
     });
   });
 

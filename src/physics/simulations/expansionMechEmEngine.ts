@@ -1,4 +1,5 @@
 import { CONST } from '../constants';
+import { rk4Step } from '../integrators/rk4';
 import type {
   ExperimentRuntime,
   ExperimentSnapshot,
@@ -91,44 +92,40 @@ export function createRotationRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
-      const bodies: SceneBody3D[] = [
-        { id: 'rot-base', kind: 'cylinder', position: [0, 0.08, 0], scale: [1.9, 0.16, 1.9], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'rot-base-rim', kind: 'ring', position: [0, 0.165, 0], rotation: [-Math.PI / 2, 0, 0], scale: [1.75, 1.75, 1], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'rot-bearing', kind: 'cylinder', position: [0, 0.28, 0], scale: [0.55, 0.24, 0.55], material: 'brass', layer: 'apparatus' },
-        { id: 'rot-shaft', kind: 'cylinder', position: [0, 0.95, 0], scale: [0.14, 1.2, 0.14], material: 'enamelSilver', layer: 'apparatus' },
-      ];
-
+      const bodies: SceneBody3D[] = [];
       const vectors: Vector3D[] = [];
       const trails: Trail3D[] = [];
 
       if (c.mode === 'pirouette') {
         const r3d = 0.45 + c.armRadiusM * 1.45;
+        // Counter-clockwise rotation viewed from +y -> matches right-hand rule for L, ω along +y!
         const cx = Math.cos(angle);
-        const cz = Math.sin(angle);
+        const cz = -Math.sin(angle);
         const barY = 1.42;
         const mScale = 0.22 + c.massHandKg * 0.025;
 
         bodies.push(
-          { id: 'rot-turntable', kind: 'cylinder', position: [0, 0.45, 0], rotation: [0, -angle, 0], scale: [1.25, 0.1, 1.25], material: 'darkSteel', layer: 'apparatus' },
-          { id: 'rot-turntable-mark', kind: 'box', position: [cx * 0.45, 0.51, cz * 0.45], rotation: [0, -angle, 0], scale: [0.35, 0.02, 0.05], material: 'accent:motion', layer: 'measuring' },
+          { id: 'rot-base', kind: 'cylinder', position: [0, 0.08, 0], scale: [1.9, 0.16, 1.9], material: 'matteObsidian', layer: 'apparatus' },
+          { id: 'rot-base-rim', kind: 'ring', position: [0, 0.165, 0], rotation: [-Math.PI / 2, 0, 0], scale: [1.75, 1.75, 1], material: 'brushedAlu', layer: 'apparatus' },
+          { id: 'rot-bearing', kind: 'cylinder', position: [0, 0.28, 0], scale: [0.55, 0.24, 0.55], material: 'brass', layer: 'apparatus' },
+          { id: 'rot-shaft', kind: 'cylinder', position: [0, 0.95, 0], scale: [0.14, 1.2, 0.14], material: 'enamelSilver', layer: 'apparatus' },
+          { id: 'rot-turntable', kind: 'cylinder', position: [0, 0.45, 0], rotation: [0, angle, 0], scale: [1.25, 0.1, 1.25], material: 'darkSteel', layer: 'apparatus' },
+          { id: 'rot-turntable-mark', kind: 'box', position: [cx * 0.45, 0.51, cz * 0.45], rotation: [0, angle, 0], scale: [0.35, 0.02, 0.05], material: 'accent:motion', layer: 'measuring' },
           { id: 'rot-hub', kind: 'cylinder', position: [0, barY, 0], scale: [0.24, 0.26, 0.24], material: 'brushedAlu', layer: 'apparatus' },
-          { id: 'rot-bar', kind: 'box', position: [0, barY, 0], rotation: [0, -angle, 0], scale: [3.6, 0.08, 0.08], material: 'brushedAlu', layer: 'apparatus' },
-          { id: 'rot-slide-l', kind: 'cylinder', position: [cx * r3d, barY, cz * r3d], rotation: [0, -angle, Math.PI / 2], scale: [0.16, 0.24, 0.16], material: 'brass', layer: 'apparatus' },
-          { id: 'rot-slide-r', kind: 'cylinder', position: [-cx * r3d, barY, -cz * r3d], rotation: [0, -angle, Math.PI / 2], scale: [0.16, 0.24, 0.16], material: 'brass', layer: 'apparatus' },
+          { id: 'rot-bar', kind: 'box', position: [0, barY, 0], rotation: [0, angle, 0], scale: [3.85, 0.08, 0.08], material: 'brushedAlu', layer: 'apparatus' },
+          { id: 'rot-slide-l', kind: 'cylinder', position: [cx * r3d, barY, cz * r3d], rotation: [0, angle, Math.PI / 2], scale: [0.16, 0.24, 0.16], material: 'brass', layer: 'apparatus' },
+          { id: 'rot-slide-r', kind: 'cylinder', position: [-cx * r3d, barY, -cz * r3d], rotation: [0, angle, Math.PI / 2], scale: [0.16, 0.24, 0.16], material: 'brass', layer: 'apparatus' },
           { id: 'rot-mass-l', kind: 'sphere', position: [cx * r3d, barY, cz * r3d], scale: [mScale, mScale, mScale], material: 'brushedCopper', layer: 'apparatus' },
           { id: 'rot-mass-r', kind: 'sphere', position: [-cx * r3d, barY, -cz * r3d], scale: [mScale, mScale, mScale], material: 'brushedCopper', layer: 'apparatus' },
           { id: 'rot-collar-top', kind: 'torus', position: [0, 1.62, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.2, 0.2, 0.2], material: 'enamelBlue', layer: 'apparatus' },
           { id: 'rot-encoder', kind: 'box', position: [0.92, 0.26, 0], scale: [0.32, 0.22, 0.28], material: 'bakeliteDark', layer: 'measuring' },
           { id: 'rot-sensor-led', kind: 'sphere', position: [0.76, 0.32, 0], scale: [0.05, 0.05, 0.05], material: 'glow:motion', layer: 'measuring' },
-          { id: 'rot-foot-1', kind: 'cylinder', position: [1.35, 0.05, 0], scale: [0.18, 0.1, 0.18], material: 'rubberFoot', layer: 'apparatus' },
-          { id: 'rot-foot-2', kind: 'cylinder', position: [-1.35, 0.05, 0], scale: [0.18, 0.1, 0.18], material: 'rubberFoot', layer: 'apparatus' },
-          { id: 'rot-foot-3', kind: 'cylinder', position: [0, 0.05, 1.35], scale: [0.18, 0.1, 0.18], material: 'rubberFoot', layer: 'apparatus' },
         );
 
         const orbitPts: Vec3[] = [];
         for (let k = 0; k <= 40; k++) {
           const a = (k / 40) * Math.PI * 2;
-          orbitPts.push([Math.cos(a) * r3d, barY, Math.sin(a) * r3d]);
+          orbitPts.push([Math.cos(a) * r3d, barY, -Math.sin(a) * r3d]);
         }
         trails.push({ id: 'rot-orbit', points: orbitPts, accent: 'motion', layer: 'trajectory' });
 
@@ -160,7 +157,7 @@ export function createRotationRuntime(): ExperimentRuntime {
           {
             id: 'vec-v-tan',
             origin: [cx * r3d, barY, cz * r3d],
-            dir: [-cz, 0, cx],
+            dir: [cz, 0, -cx],
             length: Math.min(1.25, 0.25 + c.omega * c.armRadiusM * 0.22),
             accent: 'electric',
             label: '\\vec{v}',
@@ -169,7 +166,7 @@ export function createRotationRuntime(): ExperimentRuntime {
           },
         );
       } else {
-        // Rolling race on inclined 3-lane bench
+        // Rolling race on inclined 3-lane bench (zero turntable clipping!)
         const rad = (c.slopeDeg * Math.PI) / 180;
         const ramp3D = 4.6;
         const cosA = Math.cos(rad);
@@ -184,17 +181,20 @@ export function createRotationRuntime(): ExperimentRuntime {
         const pSph = mapPos(c.dSphere, -0.75);
         const pCyl = mapPos(c.dCyl, 0);
         const pRng = mapPos(c.dRing, 0.75);
+        const pilH = Math.max(0.25, yStart - 0.16);
 
         bodies.push(
+          { id: 'race-base', kind: 'box', position: [0, 0.08, 0], scale: [5.4, 0.16, 2.8], material: 'matteObsidian', layer: 'apparatus' },
           { id: 'race-ramp', kind: 'box', position: [0, 0.3 + (ramp3D * sinA) * 0.5, 0], rotation: [0, 0, -rad], scale: [ramp3D, 0.1, 2.4], material: 'darkSteel', layer: 'apparatus' },
           { id: 'race-rail-1', kind: 'box', position: [0, 0.36 + (ramp3D * sinA) * 0.5, -1.16], rotation: [0, 0, -rad], scale: [ramp3D, 0.08, 0.06], material: 'brushedAlu', layer: 'apparatus' },
           { id: 'race-rail-2', kind: 'box', position: [0, 0.36 + (ramp3D * sinA) * 0.5, 1.16], rotation: [0, 0, -rad], scale: [ramp3D, 0.08, 0.06], material: 'brushedAlu', layer: 'apparatus' },
-          { id: 'race-pillar-l', kind: 'cylinder', position: [xStart, (yStart - 0.1) * 0.5, -0.9], scale: [0.1, yStart, 0.1], material: 'brushedAlu', layer: 'apparatus' },
-          { id: 'race-pillar-r', kind: 'cylinder', position: [xStart, (yStart - 0.1) * 0.5, 0.9], scale: [0.1, yStart, 0.1], material: 'brushedAlu', layer: 'apparatus' },
+          { id: 'race-pillar-l', kind: 'cylinder', position: [xStart, 0.16 + pilH * 0.5, -0.9], scale: [0.1, pilH, 0.1], material: 'brushedAlu', layer: 'apparatus' },
+          { id: 'race-pillar-r', kind: 'cylinder', position: [xStart, 0.16 + pilH * 0.5, 0.9], scale: [0.1, pilH, 0.1], material: 'brushedAlu', layer: 'apparatus' },
           { id: 'race-gate', kind: 'box', position: [xStart + 0.2, yStart + 0.32, 0], scale: [0.06, 0.35, 2.3], material: 'ceramicWhite', layer: 'measuring' },
-          { id: 'race-sphere', kind: 'sphere', position: pSph, rotation: [0, 0, -c.dSphere * 4.5], scale: [0.22, 0.22, 0.22], material: 'accent:motion', layer: 'apparatus' },
-          { id: 'race-cyl', kind: 'cylinder', position: pCyl, rotation: [Math.PI / 2, 0, -c.dCyl * 4.5], scale: [0.22, 0.36, 0.22], material: 'brass', layer: 'apparatus' },
-          { id: 'race-ring', kind: 'hollowCylinder', position: pRng, rotation: [Math.PI / 2, 0, -c.dRing * 4.5], scale: [0.22, 0.36, 0.22], material: 'brushedCopper', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
+          { id: 'race-sphere', kind: 'sphere', position: pSph, rotation: [0, 0, -c.dSphere / 0.22], scale: [0.22, 0.22, 0.22], material: 'accent:motion', layer: 'apparatus' },
+          // Spin cylinder & ring around local Y (which maps to Z after X-rotation PI/2) so they ROLL cleanly without tumbling!
+          { id: 'race-cyl', kind: 'cylinder', position: pCyl, rotation: [Math.PI / 2, -c.dCyl / 0.22, 0], scale: [0.22, 0.36, 0.22], material: 'brass', layer: 'apparatus' },
+          { id: 'race-ring', kind: 'hollowCylinder', position: pRng, rotation: [Math.PI / 2, -c.dRing / 0.22, 0], scale: [0.22, 0.36, 0.22], material: 'brushedCopper', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
           { id: 'race-finish', kind: 'box', position: [xStart + (ramp3D - 0.3) * cosA, 0.35, 0], scale: [0.08, 0.04, 2.35], material: 'accent:electric', layer: 'measuring' },
         );
         vectors.push({
@@ -247,16 +247,20 @@ export function createRotationRuntime(): ExperimentRuntime {
             ? { label: `L = ${c.L0.toFixed(1).replace('.', ',')} kg·m²/s konstant`, detail: `ω = ${c.omega.toFixed(2).replace('.', ',')} rad/s · E_rot = ${c.eRot.toFixed(1).replace('.', ',')} J`, tone: 'ok' }
             : { label: 'Sieger: Vollkugel (kleinstes J/mR² = 0,40)', detail: `a_Kugel = ${c.aSphere.toFixed(2).replace('.', ',')} vs. a_Ring = ${c.aRing.toFixed(2).replace('.', ',')} m/s²`, tone: 'ok' },
         plot: {
-          title: c.mode === 'pirouette' ? 'Winkelgeschwindigkeit ω(t) & E_rot(t)' : 'Beschleunigungen a beim Wettrollen',
+          title: c.mode === 'pirouette' ? 'Winkelgeschwindigkeit ω(t) & E_rot(t)' : 'Beschleunigungen a beim Wettrollen [m/s²]',
           xLabel: 't [s]',
-          yLabel: 'ω [rad/s]',
+          yLabel: c.mode === 'pirouette' ? 'ω / E_rot' : 'a [m/s²]',
           xMin: Math.max(0, t - 12),
           xMax: Math.max(12, t),
           yMin: 0,
-          yMax: Math.max(12, c.omega * 1.25),
-          series: [
-            { id: 'omega', label: 'ω [rad/s]', accent: 'motion', points: histOmega },
-          ],
+          yMax: Math.max(15, c.omega * 1.25, c.eRot * 1.15),
+          series:
+            c.mode === 'pirouette'
+              ? [
+                  { id: 'omega', label: 'ω [rad/s]', accent: 'motion', points: histOmega },
+                  { id: 'erot', label: 'E_rot [J]', accent: 'electric', points: histErot },
+                ]
+              : [],
           bars:
             c.mode === 'race'
               ? [
@@ -267,10 +271,10 @@ export function createRotationRuntime(): ExperimentRuntime {
               : undefined,
         },
         readouts: [
-          { label: 'J', value: c.inertia.toFixed(2).replace('.', ','), unit: 'kg·m²', accent: 'neutral' },
-          { label: 'ω', value: c.omega.toFixed(2).replace('.', ','), unit: 'rad/s', accent: 'motion' },
-          { label: 'L', value: c.L0.toFixed(2).replace('.', ','), unit: 'kg·m²/s', accent: 'magnetic' },
-          { label: 'E_rot', value: c.eRot.toFixed(1).replace('.', ','), unit: 'J', accent: 'electric' },
+          { label: '$J$', value: c.inertia.toFixed(2).replace('.', ','), unit: 'kg·m²', accent: 'neutral' },
+          { label: '$\\omega$', value: c.omega.toFixed(2).replace('.', ','), unit: 'rad/s', accent: 'motion' },
+          { label: '$L$', value: c.L0.toFixed(2).replace('.', ','), unit: 'kg·m²/s', accent: 'magnetic' },
+          { label: '$E_{\\text{rot}}$', value: c.eRot.toFixed(1).replace('.', ','), unit: 'J', accent: 'electric' },
         ],
         causalStepIndex: c.mode === 'pirouette' ? (c.armRadiusM < 0.35 ? 2 : 1) : 1,
         statusText:
@@ -294,16 +298,20 @@ export function createGyroscopeRuntime(): ExperimentRuntime {
     const spinRpm = Math.max(60, Math.min(3600, num(params, 'spinRpm', 1200)));
     const massKg = Math.max(0.2, Math.min(3.0, num(params, 'massKg', 0.85)));
     const armCm = Math.max(4, Math.min(20, num(params, 'armCm', 12)));
+    const radiusCm = Math.max(5, Math.min(14, num(params, 'radiusCm', 8.5)));
+    const baseTiltDeg = Math.max(30, Math.min(85, num(params, 'tiltDeg', 72)));
     const nutationAmpDeg = Math.max(0, Math.min(10, num(params, 'nutationDeg', 2.5)));
-    const radiusM = 0.085;
+    const radiusM = radiusCm / 100;
     const jDisk = 0.5 * massKg * radiusM * radiusM;
     const omegaSpin = (spinRpm * 2 * Math.PI) / 60;
     const L = jDisk * omegaSpin;
-    const torqueM = massKg * CONST.g * (armCm / 100);
-    const omegaPrec = torqueM / Math.max(1e-5, L); // exact Ω_P = M / L!
-    const omegaNut = omegaSpin * 0.45;
-    const tiltDeg = 72 + nutationAmpDeg * Math.sin(omegaNut * t * 0.15);
-    return { spinRpm, massKg, armCm, nutationAmpDeg, jDisk, omegaSpin, L, torqueM, omegaPrec, tiltDeg };
+    const omegaNut = omegaSpin * 0.35;
+    const tiltDeg = Math.max(15, Math.min(88, baseTiltDeg + nutationAmpDeg * Math.sin(omegaNut * t * 0.15)));
+    const tiltRad = (tiltDeg * Math.PI) / 180;
+    // Exact gravitational torque M = |r x F_G| = m*g*r*sin(theta); sin(theta) cancels in Ω_P = M / (L sin θ) = m g r / L!
+    const torqueM = massKg * CONST.g * (armCm / 100) * Math.sin(tiltRad);
+    const omegaPrec = (massKg * CONST.g * (armCm / 100)) / Math.max(1e-5, L);
+    return { spinRpm, massKg, armCm, radiusCm, baseTiltDeg, nutationAmpDeg, jDisk, omegaSpin, L, torqueM, omegaPrec, tiltDeg };
   };
 
   return {
@@ -316,8 +324,8 @@ export function createGyroscopeRuntime(): ExperimentRuntime {
     step(dt, params) {
       const c = calc(params);
       t += dt;
-      precAngle += Math.min(4.5, c.omegaPrec) * dt;
-      spinAngle += Math.min(22, c.omegaSpin * 0.12) * dt;
+      precAngle += c.omegaPrec * dt;
+      spinAngle += Math.min(24, c.omegaSpin * 0.12) * dt;
       if (histPrec.length === 0 || t - histPrec[histPrec.length - 1][0] >= 0.08) {
         histPrec.push([t, ((precAngle * 180) / Math.PI) % 360]);
         if (histPrec.length > 160) histPrec.shift();
@@ -326,17 +334,32 @@ export function createGyroscopeRuntime(): ExperimentRuntime {
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
       const tiltRad = (c.tiltDeg * Math.PI) / 180;
-      const axX = Math.sin(tiltRad) * Math.cos(precAngle);
-      const axY = Math.cos(tiltRad);
-      const axZ = Math.sin(tiltRad) * Math.sin(precAngle);
+      // Right-handed CCW precession around +y: ax = R_y(precAngle) * R_z(-tiltRad) * (0, 1, 0)!
+      const sinT = Math.sin(tiltRad);
+      const cosT = Math.cos(tiltRad);
+      const cosP = Math.cos(precAngle);
+      const sinP = Math.sin(precAngle);
+      const axX = sinT * cosP;
+      const axY = cosT;
+      const axZ = -sinT * sinP;
       const pivotY = 1.55;
       const armLen = 0.8 + (c.armCm / 20) * 0.95;
+      const wheelScale = c.radiusCm / 8.5;
       const wheelPos: Vec3 = [axX * armLen, pivotY + axY * armLen, axZ * armLen];
       const tipPos: Vec3 = [axX * (armLen + 0.55), pivotY + axY * (armLen + 0.55), axZ * (armLen + 0.55)];
 
-      // Rotor orientation quaternion approximated via Euler angles matching axis
-      const yaw = -precAngle;
-      const pitchZ = -(Math.PI / 2 - tiltRad);
+      // Exact Euler [0, precAngle, -tiltRad] maps local +Y identically to (axX, axY, axZ)!
+      const axRot: Vec3 = [0, precAngle, -tiltRad];
+
+      // Orthonormal basis (u1, u2) strictly inside the tilted flywheel plane perpendicular to ax!
+      const u1: Vec3 = [-sinP, 0, -cosP];
+      const u2: Vec3 = [-cosT * cosP, sinT, cosT * sinP];
+      const markR = 0.56 * wheelScale;
+      const spinMarkPos: Vec3 = [
+        wheelPos[0] + markR * (Math.cos(spinAngle) * u1[0] + Math.sin(spinAngle) * u2[0]),
+        wheelPos[1] + markR * (Math.cos(spinAngle) * u1[1] + Math.sin(spinAngle) * u2[1]),
+        wheelPos[2] + markR * (Math.cos(spinAngle) * u1[2] + Math.sin(spinAngle) * u2[2]),
+      ];
 
       const bodies: SceneBody3D[] = [
         // Heavy tripod laboratory pedestal (all bases >= 0!)
@@ -349,42 +372,37 @@ export function createGyroscopeRuntime(): ExperimentRuntime {
         { id: 'gyro-collar', kind: 'cylinder', position: [0, 1.44, 0], scale: [0.24, 0.14, 0.24], material: 'brass', layer: 'apparatus' },
         { id: 'gyro-pivot-cup', kind: 'cone', position: [0, 1.54, 0], scale: [0.16, 0.16, 0.16], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'gyro-pivot-ball', kind: 'sphere', position: [0, pivotY, 0], scale: [0.09, 0.09, 0.09], material: 'brass', layer: 'apparatus' },
-        // Gyroscope axle shaft from pivot to outer cap
-        { id: 'gyro-axle', kind: 'cylinder', position: [axX * (armLen * 0.68), pivotY + axY * (armLen * 0.68), axZ * (armLen * 0.68)], rotation: [0, yaw, pitchZ - Math.PI / 2], scale: [0.055, armLen * 1.42, 0.055], material: 'enamelSilver', layer: 'apparatus' },
-        // Heavy machined brass flywheel rim + web + spokes
-        { id: 'gyro-hub', kind: 'cylinder', position: wheelPos, rotation: [0, yaw, pitchZ - Math.PI / 2], scale: [0.22, 0.18, 0.22], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'gyro-disc', kind: 'cylinder', position: wheelPos, rotation: [0, yaw, pitchZ - Math.PI / 2], scale: [0.68, 0.06, 0.68], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'gyro-rim', kind: 'hollowCylinder', position: wheelPos, rotation: [0, yaw, pitchZ - Math.PI / 2], scale: [0.76, 0.15, 0.76], material: 'brass', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
-        { id: 'gyro-guard-ring', kind: 'torus', position: wheelPos, rotation: [0, yaw + Math.PI / 2, pitchZ], scale: [0.84, 0.84, 0.84], material: 'brushedAlu', layer: 'housing' },
+        // Gyroscope axle shaft strictly aligned from pivot through flywheel to outer cap
+        { id: 'gyro-axle', kind: 'cylinder', position: [axX * (armLen * 0.55 + 0.16), pivotY + axY * (armLen * 0.55 + 0.16), axZ * (armLen * 0.55 + 0.16)], rotation: axRot, scale: [0.055, armLen + 0.72, 0.055], material: 'enamelSilver', layer: 'apparatus' },
+        // Heavy machined brass flywheel rim + web + hub aligned identically to ax!
+        { id: 'gyro-hub', kind: 'cylinder', position: wheelPos, rotation: axRot, scale: [0.22 * wheelScale, 0.18, 0.22 * wheelScale], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'gyro-disc', kind: 'cylinder', position: wheelPos, rotation: axRot, scale: [0.68 * wheelScale, 0.06, 0.68 * wheelScale], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'gyro-rim', kind: 'hollowCylinder', position: wheelPos, rotation: axRot, scale: [0.76 * wheelScale, 0.15, 0.76 * wheelScale], material: 'brass', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
+        { id: 'gyro-guard-ring', kind: 'hollowCylinder', position: wheelPos, rotation: axRot, scale: [0.88 * wheelScale, 0.2, 0.88 * wheelScale], material: 'labGlass', geo: { innerRadius: 0.9, cutaway: true }, layer: 'housing', autoFade: { focusPoint: wheelPos, nearDist: 1.8, farDist: 4.0, minOpacity: 0.1 } },
         { id: 'gyro-tip-cap', kind: 'sphere', position: tipPos, scale: [0.075, 0.075, 0.075], material: 'brushedCopper', layer: 'apparatus' },
-        // Spinning strobe marker on flywheel so rotation speed is immediately visible
+        // Spinning strobe marker locked strictly onto the tilted brass flywheel!
         {
           id: 'gyro-spin-mark',
           kind: 'sphere',
-          position: [
-            wheelPos[0] + (-Math.sin(precAngle) * Math.cos(spinAngle)) * 0.56,
-            wheelPos[1] + Math.sin(spinAngle) * 0.56,
-            wheelPos[2] + (Math.cos(precAngle) * Math.cos(spinAngle)) * 0.56,
-          ],
+          position: spinMarkPos,
           scale: [0.065, 0.065, 0.065],
           material: 'glow:motion',
           layer: 'measuring',
         },
-        { id: 'gyro-counterweight', kind: 'cylinder', position: [-axX * 0.28, pivotY - axY * 0.28, -axZ * 0.28], rotation: [0, yaw, pitchZ - Math.PI / 2], scale: [0.12, 0.16, 0.12], material: 'ironCore', layer: 'apparatus' },
         { id: 'gyro-azimuth-scale', kind: 'ring', position: [0, 0.17, 0], rotation: [-Math.PI / 2, 0, 0], scale: [1.15, 1.15, 1], material: 'ceramicWhite', layer: 'measuring' },
       ];
 
-      // Precession + Nutation trail traced by the tip of the gyroscope axle
+      // Precession + Nutation trail traced by the tip of the gyroscope axle (CCW matching ax!)
       const trailPts: Vec3[] = [];
       for (let k = 0; k <= 72; k++) {
         const a = (k / 72) * Math.PI * 2;
-        const nRad = ((72 + c.nutationAmpDeg * Math.sin(a * 6)) * Math.PI) / 180;
+        const nRad = ((c.baseTiltDeg + c.nutationAmpDeg * Math.sin(a * 6)) * Math.PI) / 180;
         const rT = armLen + 0.55;
-        trailPts.push([Math.sin(nRad) * Math.cos(a) * rT, pivotY + Math.cos(nRad) * rT, Math.sin(nRad) * Math.sin(a) * rT]);
+        trailPts.push([Math.sin(nRad) * Math.cos(a) * rT, pivotY + Math.cos(nRad) * rT, -Math.sin(nRad) * Math.sin(a) * rT]);
       }
 
-      // Tangential direction of torque M = r x F_G (horizontal, perpendicular to axle!)
-      const mDir: Vec3 = [-Math.sin(precAngle), 0, Math.cos(precAngle)];
+      // Exact right-hand torque direction M = r x F_G = (-sin φ, 0, -cos φ) -> matches dL/dt = Ω_P × L!
+      const mDir: Vec3 = [-sinP, 0, -cosP];
 
       const vectors: Vector3D[] = [
         {
@@ -496,15 +514,17 @@ export function createLoopingRuntime(): ExperimentRuntime {
     const radiusM = Math.max(4, Math.min(20, num(params, 'radiusM', 10)));
     const muRoll = Math.max(0, Math.min(0.12, num(params, 'muRoll', 0.0)));
     const massKg = Math.max(100, Math.min(1000, num(params, 'massKg', 400)));
+    const gLoc = Math.max(1.5, Math.min(25, num(params, 'gravity', CONST.g)));
     const h0 = startHeightR * radiusM;
-    const rampLen = 2.6 * radiusM;
+    // True approximate ramp arc length for y(u) = h0*(1-u)^1.8 over x = 2.4*R
+    const rampLen = Math.hypot(2.4 * radiusM, h0) * 1.03;
     const loopLen = 2 * Math.PI * radiusM;
     const exitLen = 2.0 * radiusM;
     // Exact threshold at top (y = 2R): 1/2 m v^2 >= 1/2 m g R -> h0 - mu*(ramp + pi*R) >= 2.5 R
     const sTop = rampLen + Math.PI * radiusM;
     const hReqR = 2.5 + (muRoll * sTop) / radiusM;
     const loopOk = startHeightR >= hReqR - 1e-4;
-    return { startHeightR, radiusM, muRoll, massKg, h0, rampLen, loopLen, exitLen, sTop, hReqR, loopOk };
+    return { startHeightR, radiusM, muRoll, massKg, gLoc, h0, rampLen, loopLen, exitLen, sTop, hReqR, loopOk };
   };
 
   const trackStateAt = (s: number, cfg: ReturnType<typeof calcCfg>) => {
@@ -518,7 +538,6 @@ export function createLoopingRuntime(): ExperimentRuntime {
 
     if (s <= cfg.rampLen) {
       const u = s / cfg.rampLen;
-      // Smooth descent ramp from (-2.4R, h0) down to (0, 0)
       x = -2.4 * R * (1 - u);
       y = cfg.h0 * Math.pow(1 - u, 1.8);
       const dx = 2.4 * R;
@@ -541,14 +560,17 @@ export function createLoopingRuntime(): ExperimentRuntime {
       ty = 0;
     }
 
-    const eTotal = cfg.massKg * CONST.g * cfg.h0;
-    const eLoss = Math.min(eTotal, cfg.muRoll * cfg.massKg * CONST.g * s);
-    const ePot = cfg.massKg * CONST.g * y;
+    const eTotal = cfg.massKg * cfg.gLoc * cfg.h0;
+    const eLoss = Math.min(eTotal, cfg.muRoll * cfg.massKg * cfg.gLoc * s);
+    const ePot = cfg.massKg * cfg.gLoc * y;
     const eKin = Math.max(0, eTotal - ePot - eLoss);
     const v = Math.sqrt((2 * eKin) / cfg.massKg);
-    const fGravity = cfg.massKg * CONST.g;
-    // In loop: F_N = m*v^2/R - m*g*cos(theta) (positive = pressed against track!)
-    const fNormal = inLoop ? (cfg.massKg * v * v) / R - fGravity * Math.cos(theta) : fGravity;
+    const fGravity = cfg.massKg * cfg.gLoc;
+    // Exact radial force balance with theta=0 at bottom, theta=pi at apex:
+    // F_N - m*g*cos(theta) = m*v^2/R  =>  F_N = m*v^2/R + m*g*cos(theta)!
+    // At bottom (theta=0): F_N = mv^2/R + mg (= 6 mg at h0 = 2.5 R!)
+    // At apex (theta=pi):  F_N = mv^2/R - mg (= 0 at h0 = 2.5 R, < 0 -> DETACHES!)
+    const fNormal = inLoop ? (cfg.massKg * v * v) / R + fGravity * Math.cos(theta) : fGravity * Math.abs(tx);
     return { x, y, theta, inLoop, tx, ty, v, fNormal, fGravity, ePot, eKin, eLoss, eTotal };
   };
 
@@ -566,10 +588,20 @@ export function createLoopingRuntime(): ExperimentRuntime {
       t += dt;
       if (!detached) {
         const st = trackStateAt(sTrack, cfg);
-        const vStep = Math.max(1.5, st.v);
-        sTrack += vStep * dt * 1.15;
+        // Only give a tiny launch nudge at the very start of the ramp; inside loop let real velocity govern!
+        const vStep = sTrack < 0.35 ? Math.max(1.2, st.v) : st.v;
+        if (st.inLoop && st.v < 0.35 && st.theta > Math.PI * 0.25 && st.theta < Math.PI) {
+          // Ran out of kinetic energy before reaching apex -> falls off / rolls back
+          detached = true;
+          detachX = st.x;
+          detachY = st.y;
+          detachVx = st.v * st.tx;
+          detachVy = st.v * st.ty;
+          return;
+        }
+        sTrack += vStep * dt * 1.1;
         const stNext = trackStateAt(sTrack, cfg);
-        if (stNext.inLoop && stNext.fNormal < -1 && stNext.theta > Math.PI * 0.45 && stNext.theta < Math.PI * 1.45) {
+        if (stNext.inLoop && stNext.fNormal < -1 && stNext.theta > Math.PI * 0.5 && stNext.theta < Math.PI * 1.5) {
           detached = true;
           detachX = stNext.x;
           detachY = stNext.y;
@@ -584,9 +616,9 @@ export function createLoopingRuntime(): ExperimentRuntime {
           if (histFn.length > 160) histFn.shift();
         }
       } else {
-        detachX += detachVx * dt * 1.15;
-        detachVy -= CONST.g * dt * 1.15;
-        detachY += detachVy * dt * 1.15;
+        detachX += detachVx * dt * 1.1;
+        detachVy -= cfg.gLoc * dt * 1.1;
+        detachY += detachVy * dt * 1.1;
         if (detachY <= 0) {
           detached = false;
           sTrack = 0.05;
@@ -634,24 +666,31 @@ export function createLoopingRuntime(): ExperimentRuntime {
       const hTop3d = baseY + cfg.h0 * sc;
       const hMin3d = baseY + cfg.hReqR * cfg.radiusM * sc;
 
+      // Exact mid-ramp height at x = -1.15 R (u = 1 - 1.15/2.4) so support pillar never pokes through or floats!
+      const uMid = 1 - 1.15 / 2.4;
+      const yMid3d = baseY + cfg.h0 * Math.pow(1 - uMid, 1.8) * sc;
+      const midPillarH = Math.max(0.16, yMid3d - 0.16);
+      const carNDir: Vec3 = detached ? [0, 1, 0] : st.inLoop ? nDir : [-st.ty, st.tx, 0];
+
       const bodies: SceneBody3D[] = [
-        // Heavy laboratory baseplate + structural pillars
+        // Heavy laboratory baseplate + structural pillars cleanly anchored on y = 0.16
         { id: 'lp-base', kind: 'box', position: [0, 0.08, 0], scale: [5.6, 0.16, 1.85], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'lp-start-tower', kind: 'cylinder', position: [-2.4 * cfg.radiusM * sc, (baseY + hTop3d) * 0.5 - 0.08, -0.26], scale: [0.1, Math.max(0.4, hTop3d - 0.16), 0.1], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'lp-mid-pillar', kind: 'cylinder', position: [-1.15 * cfg.radiusM * sc, 0.52, -0.26], scale: [0.08, 0.78, 0.08], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'lp-exit-pillar', kind: 'cylinder', position: [1.55 * cfg.radiusM * sc, 0.19, 0.26], scale: [0.08, 0.12, 0.08], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-start-tower', kind: 'cylinder', position: [-2.4 * cfg.radiusM * sc, 0.16 + Math.max(0.4, hTop3d - 0.16) * 0.5, -0.26], scale: [0.1, Math.max(0.4, hTop3d - 0.16), 0.1], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-mid-pillar', kind: 'cylinder', position: [-1.15 * cfg.radiusM * sc, 0.16 + midPillarH * 0.5, -0.26], scale: [0.08, midPillarH, 0.08], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-exit-pillar', kind: 'cylinder', position: [1.55 * cfg.radiusM * sc, 0.2, 0.26], scale: [0.08, 0.08, 0.08], material: 'darkSteel', layer: 'apparatus' },
+        // Structural side braces grounded flush onto lp-base (y = 0.16 -> y = baseY + 0.92)
+        { id: 'lp-ring-brace-l', kind: 'cylinder', position: [-0.94, 0.16 + (baseY + 0.92 - 0.16) * 0.5, 0], scale: [0.06, baseY + 0.92 - 0.16, 0.06], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-ring-brace-r', kind: 'cylinder', position: [0.94, 0.16 + (baseY + 0.92 - 0.16) * 0.5, 0], scale: [0.06, baseY + 0.92 - 0.16, 0.06], material: 'darkSteel', layer: 'apparatus' },
         // Twin machined aluminum circular loop arches
-        { id: 'lp-ring-back', kind: 'torus', position: [0, baseY + 0.92, -0.1], rotation: [0, 0, 0], scale: [0.92, 0.92, 0.28], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'lp-ring-front', kind: 'torus', position: [0, baseY + 0.92, 0.1], rotation: [0, 0, 0], scale: [0.92, 0.92, 0.28], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'lp-ring-brace-l', kind: 'cylinder', position: [-0.95, baseY + 0.48, 0], scale: [0.06, 0.96, 0.06], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'lp-ring-brace-r', kind: 'cylinder', position: [0.95, baseY + 0.48, 0], scale: [0.06, 0.96, 0.06], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-ring-back', kind: 'torus', position: [0, baseY + 0.92, -0.14], rotation: [0, 0, 0], scale: [0.92, 0.92, 0.22], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'lp-ring-front', kind: 'torus', position: [0, baseY + 0.92, 0.14], rotation: [0, 0, 0], scale: [0.92, 0.92, 0.22], material: 'brushedAlu', layer: 'apparatus' },
         // Height measuring rod showing minimum safe height h_min = 2.5 R!
         { id: 'lp-ruler-post', kind: 'cylinder', position: [-2.68, 1.9, -0.58], scale: [0.035, 3.6, 0.035], material: 'brushedAlu', layer: 'measuring' },
         { id: 'lp-hmin-marker', kind: 'box', position: [-2.44, hMin3d, -0.58], scale: [0.48, 0.035, 0.08], material: 'glow:lorentz', layer: 'measuring' },
         { id: 'lp-h0-marker', kind: 'box', position: [-2.44, hTop3d, -0.58], scale: [0.48, 0.035, 0.08], material: cfg.loopOk ? 'glow:motion' : 'glow:lorentz', layer: 'measuring' },
-        // Metallic roller-coaster car riding the rails
-        { id: 'lp-car-body', kind: 'box', position: carPos, rotation: [0, 0, carRotZ], scale: [0.28, 0.13, 0.22], material: detached ? 'glow:lorentz' : 'enamelRed', layer: 'apparatus' },
-        { id: 'lp-car-cabin', kind: 'sphere', position: [carPos[0], carPos[1] + 0.05, carPos[2]], scale: [0.1, 0.09, 0.11], material: 'brass', layer: 'apparatus' },
+        // Metallic roller-coaster car + cabin properly oriented along local inward normal (stays inside loop when inverted!)
+        { id: 'lp-car-body', kind: 'box', position: [carPos[0] + carNDir[0] * 0.05, carPos[1] + carNDir[1] * 0.05, carPos[2]], rotation: [0, 0, carRotZ], scale: [0.28, 0.11, 0.22], material: detached ? 'glow:lorentz' : 'enamelRed', layer: 'apparatus' },
+        { id: 'lp-car-cabin', kind: 'sphere', position: [carPos[0] + carNDir[0] * 0.11, carPos[1] + carNDir[1] * 0.11, carPos[2]], scale: [0.095, 0.085, 0.1], material: 'brass', layer: 'apparatus' },
       ];
 
       return {
@@ -680,7 +719,7 @@ export function createLoopingRuntime(): ExperimentRuntime {
                   accent: 'lorentz' as const,
                   label: '\\vec{F}_{\\text{N}}',
                   layer: 'forceVectors' as const,
-                  formula: 'F_{\\text{N}} = \\frac{m v^2}{R} - m g \\cos\\theta',
+                  formula: 'F_{\\text{N}} = \\frac{m v^2}{R} + m g \\cos\\theta',
                   magnitudeText: `${(fNormalShow / 1000).toFixed(1).replace('.', ',')} kN`,
                 },
               ]
@@ -773,159 +812,311 @@ export function createLoopingRuntime(): ExperimentRuntime {
   };
 }
 
-/** 1.4 Gravitationspotenzial & Fluchtgeschwindigkeit (HD-3D Potenzialtrichter + 2D-Schnitt) */
+/** 1.4 Gravitationspotenzial & Fluchtgeschwindigkeit (HD-3D Potenzialtrichter + echte RK4-Kepler/Hyperbelbahnen!) */
 export function createGravPotentialRuntime(): ExperimentRuntime {
   let t = 0;
-  let orbAngle = 0;
+  // Dimensionless 2D orbital state in units of R_planet (μ = 1 => v_circ = 1/sqrt(r), v_esc = sqrt(2/r))
+  let rx = 1.6;
+  let rz = 0;
+  let vx = 0;
+  let vz = 0.8;
+  let crashed = false;
+  let crashTimer = 0;
+  let escapeTimer = 0;
+  let liveTrail: Vec3[] = [];
+  let lastSig = '';
 
   const BODIES = {
-    earth: { name: 'Erde', M: 5.972e24, R: 6.371e6, mat: 'enamelBlue' as const },
-    moon: { name: 'Mond', M: 7.342e22, R: 1.737e6, mat: 'ceramicWhite' as const },
-    mars: { name: 'Mars', M: 6.417e23, R: 3.39e6, mat: 'brushedCopper' as const },
+    earth: { name: 'Erde', M: 5.972e24, R: 6.371e6, mat: 'enamelBlue' as const, rVis: 0.3 },
+    moon: { name: 'Mond', M: 7.342e22, R: 1.737e6, mat: 'ceramicWhite' as const, rVis: 0.22 },
+    mars: { name: 'Mars', M: 6.417e23, R: 3.39e6, mat: 'brushedCopper' as const, rVis: 0.25 },
+    jupiter: { name: 'Jupiter', M: 1.898e27, R: 6.9911e7, mat: 'brass' as const, rVis: 0.35 },
   };
 
   const calc = (params: ParamValues) => {
     const bodyKey = str(params, 'body', 'earth');
-    const body: 'earth' | 'moon' | 'mars' = bodyKey === 'moon' ? 'moon' : bodyKey === 'mars' ? 'mars' : 'earth';
+    const body: keyof typeof BODIES =
+      bodyKey === 'moon' ? 'moon' : bodyKey === 'mars' ? 'mars' : bodyKey === 'jupiter' ? 'jupiter' : 'earth';
     const b = BODIES[body];
-    const rRatio = Math.max(1.05, Math.min(6.0, num(params, 'rRatio', 1.5)));
-    const vRatioEsc = Math.max(0.2, Math.min(1.45, num(params, 'vRatioEsc', 0.72)));
-    const mProbe = 1000; // 1 t spacecraft
-    const r = rRatio * b.R;
-    const vEsc = Math.sqrt((2 * CONST.G * b.M) / r); // m/s
-    const vOrb = vEsc / Math.SQRT2;
-    const vNow = vRatioEsc * vEsc;
-    const ePotMJ = (-(CONST.G * b.M * mProbe) / r) / 1e6;
-    const eKinMJ = (0.5 * mProbe * vNow * vNow) / 1e6;
-    const eTotMJ = ePotMJ + eKinMJ;
-    const escaped = eTotMJ >= 0;
-    return { body, b, rRatio, vRatioEsc, r, vEscKms: vEsc / 1000, vOrbKms: vOrb / 1000, vNowKms: vNow / 1000, ePotMJ, eKinMJ, eTotMJ, escaped };
+    const massScale = Math.max(0.2, Math.min(3.0, num(params, 'massScale', 1.0)));
+    const probeMassKg = Math.max(100, Math.min(5000, num(params, 'probeMassKg', 1000)));
+    const rRatio = Math.max(1.15, Math.min(5.0, num(params, 'rRatio', 1.6)));
+    const vRatioEsc = Math.max(0.25, Math.min(1.45, num(params, 'vRatioEsc', 0.71)));
+    const launchAngleDeg = Math.max(-35, Math.min(45, num(params, 'launchAngleDeg', 0)));
+
+    const mPlanet = b.M * massScale;
+    const r0 = rRatio * b.R;
+    const vEsc0 = Math.sqrt((2 * CONST.G * mPlanet) / r0); // m/s
+    const vOrb0 = vEsc0 / Math.SQRT2;
+    const v0 = vRatioEsc * vEsc0;
+    const vScale = Math.sqrt((CONST.G * mPlanet) / b.R); // dimensionless v=1 -> vScale m/s
+    const ePot0MJ = (-(CONST.G * mPlanet * probeMassKg) / r0) / 1e6;
+    const eKin0MJ = (0.5 * probeMassKg * v0 * v0) / 1e6;
+    const eTotMJ = ePot0MJ + eKin0MJ;
+    const escaped = eTotMJ >= -1e-6;
+    const sig = `${body}|${massScale.toFixed(2)}|${rRatio.toFixed(2)}|${vRatioEsc.toFixed(2)}|${launchAngleDeg.toFixed(0)}`;
+    return {
+      body,
+      b,
+      massScale,
+      probeMassKg,
+      mPlanet,
+      rRatio,
+      vRatioEsc,
+      launchAngleDeg,
+      r0,
+      vScale,
+      vEscKms: vEsc0 / 1000,
+      vOrbKms: vOrb0 / 1000,
+      v0Kms: v0 / 1000,
+      ePot0MJ,
+      eKin0MJ,
+      eTotMJ,
+      escaped,
+      sig,
+    };
+  };
+
+  const funnelY = (rr: number, depthScale: number) => 2.65 - (2.15 * depthScale) / Math.max(0.95, rr);
+
+  const initOrbit = (c: ReturnType<typeof calc>) => {
+    rx = c.rRatio;
+    rz = 0;
+    const vDim = c.vRatioEsc * Math.sqrt(2 / c.rRatio);
+    const aRad = (c.launchAngleDeg * Math.PI) / 180;
+    // Counter-clockwise orbit: tangential is -z, radial outward is +x
+    vx = vDim * Math.sin(aRad);
+    vz = -vDim * Math.cos(aRad);
+    crashed = false;
+    crashTimer = 0;
+    escapeTimer = 0;
+    liveTrail = [];
+    lastSig = c.sig;
   };
 
   return {
-    reset() {
+    reset(params) {
       t = 0;
-      orbAngle = 0;
+      initOrbit(calc(params));
     },
     step(dt, params) {
       const c = calc(params);
+      if (c.sig !== lastSig) {
+        initOrbit(c);
+      }
       t += dt;
-      orbAngle += (c.escaped ? 0.55 : 0.9 / Math.pow(c.rRatio, 0.75)) * dt;
+      if (crashed) {
+        crashTimer += dt;
+        if (crashTimer > 1.6) initOrbit(c);
+        return;
+      }
+      const rNowPre = Math.hypot(rx, rz);
+      if (rNowPre > 5.85) {
+        escapeTimer += dt;
+        if (escapeTimer > 1.3) initOrbit(c);
+        return;
+      }
+      // True 4th-order Runge-Kutta integration of 2D Newtonian gravity: r'' = -r / |r|^3!
+      const sub = 6;
+      const h = (Math.min(0.05, dt) * 1.45) / sub;
+      const deriv = (_t: number, st: readonly number[]): number[] => {
+        const r2 = st[0] * st[0] + st[1] * st[1];
+        const r3 = Math.max(0.65, r2 * Math.sqrt(r2));
+        return [st[2], st[3], -st[0] / r3, -st[1] / r3];
+      };
+      const depthScale = Math.max(0.55, Math.min(1.12, 0.72 + Math.log10(1 + c.massScale * (c.b.M / 5.972e24) * 9) * 0.25));
+      for (let i = 0; i < sub; i++) {
+        const next = rk4Step(deriv, t, [rx, rz, vx, vz], h);
+        rx = next[0];
+        rz = next[1];
+        vx = next[2];
+        vz = next[3];
+        const rCur = Math.hypot(rx, rz);
+        if (rCur <= 1.03) {
+          crashed = true;
+          crashTimer = 0;
+          break;
+        }
+        if (rCur > 5.85) break;
+      }
+      const rCur = Math.min(5.85, Math.max(1.03, Math.hypot(rx, rz)));
+      const pt: Vec3 = [rx * 0.43, funnelY(rCur, depthScale) + 0.11, rz * 0.43];
+      if (liveTrail.length === 0 || Math.hypot(pt[0] - liveTrail[liveTrail.length - 1][0], pt[2] - liveTrail[liveTrail.length - 1][2]) > 0.04) {
+        liveTrail.push(pt);
+        if (liveTrail.length > 160) liveTrail.shift();
+      }
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
+      if (c.sig !== lastSig) {
+        initOrbit(c);
+      }
+      const depthScale = Math.max(0.55, Math.min(1.12, 0.72 + Math.log10(1 + c.massScale * (c.b.M / 5.972e24) * 9) * 0.25));
+      const rLive = Math.max(1.03, Math.hypot(rx, rz));
+      const vLiveDim = Math.hypot(vx, vz);
+      const vLiveKms = (vLiveDim * c.vScale) / 1000;
+      const ePotLiveMJ = (-(CONST.G * c.mPlanet * c.probeMassKg) / (rLive * c.b.R)) / 1e6;
+      const eKinLiveMJ = (0.5 * c.probeMassKg * Math.pow(vLiveKms * 1000, 2)) / 1e6;
+
+      // Classify true conic orbit from angular momentum & energy
+      const hAng = rx * (-vz) - rz * (-vx);
+      const eccVecX = (vz * hAng) - rx / rLive;
+      const eccVecZ = (-vx * hAng) - rz / rLive;
+      const ecc = Math.hypot(eccVecX, eccVecZ);
+      const rPeri = (hAng * hAng) / Math.max(1e-4, 1 + ecc);
+      const willCrash = rPeri <= 1.03;
+
       const bodies: SceneBody3D[] = [
-        { id: 'gp-base', kind: 'box', position: [0, 0.04, 0], scale: [5.4, 0.08, 5.4], material: 'matteObsidian', layer: 'apparatus' },
+        { id: 'gp-base', kind: 'box', position: [0, 0.04, 0], scale: [5.6, 0.08, 5.6], material: 'matteObsidian', layer: 'apparatus' },
+        // Pedestal column supporting the central planet deep inside the funnel throat
+        { id: 'gp-pedestal', kind: 'cylinder', position: [0, 0.28, 0], scale: [0.12, 0.4, 0.12], material: 'darkSteel', layer: 'apparatus' },
+        // Central planet scaled safely below r_min (1.03 * 0.43 = 0.44) so probe NEVER clips planet!
+        { id: 'gp-planet', kind: 'sphere', position: [0, 0.56, 0], scale: [c.b.rVis, c.b.rVis, c.b.rVis], material: c.b.mat, layer: 'apparatus' },
+        // Machined outer E_pot = 0 rim ring
+        { id: 'gp-zero-rim', kind: 'torus', position: [0, 2.65, 0], rotation: [Math.PI / 2, 0, 0], scale: [2.52, 2.52, 0.14], material: 'brushedAlu', layer: 'measuring' },
+        { id: 'gp-zero-plane', kind: 'ring', position: [0, 2.65, 0], rotation: [-Math.PI / 2, 0, 0], scale: [2.5, 2.5, 1], material: 'translucent:electric', opacity: 0.16, layer: 'measuring' },
       ];
-      // 3D Potential Funnel: 12 concentric contoured rings descending as -1/r (all y >= 0.25!)
-      const funnelY = (rr: number) => 2.6 - 2.15 / Math.max(0.95, rr);
-      for (let i = 0; i < 12; i++) {
-        const rr = 1.0 + i * 0.44;
-        const rad3d = 0.42 * rr;
-        const y = funnelY(rr);
-        bodies.push({
-          id: `gp-ring-${i}`,
-          kind: 'torus',
-          position: [0, y, 0],
-          rotation: [Math.PI / 2, 0, 0],
-          scale: [rad3d, rad3d, 0.45],
-          material: i === 0 ? 'accent:magnetic' : i % 3 === 0 ? 'brushedAlu' : 'darkSteel',
-          layer: 'apparatus',
-        });
+
+      // Build smooth, zero-clipping 3D gravitational potential funnel via curved contour rings & exact -1/r meridian splines!
+      const trails: Trail3D[] = [];
+      const ringRadii = [1.05, 1.35, 1.75, 2.25, 2.85, 3.55, 4.35, 5.25, 5.85];
+      for (let ri = 0; ri < ringRadii.length; ri++) {
+        const rr = ringRadii[ri];
+        const y = funnelY(rr, depthScale);
+        const pts: Vec3[] = [];
+        for (let k = 0; k <= 44; k++) {
+          const a = (k / 44) * Math.PI * 2;
+          pts.push([Math.cos(a) * rr * 0.43, y, Math.sin(a) * rr * 0.43]);
+        }
+        trails.push({ id: `gp-contour-${ri}`, points: pts, accent: ri === 0 ? 'lorentz' : 'magnetic', layer: 'measuring' });
       }
-      // 4 radial meridian ribs along the funnel
-      for (let k = 0; k < 4; k++) {
-        const a = (k * Math.PI) / 2;
-        bodies.push({
-          id: `gp-rib-${k}`,
-          kind: 'cylinder',
-          position: [Math.cos(a) * 1.45, 1.55, Math.sin(a) * 1.45],
-          rotation: [0, -a, Math.PI / 2 - 0.42],
-          scale: [0.025, 2.2, 0.025],
-          material: 'brushedAlu',
-          layer: 'measuring',
-        });
+      for (let mi = 0; mi < 8; mi++) {
+        const a = (mi * Math.PI) / 4;
+        const pts: Vec3[] = [];
+        for (let s = 0; s <= 24; s++) {
+          const rr = 1.05 + (s / 24) * 4.8;
+          pts.push([Math.cos(a) * rr * 0.43, funnelY(rr, depthScale), Math.sin(a) * rr * 0.43]);
+        }
+        trails.push({ id: `gp-merid-${mi}`, points: pts, accent: 'neutral', layer: 'measuring' });
       }
-      // Central Planet at funnel throat + Probe ball
+
+      // Detailed 3D Spacecraft Probe (metallic gold bus + twin blue solar-array wings + antenna)
+      const px = rx * 0.43;
+      const pz = rz * 0.43;
+      const py = funnelY(rLive, depthScale) + 0.14;
+      const heading = Math.atan2(-vz, vx);
       bodies.push(
-        { id: 'gp-planet', kind: 'sphere', position: [0, 0.55, 0], scale: [0.36, 0.36, 0.36], material: c.b.mat, layer: 'apparatus' },
-        { id: 'gp-zero-plane', kind: 'ring', position: [0, 2.62, 0], rotation: [-Math.PI / 2, 0, 0], scale: [2.5, 2.5, 1], material: 'translucent:electric', layer: 'measuring' },
+        { id: 'gp-probe-bus', kind: 'box', position: [px, py, pz], rotation: [0, heading, 0], scale: [0.16, 0.11, 0.12], material: crashed ? 'glow:lorentz' : 'brass', layer: 'apparatus' },
+        { id: 'gp-probe-wing-l', kind: 'box', position: [px - Math.sin(heading) * 0.18, py, pz - Math.cos(heading) * 0.18], rotation: [0, heading, 0], scale: [0.09, 0.015, 0.24], material: 'enamelBlue', layer: 'apparatus' },
+        { id: 'gp-probe-wing-r', kind: 'box', position: [px + Math.sin(heading) * 0.18, py, pz + Math.cos(heading) * 0.18], rotation: [0, heading, 0], scale: [0.09, 0.015, 0.24], material: 'enamelBlue', layer: 'apparatus' },
+        { id: 'gp-probe-beacon', kind: 'sphere', position: [px, py + 0.08, pz], scale: [0.045, 0.045, 0.045], material: c.escaped ? 'glow:motion' : crashed ? 'glow:lorentz' : 'glow:electric', layer: 'micro' },
       );
 
-      const probeR = c.escaped ? Math.min(5.5, c.rRatio + (t % 5) * 0.75) : c.rRatio;
-      const px = Math.cos(orbAngle) * probeR * 0.42;
-      const pz = Math.sin(orbAngle) * probeR * 0.42;
-      const py = funnelY(probeR) + 0.14;
-      bodies.push({ id: 'gp-probe', kind: 'sphere', position: [px, py, pz], scale: [0.13, 0.13, 0.13], material: c.escaped ? 'glow:motion' : 'glow:electric', layer: 'apparatus' });
+      if (liveTrail.length >= 2) {
+        trails.push({ id: 'gp-orbit-trail', points: liveTrail, accent: c.escaped ? 'motion' : willCrash ? 'lorentz' : 'electric', layer: 'trajectory' });
+      }
+
+      // Live velocity & true 1/r^2 gravitational force vectors!
+      const vLen3d = Math.min(1.2, Math.max(0.18, vLiveDim * 0.55));
+      const vDirX = vLiveDim > 1e-4 ? vx / vLiveDim : 0;
+      const vDirZ = vLiveDim > 1e-4 ? vz / vLiveDim : -1;
+      const fgLen3d = Math.min(1.15, Math.max(0.18, 1.4 / (rLive * rLive)));
+      const fgN = (CONST.G * c.mPlanet * c.probeMassKg) / Math.pow(rLive * c.b.R, 2);
 
       const curvePts: Array<[number, number]> = [];
       for (let i = 0; i <= 50; i++) {
         const rr = 1.0 + (i / 50) * 5.0;
-        curvePts.push([rr, (-(CONST.G * c.b.M * 1000) / (rr * c.b.R)) / 1e6]);
+        curvePts.push([rr, (-(CONST.G * c.mPlanet * c.probeMassKg) / (rr * c.b.R)) / 1e6]);
       }
-      const orbitTrail: Vec3[] = [];
-      for (let i = 0; i <= 48; i++) {
-        const a = (i / 48) * Math.PI * 2;
-        const rr = c.escaped ? c.rRatio + (i / 48) * 2.8 : c.rRatio;
-        orbitTrail.push([Math.cos(a) * rr * 0.42, funnelY(rr) + 0.1, Math.sin(a) * rr * 0.42]);
-      }
+
+      const orbitLabel = c.escaped
+        ? ecc > 1.05
+          ? 'Hyperbelbahn (Flucht!)'
+          : 'Parabelbahn (Grenzfall Flucht)'
+        : willCrash
+          ? 'Suborbitaler Absturz!'
+          : ecc < 0.06
+            ? 'Kreisbahn'
+            : `Ellipsenbahn (ε = ${ecc.toFixed(2).replace('.', ',')})`;
 
       return {
         experimentId: 'ef-grav-potential',
         time: t,
         bodies,
         vectors: [
-          { id: 'vec-gp-v', origin: [px, py, pz], dir: [-Math.sin(orbAngle), 0, Math.cos(orbAngle)], length: 0.75 * c.vRatioEsc, accent: 'motion', label: '\\vec{v}', layer: 'kinematicVectors', magnitudeText: `${c.vNowKms.toFixed(2).replace('.', ',')} km/s` },
-          { id: 'vec-gp-fg', origin: [px, py, pz], dir: [-Math.cos(orbAngle), -0.3, -Math.sin(orbAngle)], length: 0.75 / Math.sqrt(c.rRatio), accent: 'lorentz', label: '\\vec{F}_{\\text{G}}', layer: 'forceVectors' },
+          {
+            id: 'vec-gp-v',
+            origin: [px, py, pz],
+            dir: [vDirX, 0, vDirZ],
+            length: vLen3d,
+            accent: 'motion',
+            label: '\\vec{v}',
+            layer: 'kinematicVectors',
+            formula: 'v_{\\text{Flucht}} = \\sqrt{\\frac{2 G M}{r}}',
+            magnitudeText: `${vLiveKms.toFixed(2).replace('.', ',')} km/s`,
+          },
+          {
+            id: 'vec-gp-fg',
+            origin: [px, py, pz],
+            dir: [-rx / rLive, -0.25 / rLive, -rz / rLive],
+            length: fgLen3d,
+            accent: 'lorentz',
+            label: '\\vec{F}_{\\text{G}}',
+            layer: 'forceVectors',
+            formula: 'F_{\\text{G}} = G \\frac{M m}{r^2}',
+            magnitudeText: `${(fgN / 1000).toFixed(2).replace('.', ',')} kN`,
+          },
         ],
-        trails: [{ id: 'gp-orbit-trail', points: orbitTrail, accent: c.escaped ? 'motion' : 'electric', layer: 'trajectory' }],
+        trails,
         cameraPresets: [
-          { id: 'overview', label: 'Potenzialtrichter 3D', position: [4.6, 3.6, 4.6], target: [0, 1.3, 0] },
-          { id: 'side', label: 'Profilschnitt −1/r', position: [0, 1.6, 5.6], target: [0, 1.4, 0] },
-          { id: 'top', label: 'Orbit Draufsicht', position: [0.05, 6.2, 0.05], target: [0, 1.2, 0] },
+          { id: 'overview', label: 'Potenzialtrichter 3D', position: [4.6, 3.6, 4.6], target: [0, 1.35, 0] },
+          { id: 'side', label: 'Profilschnitt −1/r', position: [0, 1.65, 5.6], target: [0, 1.4, 0] },
+          { id: 'top', label: 'Kepler-Orbit Draufsicht', position: [0.05, 6.4, 0.05], target: [0, 1.2, 0] },
         ],
         annotations: [
-          { id: 'ann-gp-0', position: [2.1, 2.65, 0], title: 'E_pot = 0 (r → ∞)', detail: 'Nur wenn E_ges = E_kin + E_pot ≥ 0 ist, verlässt die Sonde den Trichter!' },
-          { id: 'ann-gp-p', position: [0, 0.75, 0], title: `${c.b.name} (Flucht ${c.vEscKms.toFixed(2).replace('.', ',')} km/s)`, detail: 'Im inhomogenen Radialfeld nimmt die Anziehung mit 1/r² ab.' },
+          { id: 'ann-gp-0', position: [2.15, 2.7, 0], title: 'Nullniveau (r → ∞)', detail: 'Erst wenn E_ges = E_kin + E_pot ≥ 0 ist, entkommt die Sonde dem Potenzialtrichter!' },
+          { id: 'ann-gp-p', position: [0, 0.95, 0], title: `${c.b.name} (${c.massScale.toFixed(1).replace('.', ',')}× M₀)`, detail: `Fluchtgeschwindigkeit am Startradius: ${c.vEscKms.toFixed(2).replace('.', ',')} km/s (unabhängig von Sondenmasse m!).` },
         ],
-        coordinateLegend: { xAxis: '+x: Radius r / R', yAxis: '+y: Potenzial Φ(r)', zAxis: '+z: Orbit' },
+        coordinateLegend: { xAxis: '+x: Radius r / R_P', yAxis: '+y: Potenzial Φ(r) ∝ −1/r', zAxis: '±z: Bahnebene' },
         view2D: {
           kind: 'expansion2D',
-          title: `Gravitationspotenzial (${c.b.name}) & Fluchtgeschwindigkeit`,
+          title: `Gravitationspotenzial (${c.b.name}, m = ${c.probeMassKg} kg) & Fluchtgeschwindigkeit`,
           variant: 'gravFunnel2d',
           gravFunnel2d: {
-            body: c.body,
-            rRatio: c.rRatio,
+            body: c.body === 'jupiter' ? 'earth' : c.body,
+            rRatio: rLive,
             vRatioEsc: c.vRatioEsc,
-            ePotMJ: c.ePotMJ,
-            eKinMJ: c.eKinMJ,
+            ePotMJ: ePotLiveMJ,
+            eKinMJ: eKinLiveMJ,
             vEscKms: c.vEscKms,
             escaped: c.escaped,
           },
         },
-        statusBadge: c.escaped
-          ? { label: `Entkommen! E_ges = +${c.eTotMJ.toFixed(0)} MJ ≥ 0`, detail: `v = ${c.vNowKms.toFixed(2).replace('.', ',')} km/s ≥ v_Flucht (${c.vEscKms.toFixed(2).replace('.', ',')} km/s)`, tone: 'ok' }
-          : { label: `Gebundener Orbit (E_ges = ${c.eTotMJ.toFixed(0)} MJ < 0)`, detail: `v_Flucht = ${c.vEscKms.toFixed(2).replace('.', ',')} km/s · Kreisbahn = ${c.vOrbKms.toFixed(2).replace('.', ',')} km/s`, tone: 'neutral' },
+        statusBadge: crashed || willCrash
+          ? { label: `Einschlag auf ${c.b.name}! (${orbitLabel})`, detail: `v₀ = ${c.v0Kms.toFixed(2).replace('.', ',')} km/s < Kreisbahntempo (${c.vOrbKms.toFixed(2).replace('.', ',')} km/s) → Sonde stürzt in den Trichter!`, tone: 'alert' }
+          : c.escaped
+            ? { label: `${orbitLabel} · E_ges = +${c.eTotMJ.toFixed(0)} MJ ≥ 0`, detail: `v(t) = ${vLiveKms.toFixed(2).replace('.', ',')} km/s · v_Flucht = ${c.vEscKms.toFixed(2).replace('.', ',')} km/s`, tone: 'ok' }
+            : { label: `${orbitLabel} · E_ges = ${c.eTotMJ.toFixed(0)} MJ < 0`, detail: `r(t) = ${rLive.toFixed(2).replace('.', ',')} R · v(t) = ${vLiveKms.toFixed(2).replace('.', ',')} km/s`, tone: 'neutral' },
         plot: {
-          title: 'Potenzielle Energie E_pot(r) für m = 1 t',
-          xLabel: 'r / R_Planet',
+          title: `Potenzielle Energie E_pot(r) für m = ${c.probeMassKg} kg [MJ]`,
+          xLabel: 'r / R_P',
           yLabel: 'E_pot [MJ]',
           xMin: 1,
           xMax: 6,
           yMin: Math.min(-10, curvePts[0][1] * 1.08),
           yMax: Math.max(5, Math.abs(curvePts[0][1]) * 0.25),
-          cursorX: c.rRatio,
+          cursorX: Math.min(6, rLive),
           series: [{ id: 'epot', label: 'E_pot(r)', accent: 'magnetic', points: curvePts }],
         },
         readouts: [
-          { label: 'v_Flucht', value: c.vEscKms.toFixed(2).replace('.', ','), unit: 'km/s', accent: 'electric' },
-          { label: 'v_Sonde', value: c.vNowKms.toFixed(2).replace('.', ','), unit: 'km/s', accent: 'motion' },
-          { label: 'E_pot', value: c.ePotMJ.toFixed(0), unit: 'MJ', accent: 'magnetic' },
-          { label: 'E_ges', value: c.eTotMJ.toFixed(0), unit: 'MJ', accent: c.escaped ? 'motion' : 'lorentz' },
+          { label: '$v_{\\text{Flucht}}$', value: c.vEscKms.toFixed(2).replace('.', ','), unit: 'km/s', accent: 'electric' },
+          { label: '$v_{\\text{Sonde}}(t)$', value: vLiveKms.toFixed(2).replace('.', ','), unit: 'km/s', accent: 'motion' },
+          { label: '$E_{\\text{pot}}(t)$', value: ePotLiveMJ.toFixed(0), unit: 'MJ', accent: 'magnetic' },
+          { label: '$E_{\\text{ges}}$', value: `${c.eTotMJ >= 0 ? '+' : ''}${c.eTotMJ.toFixed(0)}`, unit: 'MJ', accent: c.escaped ? 'motion' : 'lorentz' },
         ],
-        causalStepIndex: c.escaped ? 2 : 1,
-        statusText: `${c.b.name} bei r = ${c.rRatio.toFixed(1).replace('.', ',')} R: v_Flucht = ${c.vEscKms.toFixed(2).replace('.', ',')} km/s · ${c.escaped ? 'Hyperbelbahn (frei)' : 'Gebundene Bahn'}`,
-        metrics: { vEscKms: c.vEscKms, ePotMJ: c.ePotMJ, eTotMJ: c.eTotMJ, escaped: c.escaped ? 1 : 0 },
+        causalStepIndex: c.escaped ? 2 : willCrash ? 0 : 1,
+        statusText: `${c.b.name} (${c.massScale.toFixed(1).replace('.', ',')}× M₀, m = ${c.probeMassKg} kg): v_Flucht = ${c.vEscKms.toFixed(2).replace('.', ',')} km/s · ${orbitLabel}`,
+        metrics: { vEscKms: c.vEscKms, vOrbKms: c.vOrbKms, ePotMJ: ePotLiveMJ, eTotMJ: c.eTotMJ, escaped: c.escaped ? 1 : 0, crashed: willCrash ? 1 : 0 },
       };
     },
   };
@@ -1198,19 +1389,25 @@ export function createBldcMotorRuntime(): ExperimentRuntime {
   let thetaRotor = 0;
 
   const calc = (params: ParamValues) => {
+    const motorType = str(params, 'motorType', 'async') === 'bldc' ? 'bldc' : 'async';
     const freqHz = Math.max(1, Math.min(100, num(params, 'freqHz', 25)));
-    const slipPct = Math.max(0, Math.min(25, num(params, 'slipPct', 4)));
+    const slipPct = motorType === 'bldc' ? 0 : Math.max(0, Math.min(25, num(params, 'slipPct', 4)));
     const iPeakA = Math.max(1, Math.min(30, num(params, 'iPeakA', 12)));
     const polePairs = Math.round(Math.max(1, Math.min(3, num(params, 'polePairs', 1))));
     const rpmSync = (60 * freqHz) / polePairs;
     const rpmRotor = rpmSync * (1 - slipPct / 100);
-    const iA = iPeakA * Math.sin(thetaField);
-    const iB = iPeakA * Math.sin(thetaField - (2 * Math.PI) / 3);
-    const iC = iPeakA * Math.sin(thetaField - (4 * Math.PI) / 3);
-    // Kloss-like torque relation vs slip + current
-    const s = Math.max(0.01, slipPct / 100);
-    const torqueNm = iPeakA * 0.85 * ((2 * s * 0.12) / (s * s + 0.12 * 0.12) + (slipPct === 0 ? 0.65 : 0));
-    return { freqHz, slipPct, iPeakA, polePairs, rpmSync, rpmRotor, iA, iB, iC, torqueNm };
+    const iA = iPeakA * Math.sin(thetaField * polePairs);
+    const iB = iPeakA * Math.sin(thetaField * polePairs - (2 * Math.PI) / 3);
+    const iC = iPeakA * Math.sin(thetaField * polePairs - (4 * Math.PI) / 3);
+    // Physically distinct torque laws: BLDC (synchronous PM torque ∝ I) vs Async (Kloss: M(0) = 0!)
+    const s = slipPct / 100;
+    const torqueNm =
+      motorType === 'bldc'
+        ? iPeakA * 0.78 * Math.sqrt(polePairs)
+        : s <= 1e-4
+          ? 0
+          : iPeakA * 0.92 * ((2 * s * 0.12) / (s * s + 0.12 * 0.12));
+    return { motorType, freqHz, slipPct, iPeakA, polePairs, rpmSync, rpmRotor, iA, iB, iC, torqueNm };
   };
 
   return {
@@ -1222,7 +1419,8 @@ export function createBldcMotorRuntime(): ExperimentRuntime {
     step(dt, params) {
       const c = calc(params);
       t += dt;
-      const visOmega = 1.2 + (c.freqHz / 100) * 5.0;
+      // Mechanical angular speed scales inversely with polePairs (n_sync = 60*f / p)!
+      const visOmega = (1.4 + (c.freqHz / 100) * 5.2) / c.polePairs;
       thetaField += visOmega * dt;
       thetaRotor += visOmega * (1 - c.slipPct / 100) * dt;
     },
@@ -1250,7 +1448,7 @@ export function createBldcMotorRuntime(): ExperimentRuntime {
           layer: 'housing',
           autoFade: { focusPoint: [0, centerY, 0], nearDist: 2.2, farDist: 5.5, minOpacity: 0.14 },
         },
-        { id: 'bldc-lamination', kind: 'hollowCylinder', position: [0, centerY, 0], rotation: [0, 0, Math.PI / 2], scale: [1.02, 1.5, 1.02], material: 'ironCore', geo: { innerRadius: 0.78, cutaway: true }, layer: 'apparatus' },
+        { id: 'bldc-lamination', kind: 'hollowCylinder', position: [0, centerY, 0], rotation: [0, 0, Math.PI / 2], scale: [1.02, 1.5, 1.02], material: 'ironCore', geo: { innerRadius: 0.78, cutaway: true }, layer: 'housing', autoFade: { focusPoint: [0, centerY, 0], nearDist: 2.0, farDist: 4.5, minOpacity: 0.18 } },
         // Rotor shaft + iron core + N/S permanent magnet poles
         { id: 'bldc-shaft', kind: 'cylinder', position: [0.35, centerY, 0], rotation: [0, 0, Math.PI / 2], scale: [0.14, 3.0, 0.14], material: 'enamelSilver', layer: 'apparatus' },
         { id: 'bldc-rotor-core', kind: 'cylinder', position: [0, centerY, 0], rotation: [thetaRotor, 0, Math.PI / 2], scale: [0.54, 1.35, 0.54], material: 'darkSteel', layer: 'apparatus' },
@@ -1262,18 +1460,19 @@ export function createBldcMotorRuntime(): ExperimentRuntime {
         { id: 'bldc-term-w', kind: 'cylinder', position: [0.2, 2.72, 0], scale: [0.06, 0.12, 0.06], material: 'accent:lorentz', layer: 'apparatus' },
       ];
 
-      // 6 copper stator coils (U+, U-, V+, V-, W+, W-) around perimeter
-      const phaseCur = [c.iA, -c.iA, c.iB, -c.iB, c.iC, -c.iC];
+      // 6 copper stator coils properly ordered 180° opposite per phase: (U+, W-, V+, U-, W+, V-)!
+      const phaseCur = [c.iA, -c.iC, c.iB, -c.iA, c.iC, -c.iB];
       for (let k = 0; k < 6; k++) {
         const a = (k * Math.PI) / 3;
-        const active = Math.abs(phaseCur[k]) > c.iPeakA * 0.5;
+        const cur = phaseCur[k];
+        const mat = cur > c.iPeakA * 0.35 ? 'glow:electric' : cur < -c.iPeakA * 0.35 ? 'glow:magnetic' : 'brushedCopper';
         bodies.push({
           id: `bldc-coil-${k}`,
           kind: 'cylinder',
           position: [0, centerY + Math.cos(a) * 0.86, Math.sin(a) * 0.86],
           rotation: [a, 0, 0],
           scale: [0.22, 0.24, 0.22],
-          material: active ? 'glow:electric' : 'brushedCopper',
+          material: mat,
           layer: 'apparatus',
         });
       }
@@ -1291,24 +1490,31 @@ export function createBldcMotorRuntime(): ExperimentRuntime {
           formula: 'n_{\\text{sync}} = \\frac{60\\cdot f}{p}',
           magnitudeText: `${c.rpmSync.toFixed(0)} min⁻¹`,
         },
-        {
-          id: 'vec-bldc-M',
-          origin: [1.55, centerY + cx * 0.4, cz * 0.4],
-          dir: [0, -cz, cx],
-          length: Math.min(1.1, 0.3 + c.torqueNm * 0.04),
-          accent: 'lorentz',
-          label: '\\vec{F}_{\\text{L}}',
-          layer: 'forceVectors',
-          magnitudeText: `M = ${c.torqueNm.toFixed(1).replace('.', ',')} N·m`,
-        },
+        ...(c.torqueNm > 0.1
+          ? [
+              {
+                id: 'vec-bldc-M',
+                origin: [0.55, centerY + cx * 0.45, cz * 0.45] as Vec3,
+                dir: [0, -cz, cx] as Vec3,
+                length: Math.min(1.1, 0.3 + c.torqueNm * 0.04),
+                accent: 'lorentz' as const,
+                label: '\\vec{F}_{\\text{L}}',
+                layer: 'forceVectors' as const,
+                magnitudeText: `M = ${c.torqueNm.toFixed(1).replace('.', ',')} N·m`,
+              },
+            ]
+          : []),
       ];
 
       const wavePts: Array<[number, number]> = [];
       const wavePtsB: Array<[number, number]> = [];
-      for (let i = 0; i <= 48; i++) {
-        const ang = (i / 48) * 2 * Math.PI;
-        wavePts.push([(i / 48) * 20, c.iPeakA * Math.sin(ang + thetaField)]);
-        wavePtsB.push([(i / 48) * 20, c.iPeakA * Math.sin(ang + thetaField - (2 * Math.PI) / 3)]);
+      const wavePtsC: Array<[number, number]> = [];
+      for (let i = 0; i <= 60; i++) {
+        const tMs = (i / 60) * 40;
+        const ang = 2 * Math.PI * c.freqHz * (tMs / 1000) + thetaField * c.polePairs;
+        wavePts.push([tMs, c.iPeakA * Math.sin(ang)]);
+        wavePtsB.push([tMs, c.iPeakA * Math.sin(ang - (2 * Math.PI) / 3)]);
+        wavePtsC.push([tMs, c.iPeakA * Math.sin(ang - (4 * Math.PI) / 3)]);
       }
 
       return {
@@ -1351,16 +1557,17 @@ export function createBldcMotorRuntime(): ExperimentRuntime {
           tone: 'ok',
         },
         plot: {
-          title: 'Drehstrom-Phasen L1 (U) & L2 (V)',
+          title: `Drehstrom-Phasen L1, L2 & L3 (${c.freqHz} Hz)`,
           xLabel: 't [ms]',
           yLabel: 'I [A]',
           xMin: 0,
-          xMax: 20,
+          xMax: 40,
           yMin: -32,
           yMax: 32,
           series: [
             { id: 'iA', label: 'I_U(t)', accent: 'electric', points: wavePts },
             { id: 'iB', label: 'I_V(t)', accent: 'magnetic', points: wavePtsB },
+            { id: 'iC', label: 'I_W(t)', accent: 'lorentz', points: wavePtsC },
           ],
         },
         readouts: [
@@ -1383,20 +1590,22 @@ export function createElectronMicroscopeRuntime(): ExperimentRuntime {
 
   const calc = (params: ParamValues) => {
     const uAccelKv = Math.max(10, Math.min(300, num(params, 'uAccelKv', 100)));
-    const coilCurrentA = Math.max(0.4, Math.min(4.0, num(params, 'coilCurrentA', 1.8)));
+    const coilCurrentA = Math.max(0.4, Math.min(4.0, num(params, 'coilCurrentA', 1.46)));
+    const apertureMrad = Math.max(5, Math.min(35, num(params, 'apertureMrad', 15)));
     const uV = uAccelKv * 1000;
-    // Relativistic de Broglie wavelength: lambda = h / sqrt(2 m_e e U (1 + eU/(2 m_e c^2)))
+    // Relativistic corrected accelerating voltage U* = U (1 + eU / (2 m_e c^2))!
     const mc2 = CONST.m_e * CONST.c * CONST.c;
-    const pRel = Math.sqrt(2 * CONST.m_e * CONST.e * uV * (1 + (CONST.e * uV) / (2 * mc2)));
+    const uStarV = uV * (1 + (CONST.e * uV) / (2 * mc2));
+    const pRel = Math.sqrt(2 * CONST.m_e * CONST.e * uStarV);
     const lambdaM = CONST.h / pRel;
     const lambdaPm = lambdaM * 1e12;
-    // Magnetic lens focal length f ∝ U / I^2 (Busch formula)
-    const focalMm = Math.max(8, Math.min(180, (24 * (uAccelKv / 100)) / (coilCurrentA * coilCurrentA * 0.35)));
-    const alphaRad = 0.015; // realistic TEM objective aperture ~15 mrad
-    const resolutionNm = Math.max(0.05, (0.61 * lambdaM) / alphaRad * 1e9);
+    // Relativistic Busch magnetic lens focal length f ∝ U* / I^2!
+    const focalMm = Math.max(8, Math.min(180, (24 * (uStarV / 100_000)) / (coilCurrentA * coilCurrentA * 0.35)));
+    const alphaRad = apertureMrad / 1000;
+    const resolutionNm = Math.max(0.04, ((0.61 * lambdaM) / alphaRad) * 1e9);
     const targetFocalMm = 32;
     const focused = Math.abs(focalMm - targetFocalMm) < 5.5;
-    return { uAccelKv, coilCurrentA, lambdaPm, focalMm, resolutionNm, focused };
+    return { uAccelKv, coilCurrentA, apertureMrad, uStarV, lambdaPm, focalMm, resolutionNm, focused };
   };
 
   return {
@@ -1408,56 +1617,57 @@ export function createElectronMicroscopeRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
-      const bodies: SceneBody3D[] = [
-        { id: 'tem-base', kind: 'cylinder', position: [0, 0.1, 0], scale: [1.5, 0.2, 1.5], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'tem-screen', kind: 'cylinder', position: [0, 0.24, 0], scale: [1.05, 0.06, 1.05], material: 'phosphorScreen', layer: 'apparatus' },
-        { id: 'tem-spot', kind: 'disc', position: [0, 0.28, 0], rotation: [-Math.PI / 2, 0, 0], scale: [c.focused ? 0.14 : 0.42, c.focused ? 0.14 : 0.42, 1], material: 'phosphorGlowCore', layer: 'measuring' },
-        // Vertical vacuum column with auto-fade!
-        {
-          id: 'tem-column',
-          kind: 'hollowCylinder',
-          position: [0, 1.85, 0],
-          scale: [0.68, 3.1, 0.68],
-          material: 'brushedAlu',
-          geo: { innerRadius: 0.86, cutaway: true },
-          layer: 'housing',
-          autoFade: { focusPoint: [0, 1.85, 0], nearDist: 2.0, farDist: 5.2, minOpacity: 0.15 },
-        },
-        // Cathode gun top assembly
-        { id: 'tem-gun-cap', kind: 'cylinder', position: [0, 3.45, 0], scale: [0.75, 0.35, 0.75], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'tem-filament', kind: 'helix', position: [0, 3.18, 0], scale: [0.14, 0.2, 0.14], material: 'tungstenHot', geo: { turns: 5, tubeRadius: 0.08 }, layer: 'micro' },
-        { id: 'tem-wehnelt', kind: 'hollowCylinder', position: [0, 3.08, 0], scale: [0.34, 0.22, 0.34], material: 'brushedAlu', geo: { innerRadius: 0.55 }, layer: 'apparatus' },
-        { id: 'tem-anode', kind: 'apertureDisk', position: [0, 2.75, 0], scale: [0.52, 0.08, 0.52], material: 'brass', geo: { innerRadius: 0.25 }, layer: 'apparatus' },
-        // Condenser & Objective Magnetic Lenses (Copper coil + iron pole piece)
-        { id: 'tem-lens1-coil', kind: 'torus', position: [0, 2.2, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.58, 0.58, 0.58], material: 'brushedCopper', layer: 'apparatus' },
-        { id: 'tem-lens1-yoke', kind: 'hollowCylinder', position: [0, 2.2, 0], scale: [0.78, 0.34, 0.78], material: 'ironCore', geo: { innerRadius: 0.72, cutaway: true }, layer: 'apparatus' },
-        { id: 'tem-sample-holder', kind: 'box', position: [0.55, 1.75, 0], scale: [1.1, 0.06, 0.16], material: 'brass', layer: 'apparatus' },
-        { id: 'tem-sample-grid', kind: 'ring', position: [0, 1.75, 0], rotation: [-Math.PI / 2, 0, 0], scale: [0.18, 0.18, 1], material: 'accent:electric', layer: 'micro' },
-        { id: 'tem-lens2-coil', kind: 'torus', position: [0, 1.32, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.62, 0.62, 0.62], material: 'brushedCopper', layer: 'apparatus' },
-        { id: 'tem-lens2-yoke', kind: 'hollowCylinder', position: [0, 1.32, 0], scale: [0.82, 0.38, 0.82], material: 'ironCore', geo: { innerRadius: 0.7, cutaway: true }, layer: 'apparatus' },
-        { id: 'tem-aperture', kind: 'apertureDisk', position: [0, 0.85, 0], scale: [0.46, 0.06, 0.46], material: 'darkSteel', geo: { innerRadius: 0.28 }, layer: 'apparatus' },
-        { id: 'tem-pump', kind: 'cylinder', position: [-0.95, 0.6, 0], scale: [0.28, 0.9, 0.28], material: 'darkSteel', layer: 'apparatus' },
-      ];
-
-      // 3 spiraling electron ray trails through the axial magnetic lens (Larmor rotation!)
+      // 3 spiraling electron ray trails through the axial magnetic lens (relativistic Larmor twist ∝ I / sqrt(U*)!)
       const trails: Trail3D[] = [];
       const rayY: number[] = [];
       const focusFrac = Math.min(1.5, 32 / c.focalMm);
+      const twistScale = (c.coilCurrentA * 2.2) / Math.sqrt(c.uStarV / 100_000);
       for (let rayIdx = 0; rayIdx < 3; rayIdx++) {
         const pts: Vec3[] = [];
         const baseAng = (rayIdx * 2 * Math.PI) / 3 + t * 0.4;
         for (let i = 0; i <= 40; i++) {
           const u = i / 40; // 0 = cathode (y=3.1), 1 = screen (y=0.28)
           const y = 3.1 - u * 2.82;
-          // Beam expands after gun, gets focused by magnetic lens around u=0.63
-          const rRaw = u < 0.55 ? 0.05 + Math.sin(u * Math.PI * 1.1) * 0.22 : Math.abs(0.24 * (1 - (u - 0.55) / 0.45 * focusFrac));
+          const rRaw = u < 0.55 ? 0.05 + Math.sin(u * Math.PI * 1.1) * 0.22 : Math.abs(0.24 * (1 - ((u - 0.55) / 0.45) * focusFrac));
           const r = Math.min(0.32, Math.max(0.015, rRaw));
-          const twist = u > 0.35 ? (u - 0.35) * c.coilCurrentA * 2.2 : 0;
+          const twist = u > 0.35 ? (u - 0.35) * twistScale : 0;
           pts.push([Math.cos(baseAng + twist) * r, y, Math.sin(baseAng + twist) * r]);
           if (rayIdx === 0) rayY.push(r);
         }
         trails.push({ id: `tem-ray-${rayIdx}`, points: pts, accent: 'electron', layer: 'trajectory' });
       }
+      const spotR = Math.max(0.08, Math.min(0.45, (rayY[40] ?? 0.14) * 1.65));
+
+      const bodies: SceneBody3D[] = [
+        { id: 'tem-base', kind: 'cylinder', position: [0, 0.1, 0], scale: [1.5, 0.2, 1.5], material: 'matteObsidian', layer: 'apparatus' },
+        { id: 'tem-screen', kind: 'cylinder', position: [0, 0.24, 0], scale: [1.05, 0.06, 1.05], material: 'phosphorScreen', layer: 'apparatus' },
+        { id: 'tem-spot', kind: 'disc', position: [0, 0.28, 0], rotation: [-Math.PI / 2, 0, 0], scale: [spotR, spotR, 1], material: 'phosphorGlowCore', layer: 'measuring' },
+        // Vertical vacuum column with auto-fade!
+        {
+          id: 'tem-column',
+          kind: 'hollowCylinder',
+          position: [0, 1.85, 0],
+          scale: [0.66, 3.1, 0.66],
+          material: 'brushedAlu',
+          geo: { innerRadius: 0.86, cutaway: true },
+          layer: 'housing',
+          autoFade: { focusPoint: [0, 1.85, 0], nearDist: 2.0, farDist: 5.2, minOpacity: 0.15 },
+        },
+        // Cathode gun top assembly (cutaway Wehnelt reveals glowing filament!)
+        { id: 'tem-gun-cap', kind: 'cylinder', position: [0, 3.45, 0], scale: [0.75, 0.35, 0.75], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'tem-filament', kind: 'helix', position: [0, 3.18, 0], scale: [0.14, 0.2, 0.14], material: 'tungstenHot', geo: { turns: 5, tubeRadius: 0.08 }, layer: 'micro' },
+        { id: 'tem-wehnelt', kind: 'hollowCylinder', position: [0, 3.08, 0], scale: [0.34, 0.22, 0.34], material: 'brushedAlu', geo: { innerRadius: 0.58, cutaway: true }, layer: 'housing', autoFade: { focusPoint: [0, 3.1, 0], nearDist: 1.5, farDist: 3.4, minOpacity: 0.18 } },
+        { id: 'tem-anode', kind: 'apertureDisk', position: [0, 2.75, 0], scale: [0.52, 0.08, 0.52], material: 'brass', geo: { innerRadius: 0.25 }, layer: 'apparatus' },
+        // Condenser & Objective Magnetic Lenses seated cleanly outside vacuum column (inner radius 0.70 > 0.66 -> zero Z-fighting!)
+        { id: 'tem-lens1-coil', kind: 'torus', position: [0, 2.2, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.58, 0.58, 0.58], material: 'brushedCopper', layer: 'apparatus' },
+        { id: 'tem-lens1-yoke', kind: 'hollowCylinder', position: [0, 2.2, 0], scale: [0.84, 0.34, 0.84], material: 'ironCore', geo: { innerRadius: 0.82, cutaway: true }, layer: 'apparatus' },
+        { id: 'tem-sample-holder', kind: 'box', position: [0.55, 1.75, 0], scale: [1.1, 0.06, 0.16], material: 'brass', layer: 'apparatus' },
+        { id: 'tem-sample-grid', kind: 'ring', position: [0, 1.75, 0], rotation: [-Math.PI / 2, 0, 0], scale: [0.18, 0.18, 1], material: 'accent:electric', layer: 'micro' },
+        { id: 'tem-lens2-coil', kind: 'torus', position: [0, 1.32, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.62, 0.62, 0.62], material: 'brushedCopper', layer: 'apparatus' },
+        { id: 'tem-lens2-yoke', kind: 'hollowCylinder', position: [0, 1.32, 0], scale: [0.88, 0.38, 0.88], material: 'ironCore', geo: { innerRadius: 0.8, cutaway: true }, layer: 'apparatus' },
+        { id: 'tem-aperture', kind: 'apertureDisk', position: [0, 0.85, 0], scale: [0.46, 0.06, 0.46], material: 'darkSteel', geo: { innerRadius: Math.max(0.14, Math.min(0.42, c.apertureMrad / 55)) }, layer: 'apparatus' },
+        { id: 'tem-pump', kind: 'cylinder', position: [-0.95, 0.6, 0], scale: [0.28, 0.9, 0.28], material: 'darkSteel', layer: 'apparatus' },
+      ];
 
       const lambdaCurve: Array<[number, number]> = [];
       for (let i = 0; i <= 40; i++) {
@@ -1473,8 +1683,8 @@ export function createElectronMicroscopeRuntime(): ExperimentRuntime {
         time: t,
         bodies,
         vectors: [
-          { id: 'vec-tem-B', origin: [0, 1.0, 0], dir: [0, 1, 0], length: 0.65, accent: 'magnetic', label: '\\vec{B}_{\\text{Linse}}', layer: 'fieldVectors' },
-          { id: 'vec-tem-v', origin: [0.16, 2.55, 0], dir: [0, -1, 0], length: 0.55, accent: 'electron', label: '\\vec{v}_{\\text{e}}', layer: 'kinematicVectors' },
+          { id: 'vec-tem-B', origin: [0, 1.0, 0], dir: [0, 1, 0], length: 0.35 + c.coilCurrentA * 0.2, accent: 'magnetic', label: '\\vec{B}_{\\text{Linse}}', layer: 'fieldVectors', magnitudeText: `${c.coilCurrentA.toFixed(2).replace('.', ',')} A` },
+          { id: 'vec-tem-v', origin: [0.16, 2.55, 0], dir: [0, -1, 0], length: 0.35 + Math.sqrt(c.uAccelKv / 300) * 0.45, accent: 'electron', label: '\\vec{v}_{\\text{e}}', layer: 'kinematicVectors', magnitudeText: `${c.uAccelKv} kV` },
         ],
         trails,
         cameraPresets: [
@@ -1529,21 +1739,34 @@ export function createElectronMicroscopeRuntime(): ExperimentRuntime {
   };
 }
 
-/** 2.5 Supraleitung & Meißner-Ochsenfeld-Effekt (HD-3D Kryostat, YBCO-Puck, Schwebemagnet & Feldverdrängung) */
+/** 2.5 Supraleitung & Meißner-Ochsenfeld-Effekt (HD-3D Kryostat, YBCO/BSCCO/NbTi, echte B_c(T)-Quench & Feldverdrängung!) */
 export function createSuperconductorRuntime(): ExperimentRuntime {
   let t = 0;
 
+  const SC_MATS = {
+    ybco: { label: 'YBCO (Hoch-T_c)', tcK: 92, bc0Mt: 420 },
+    bscco: { label: 'BSCCO (108 K)', tcK: 108, bc0Mt: 520 },
+    nbti: { label: 'NbTi (LHC, 9,2 K)', tcK: 9.2, bc0Mt: 320 },
+  } as const;
+
   const calc = (params: ParamValues) => {
-    const tempK = Math.max(40, Math.min(160, num(params, 'tempK', 77)));
-    const tcK = 92; // YBCO YBa2Cu3O7
+    const rawM = str(params, 'material', 'ybco');
+    const material: keyof typeof SC_MATS = rawM === 'bscco' ? 'bscco' : rawM === 'nbti' ? 'nbti' : 'ybco';
+    const spec = SC_MATS[material];
+    const tempK = Math.max(4, Math.min(160, num(params, 'tempK', 77)));
+    const tcK = spec.tcK;
     const bExtMt = Math.max(20, Math.min(400, num(params, 'bExtMt', 120)));
     const fluxPinning = bool(params, 'fluxPinning', true);
-    const isSuper = tempK < tcK;
-    // BCS-like critical field drop B_c(T) = B_c0 * (1 - (T/Tc)^2)
-    const expellFrac = isSuper ? Math.max(0.15, 1 - Math.pow(tempK / tcK, 2)) : 0;
-    const rOhm = isSuper ? 0 : 0.04 + (tempK - tcK) * 0.0022;
-    const levHeightMm = isSuper ? (fluxPinning ? 14 : 18 * expellFrac) : 0;
-    return { tempK, tcK, bExtMt, fluxPinning, isSuper, expellFrac, rOhm, levHeightMm };
+    // Real BCS critical field B_c(T) = B_c0 * (1 - (T/T_c)^2) — exceeding B_c(T) QUENCHES superconductivity!
+    const bCritMt = tempK < tcK ? spec.bc0Mt * Math.max(0, 1 - Math.pow(tempK / tcK, 2)) : 0;
+    const fieldQuenched = tempK < tcK && bExtMt > bCritMt;
+    const isSuper = tempK < tcK && !fieldQuenched;
+    const expellFrac = isSuper ? Math.max(0.18, 1 - bExtMt / Math.max(1, bCritMt * 1.4)) : 0;
+    const rOhm = isSuper ? 0 : 0.04 + Math.max(0, tempK - tcK) * 0.0022 + (fieldQuenched ? 0.035 : 0);
+    // Stronger magnet increases repulsive levitation height up to B_c(T)!
+    const bBoost = 0.72 + (bExtMt / 240) * 0.45;
+    const levHeightMm = isSuper ? Math.min(24, (fluxPinning ? 14 : 18 * expellFrac) * bBoost) : 0;
+    return { material, spec, tempK, tcK, bExtMt, bCritMt, fieldQuenched, fluxPinning, isSuper, expellFrac, rOhm, levHeightMm };
   };
 
   return {
@@ -1556,54 +1779,58 @@ export function createSuperconductorRuntime(): ExperimentRuntime {
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
       const bob = c.isSuper ? Math.sin(t * 2.8) * (c.fluxPinning ? 0.015 : 0.05) : 0;
-      const magY = c.isSuper ? 1.12 + (c.levHeightMm / 20) * 0.55 + bob : 0.62;
+      // Rest flush on YBCO top (0.47 + 0.18 = 0.65 -> zero clipping!)
+      const magY = c.isSuper ? 1.05 + (c.levHeightMm / 24) * 0.55 + bob : 0.65;
       const tilt = c.isSuper && c.fluxPinning ? 0.16 : 0;
+      const spinY = t * (c.isSuper && !c.fluxPinning ? 0.6 : 0);
+      // Rotate N & S pole cylinders around shared pivot [0, magY, 0] (zero shear!)
+      const dyPole = Math.cos(tilt) * 0.09;
+      const dzPole = -Math.sin(tilt) * 0.09;
 
       const bodies: SceneBody3D[] = [
         // Insulated cryostat dish + liquid nitrogen bath + YBCO ceramic pellet
-        { id: 'sc-base', kind: 'cylinder', position: [0, 0.06, 0], scale: [2.2, 0.12, 2.2], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'sc-dish-outer', kind: 'hollowCylinder', position: [0, 0.34, 0], scale: [1.75, 0.44, 1.75], material: 'ceramicWhite', geo: { innerRadius: 0.86 }, layer: 'apparatus' },
-        { id: 'sc-dish-floor', kind: 'cylinder', position: [0, 0.16, 0], scale: [1.58, 0.08, 1.58], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'sc-ln2', kind: 'cylinder', position: [0, 0.3, 0], scale: [1.48, 0.22, 1.48], material: c.tempK <= 85 ? 'translucent:magnetic' : 'labGlass', opacity: 0.42, layer: 'apparatus' },
+        { id: 'sc-base', kind: 'cylinder', position: [0, 0.06, 0], scale: [2.45, 0.12, 2.45], material: 'matteObsidian', layer: 'apparatus' },
+        { id: 'sc-dish-outer', kind: 'hollowCylinder', position: [0, 0.34, 0], scale: [1.72, 0.44, 1.72], material: 'ceramicWhite', geo: { innerRadius: 0.86 }, layer: 'apparatus' },
+        { id: 'sc-dish-floor', kind: 'cylinder', position: [0, 0.16, 0], scale: [1.56, 0.08, 1.56], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'sc-ln2', kind: 'cylinder', position: [0, 0.3, 0], scale: [1.46, 0.22, 1.46], material: c.tempK <= 85 ? 'translucent:magnetic' : 'labGlass', opacity: 0.42, layer: 'apparatus' },
         { id: 'sc-ybco', kind: 'cylinder', position: [0, 0.36, 0], scale: [0.92, 0.22, 0.92], material: 'graphiteDark', layer: 'apparatus' },
-        { id: 'sc-ybco-rim', kind: 'torus', position: [0, 0.47, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.46, 0.46, 0.46], material: c.isSuper ? 'glow:magnetic' : 'darkSteel', layer: 'micro' },
-        // Levitating NdFeB dipole magnet (North red / South blue)
-        { id: 'sc-mag-n', kind: 'cylinder', position: [0, magY + 0.09, 0], rotation: [tilt, t * (c.isSuper && !c.fluxPinning ? 0.6 : 0), 0], scale: [0.48, 0.18, 0.48], material: 'enamelRed', layer: 'apparatus' },
-        { id: 'sc-mag-s', kind: 'cylinder', position: [0, magY - 0.09, 0], rotation: [tilt, t * (c.isSuper && !c.fluxPinning ? 0.6 : 0), 0], scale: [0.48, 0.18, 0.48], material: 'enamelBlue', layer: 'apparatus' },
+        { id: 'sc-ybco-rim', kind: 'torus', position: [0, 0.47, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.92, 0.92, 0.14], material: c.isSuper ? 'glow:magnetic' : 'darkSteel', layer: 'micro' },
+        // Levitating NdFeB dipole magnet rotated cleanly around shared center (0, magY, 0)
+        { id: 'sc-mag-n', kind: 'cylinder', position: [0, magY + dyPole, dzPole], rotation: [tilt, spinY, 0], scale: [0.48, 0.18, 0.48], material: 'enamelRed', layer: 'apparatus' },
+        { id: 'sc-mag-s', kind: 'cylinder', position: [0, magY - dyPole, -dzPole], rotation: [tilt, spinY, 0], scale: [0.48, 0.18, 0.48], material: 'enamelBlue', layer: 'apparatus' },
         { id: 'sc-mag-shell', kind: 'hollowCylinder', position: [0, magY, 0], rotation: [tilt, 0, 0], scale: [0.5, 0.36, 0.5], material: 'enamelSilver', geo: { innerRadius: 0.92 }, layer: 'apparatus' },
-        // Temperature sensor probe + thermometer readout tower
-        { id: 'sc-probe-arm', kind: 'cylinder', position: [1.25, 0.62, 0], scale: [0.06, 1.0, 0.06], material: 'brushedAlu', layer: 'measuring' },
-        { id: 'sc-probe-tip', kind: 'cylinder', position: [0.72, 0.52, 0], rotation: [0, 0, Math.PI / 2], scale: [0.04, 1.05, 0.04], material: 'brushedCopper', layer: 'measuring' },
-        { id: 'sc-meter', kind: 'box', position: [1.55, 0.35, 0], scale: [0.58, 0.54, 0.45], material: 'bakeliteDark', layer: 'measuring' },
-        { id: 'sc-meter-led', kind: 'sphere', position: [1.55, 0.52, 0.23], scale: [0.07, 0.07, 0.07], material: c.isSuper ? 'glow:motion' : 'glow:lorentz', layer: 'measuring' },
+        // Temperature sensor probe + thermometer readout tower cleanly OUTSIDE cryostat dish (x = 2.25 > 1.72!)
+        { id: 'sc-probe-arm', kind: 'cylinder', position: [1.88, 0.62, 0], scale: [0.06, 1.0, 0.06], material: 'brushedAlu', layer: 'measuring' },
+        { id: 'sc-probe-tip', kind: 'cylinder', position: [1.26, 0.56, 0], rotation: [0, 0, Math.PI / 2], scale: [0.04, 1.24, 0.04], material: 'brushedCopper', layer: 'measuring' },
+        { id: 'sc-meter', kind: 'box', position: [2.22, 0.38, 0], scale: [0.56, 0.52, 0.45], material: 'bakeliteDark', layer: 'measuring' },
+        { id: 'sc-meter-led', kind: 'sphere', position: [2.22, 0.54, 0.23], scale: [0.07, 0.07, 0.07], material: c.isSuper ? 'glow:motion' : 'glow:lorentz', layer: 'measuring' },
         // Vapor wisps when cold
         { id: 'sc-vap-1', kind: 'sphere', position: [-0.65, 0.65 + (t * 0.25) % 0.4, 0.5], scale: [0.22, 0.12, 0.22], material: 'translucent:neutral', opacity: c.tempK < 95 ? 0.24 : 0.05, layer: 'micro' },
         { id: 'sc-vap-2', kind: 'sphere', position: [0.55, 0.72 + ((t * 0.25 + 0.2) % 0.4), -0.45], scale: [0.24, 0.12, 0.24], material: 'translucent:neutral', opacity: c.tempK < 95 ? 0.24 : 0.05, layer: 'micro' },
       ];
 
-      // 8 Magnetic field lines showing Meißner-Ochsenfeld expulsion around YBCO when T < Tc!
+      // 8 Magnetic field lines reaching deep into y = 0.22 so Meißner expulsion visibly wraps AROUND the YBCO puck!
       const trails: Trail3D[] = [];
+      const loopScale = 0.85 + (c.bExtMt / 350) * 0.45;
       for (let k = 0; k < 8; k++) {
         const phi = (k * Math.PI) / 4;
         const pts: Vec3[] = [];
-        for (let i = 0; i <= 24; i++) {
-          const u = i / 24;
-          const ang = -Math.PI * 0.45 + u * Math.PI * 1.9;
-          let r = 0.22 + Math.sin(u * Math.PI) * 1.1;
-          let y = magY + Math.cos(u * Math.PI) * 0.62;
-          // Meißner expulsion: push field lines cleanly OUTSIDE the YBCO pellet (y < 0.54 & r < 0.65)!
-          if (c.isSuper && y < 0.62 && r < 0.78) {
-            const push = c.fluxPinning ? 0.78 : 1.0;
-            y = 0.58 + (0.62 - y) * 0.25 * push;
-            r = Math.max(r, 0.68 * push);
+        for (let i = 0; i <= 28; i++) {
+          const u = i / 28;
+          let r = 0.18 + Math.sin(u * Math.PI) * (1.15 * loopScale);
+          let y = magY + Math.cos(u * Math.PI) * (0.98 * loopScale);
+          // True Meißner-Ochsenfeld expulsion: deflect field lines cleanly outside YBCO (y <= 0.52, r <= 0.96)!
+          if (c.isSuper && y < 0.56 && r < 0.98) {
+            const push = c.fluxPinning ? 0.82 : 1.0;
+            y = 0.54 + (0.56 - y) * 0.18 * push;
+            r = Math.max(r, 0.98 * push);
           }
-          void ang;
           pts.push([Math.cos(phi) * r, Math.max(0.18, y), Math.sin(phi) * r]);
         }
         trails.push({ id: `sc-bfield-${k}`, points: pts, accent: 'magnetic', layer: 'fieldVectors' });
       }
 
-      // Flux-pinning vortex tubes penetrating YBCO when fluxPinning is ON & T < Tc
+      // Flux-pinning vortex tubes penetrating YBCO when fluxPinning is ON & superconducting
       if (c.isSuper && c.fluxPinning) {
         for (let v = 0; v < 4; v++) {
           const a = (v * Math.PI) / 2 + 0.4;
@@ -1620,8 +1847,10 @@ export function createSuperconductorRuntime(): ExperimentRuntime {
 
       const rCurve: Array<[number, number]> = [];
       for (let i = 0; i <= 48; i++) {
-        const tk = 40 + (i / 48) * 120;
-        rCurve.push([tk, tk < c.tcK ? 0 : 0.04 + (tk - c.tcK) * 0.0022]);
+        const tk = 4 + (i / 48) * 156;
+        const bcT = tk < c.tcK ? c.spec.bc0Mt * Math.max(0, 1 - Math.pow(tk / c.tcK, 2)) : 0;
+        const superAtT = tk < c.tcK && c.bExtMt <= bcT;
+        rCurve.push([tk, superAtT ? 0 : 0.04 + Math.max(0, tk - c.tcK) * 0.0022]);
       }
 
       return {
@@ -1630,29 +1859,31 @@ export function createSuperconductorRuntime(): ExperimentRuntime {
         bodies,
         vectors: c.isSuper
           ? [
-              { id: 'vec-sc-up', origin: [0, magY, 0], dir: [0, 1, 0], length: 0.85, accent: 'magnetic', label: '\\vec{F}_{\\text{Meißner}}', layer: 'forceVectors', description: 'Abschirmströme an der Supraleiter-Oberfläche erzeugen ein Gegenfeld und tragen den Magneten.' },
-              { id: 'vec-sc-fg', origin: [0.16, magY, 0], dir: [0, -1, 0], length: 0.85, accent: 'neutral', label: '\\vec{F}_{\\text{G}}', layer: 'forceVectors' },
+              { id: 'vec-sc-up', origin: [0, magY, 0], dir: [0, 1, 0], length: 0.65 + (c.bExtMt / 400) * 0.35, accent: 'magnetic', label: '\\vec{F}_{\\text{Meißner}}', layer: 'forceVectors', description: 'Abschirmströme an der Supraleiter-Oberfläche erzeugen ein Gegenfeld und tragen den Magneten.' },
+              { id: 'vec-sc-fg', origin: [0.16, magY, 0], dir: [0, -1, 0], length: 0.65 + (c.bExtMt / 400) * 0.35, accent: 'neutral', label: '\\vec{F}_{\\text{G}}', layer: 'forceVectors' },
             ]
           : [],
         trails,
         cameraPresets: [
-          { id: 'overview', label: 'Kryostat Gesamt', position: [3.2, 2.1, 3.4], target: [0, 0.8, 0] },
+          { id: 'overview', label: 'Kryostat Gesamt', position: [3.4, 2.1, 3.6], target: [0.2, 0.8, 0] },
           { id: 'gap', label: 'Schwebespalt Detail', position: [1.7, 0.95, 1.7], target: [0, 0.85, 0] },
           { id: 'top', label: 'Feldverdrängung', position: [0.1, 4.0, 0.1], target: [0, 0.7, 0] },
         ],
         annotations: [
-          { id: 'ann-sc-ybco', position: [0, 0.42, 0.5], title: 'YBCO-Supraleiter (T_c = 92 K)', detail: 'Unterhalb von 92 K fällt der elektrische Widerstand sprunghaft auf exakt 0 Ω.' },
+          { id: 'ann-sc-ybco', position: [0, 0.42, 0.5], title: `${c.spec.label} (T_c = ${c.tcK} K)`, detail: `Unterhalb von ${c.tcK} K und B_c(T) = ${c.bCritMt.toFixed(0)} mT fällt R sprunghaft auf exakt 0 Ω.` },
           { id: 'ann-sc-pin', position: [0, magY + 0.25, 0], title: c.fluxPinning ? 'Flux-Pinning (Typ II)' : 'Reiner Meißner-Effekt', detail: c.fluxPinning ? 'Einzelne Flussschläuche verankern den Magneten stabil gegen seitliches Abrutschen.' : 'Vollständige Feldverdrängung (idealer Diamagnet χ = −1).' },
         ],
         coordinateLegend: { xAxis: '+x: Kryostat', yAxis: '+y: Schwebehöhe h', zAxis: '+z: Tiefe' },
         statusBadge: c.isSuper
-          ? { label: `Supraleitend! T = ${c.tempK} K < T_c (92 K)`, detail: `R = 0 Ω · Schwebehöhe ${c.levHeightMm.toFixed(1).replace('.', ',')} mm`, tone: 'ok' }
-          : { label: `Normalleitend (T = ${c.tempK} K ≥ 92 K)`, detail: 'Magnetfeld durchdringt YBCO · Magnet liegt auf!', tone: 'alert' },
+          ? { label: `Supraleitend! T = ${c.tempK} K < T_c (${c.tcK} K) · B ≤ B_c (${c.bCritMt.toFixed(0)} mT)`, detail: `R = 0 Ω · Schwebehöhe ${c.levHeightMm.toFixed(1).replace('.', ',')} mm`, tone: 'ok' }
+          : c.fieldQuenched
+            ? { label: `MAGNETFELD-QUENCH! B = ${c.bExtMt} mT > B_c(T) = ${c.bCritMt.toFixed(0)} mT`, detail: 'Zu starkes Magnetfeld zerstört die Cooper-Paare trotz tiefer Temperatur!', tone: 'alert' }
+            : { label: `Normalleitend (T = ${c.tempK} K ≥ ${c.tcK} K)`, detail: 'Magnetfeld durchdringt Supraleiter · Magnet liegt auf!', tone: 'alert' },
         plot: {
-          title: 'Spezifischer Widerstand R(T) am Sprungpunkt T_c = 92 K',
+          title: `Elektrischer Widerstand R(T) am Sprungpunkt T_c = ${c.tcK} K`,
           xLabel: 'T [K]',
           yLabel: 'R [Ω]',
-          xMin: 40,
+          xMin: 4,
           xMax: 160,
           yMin: -0.01,
           yMax: 0.22,
@@ -1660,14 +1891,14 @@ export function createSuperconductorRuntime(): ExperimentRuntime {
           series: [{ id: 'rT', label: 'R(T) [Ω]', accent: 'magnetic', points: rCurve }],
         },
         readouts: [
-          { label: 'T', value: c.tempK.toFixed(0), unit: 'K', accent: c.isSuper ? 'magnetic' : 'lorentz' },
-          { label: 'R', value: c.isSuper ? '0,000' : c.rOhm.toFixed(3).replace('.', ','), unit: 'Ω', accent: 'electric' },
-          { label: 'h_Schwebe', value: c.levHeightMm.toFixed(1).replace('.', ','), unit: 'mm', accent: 'motion' },
-          { label: 'χ_mag', value: c.isSuper ? '−1,0' : '0,0', unit: '', accent: 'neutral' },
+          { label: '$T$', value: c.tempK.toFixed(0), unit: 'K', accent: c.isSuper ? 'magnetic' : 'lorentz' },
+          { label: '$R$', value: c.isSuper ? '0,000' : c.rOhm.toFixed(3).replace('.', ','), unit: 'Ω', accent: 'electric' },
+          { label: '$h_{\\text{Schwebe}}$', value: c.levHeightMm.toFixed(1).replace('.', ','), unit: 'mm', accent: 'motion' },
+          { label: '$B_{\\text{c}}(T)$', value: c.bCritMt.toFixed(0), unit: 'mT', accent: c.fieldQuenched ? 'lorentz' : 'neutral' },
         ],
         causalStepIndex: c.isSuper ? (c.fluxPinning ? 2 : 1) : 0,
-        statusText: c.isSuper ? `T = ${c.tempK} K < 92 K → R = 0 Ω, Meißner-Feldverdrängung aktiv` : `T = ${c.tempK} K ≥ 92 K → Supraleitung zusammengebrochen`,
-        metrics: { tempK: c.tempK, isSuper: c.isSuper ? 1 : 0, rOhm: c.rOhm, levHeightMm: c.levHeightMm },
+        statusText: c.isSuper ? `T = ${c.tempK} K < ${c.tcK} K, B = ${c.bExtMt} mT ≤ B_c(${c.bCritMt.toFixed(0)} mT) → R = 0 Ω` : c.fieldQuenched ? `Magnetfeld-Quench: ${c.bExtMt} mT > B_c(${c.bCritMt.toFixed(0)} mT)` : `T = ${c.tempK} K ≥ ${c.tcK} K → normalleitend`,
+        metrics: { tempK: c.tempK, isSuper: c.isSuper ? 1 : 0, fieldQuenched: c.fieldQuenched ? 1 : 0, bCritMt: c.bCritMt, rOhm: c.rOhm, levHeightMm: c.levHeightMm },
       };
     },
   };

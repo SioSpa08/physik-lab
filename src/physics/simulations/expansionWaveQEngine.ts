@@ -260,8 +260,13 @@ export function createOpticalInstrumentsRuntime(): ExperimentRuntime {
     const rayleighRad = (1.22 * (lambdaNm * 1e-9)) / (apertureMm * 1e-3);
     const rayleighArcsec = rayleighRad * 206264.8;
     const resolved = starSepArcsec >= rayleighArcsec;
-    const magnification = mode === 'microscope' ? (160 / Math.max(2, fObjMm * 0.02)) * (250 / fEyeMm) : fObjMm / fEyeMm;
-    return { mode, apertureMm, lambdaNm, starSepArcsec, rayleighArcsec, resolved, fObjMm, fEyeMm, magnification } as const;
+    const magnification =
+      mode === 'microscope'
+        ? (160 / Math.max(2, fObjMm * 0.02)) * (250 / fEyeMm)
+        : fObjMm / fEyeMm;
+    const na = Math.min(0.95, 0.25 + ((apertureMm - 20) / 280) * 0.7);
+    const abbeNm = lambdaNm / (2 * na);
+    return { mode, apertureMm, lambdaNm, starSepArcsec, rayleighArcsec, resolved, fObjMm, fEyeMm, magnification, na, abbeNm } as const;
   };
 
   return {
@@ -279,20 +284,38 @@ export function createOpticalInstrumentsRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
-      // 1D Airy intensity profile of two stars separated by starSepArcsec
-      const airyPts: Array<[number, number]> = [];
-      const besselJ1Approx = (x: number) => {
-        if (Math.abs(x) < 1e-4) return 0.5;
-        return Math.sin(x) / (x * x) - Math.cos(x) / x;
+      // True cylindrical Bessel function J_1(x) (exact first zero at 3.831706 -> Rayleigh 1.22*lambda/D!)
+      const besselJ1 = (x: number): number => {
+        const ax = Math.abs(x);
+        if (ax < 1e-6) return 0.5 * x;
+        if (ax < 8.0) {
+          const half = 0.5 * ax;
+          let term = half;
+          let sum = term;
+          for (let k = 1; k <= 16; k++) {
+            term *= -(half * half) / (k * (k + 1));
+            sum += term;
+            if (Math.abs(term) < 1e-12) break;
+          }
+          return x < 0 ? -sum : sum;
+        }
+        const z = 8.0 / ax;
+        const y = z * z;
+        const p1 = 1 + y * (0.00183105 + y * (-0.00003516396496 + y * 0.000002457520174));
+        const q1 = z * (0.04687499995 + y * (-0.0002002690873 + y * 0.000008449199096));
+        const phi = ax - 2.356194490192345;
+        const res = Math.sqrt(0.6366197723675814 / ax) * (Math.cos(phi) * p1 - Math.sin(phi) * q1);
+        return x < 0 ? -res : res;
       };
+      const airyPts: Array<[number, number]> = [];
       const airy = (deltaArc: number) => {
-        const u = 3.8317 * (deltaArc / Math.max(0.05, c.rayleighArcsec));
-        if (Math.abs(u) < 1e-3) return 1;
-        const j1 = besselJ1Approx(u);
+        const u = 3.83170597 * (deltaArc / Math.max(0.05, c.rayleighArcsec));
+        if (Math.abs(u) < 1e-4) return 1;
+        const j1 = besselJ1(u);
         return Math.min(1, Math.pow((2 * j1) / u, 2));
       };
-      for (let i = -50; i <= 50; i++) {
-        const xArc = (i / 50) * 6.0;
+      for (let i = -60; i <= 60; i++) {
+        const xArc = (i / 60) * 6.0;
         const iTot = airy(xArc - c.starSepArcsec / 2) + airy(xArc + c.starSepArcsec / 2);
         airyPts.push([xArc, iTot]);
       }
@@ -314,11 +337,14 @@ export function createOpticalInstrumentsRuntime(): ExperimentRuntime {
           variant: 'opticalInst',
           opticalInst: { ...c },
         },
-        statusBadge: c.resolved
-          ? { label: `Aufgelöst! Δα = ${c.starSepArcsec.toFixed(1).replace('.', ',')}″ ≥ α_min (${c.rayleighArcsec.toFixed(2).replace('.', ',')}″)`, detail: `Vergrößerung V = ${c.magnification.toFixed(0)}× · Öffnung D = ${c.apertureMm} mm`, tone: 'ok' }
-          : { label: `Verschmolzen! Δα < Rayleigh-Grenze (${c.rayleighArcsec.toFixed(2).replace('.', ',')}″)`, detail: 'Öffnung D vergrößern oder kürzere Wellenlänge λ wählen!', tone: 'alert' },
+        statusBadge:
+          c.mode === 'microscope'
+            ? { label: `Abbe-Grenze d_min = ${c.abbeNm.toFixed(0)} nm (NA = ${c.na.toFixed(2).replace('.', ',')})`, detail: `Gesamtvergrößerung V = ${c.magnification.toFixed(0)}× · λ = ${c.lambdaNm} nm`, tone: 'ok' }
+            : c.resolved
+              ? { label: `Aufgelöst! Δα = ${c.starSepArcsec.toFixed(1).replace('.', ',')}″ ≥ α_min (${c.rayleighArcsec.toFixed(2).replace('.', ',')}″)`, detail: `Vergrößerung V = ${c.magnification.toFixed(0)}× · Öffnung D = ${c.apertureMm} mm`, tone: 'ok' }
+              : { label: `Verschmolzen! Δα < Rayleigh-Grenze (${c.rayleighArcsec.toFixed(2).replace('.', ',')}″)`, detail: 'Öffnung D vergrößern oder kürzere Wellenlänge λ wählen!', tone: 'alert' },
         plot: {
-          title: 'Überlagerte Airy-Intensität I(α) zweier Sterne',
+          title: 'Überlagerte Airy-Intensität I(α) zweier Sterne (exaktes J₁)',
           xLabel: 'Winkel α [″]',
           yLabel: 'Intensität I [rel.]',
           xMin: -6,
@@ -327,15 +353,26 @@ export function createOpticalInstrumentsRuntime(): ExperimentRuntime {
           yMax: 2.1,
           series: [{ id: 'airy', label: 'I_ges(α)', accent: 'electric', points: airyPts }],
         },
-        readouts: [
-          { label: 'α_Rayleigh', value: c.rayleighArcsec.toFixed(2).replace('.', ','), unit: '″', accent: 'electric' },
-          { label: 'Δα_Sterne', value: c.starSepArcsec.toFixed(1).replace('.', ','), unit: '″', accent: c.resolved ? 'motion' : 'lorentz' },
-          { label: 'D_Öffnung', value: c.apertureMm.toFixed(0), unit: 'mm', accent: 'magnetic' },
-          { label: 'V', value: c.magnification.toFixed(0), unit: '×', accent: 'neutral' },
-        ],
+        readouts:
+          c.mode === 'microscope'
+            ? [
+                { label: 'd_Abbe', value: c.abbeNm.toFixed(0), unit: 'nm', accent: 'electric' },
+                { label: 'NA', value: c.na.toFixed(2).replace('.', ','), unit: '', accent: 'motion' },
+                { label: 'λ', value: c.lambdaNm.toFixed(0), unit: 'nm', accent: 'magnetic' },
+                { label: 'V_ges', value: c.magnification.toFixed(0), unit: '×', accent: 'neutral' },
+              ]
+            : [
+                { label: 'α_Rayleigh', value: c.rayleighArcsec.toFixed(2).replace('.', ','), unit: '″', accent: 'electric' },
+                { label: 'Δα_Sterne', value: c.starSepArcsec.toFixed(1).replace('.', ','), unit: '″', accent: c.resolved ? 'motion' : 'lorentz' },
+                { label: 'D_Öffnung', value: c.apertureMm.toFixed(0), unit: 'mm', accent: 'magnetic' },
+                { label: 'V', value: c.magnification.toFixed(0), unit: '×', accent: 'neutral' },
+              ],
         causalStepIndex: c.resolved ? 2 : 1,
-        statusText: `D = ${c.apertureMm} mm, λ = ${c.lambdaNm} nm → α_min = 1,22·λ/D = ${c.rayleighArcsec.toFixed(2).replace('.', ',')}″`,
-        metrics: { rayleighArcsec: c.rayleighArcsec, resolved: c.resolved ? 1 : 0, magnification: c.magnification },
+        statusText:
+          c.mode === 'microscope'
+            ? `λ = ${c.lambdaNm} nm, NA = ${c.na.toFixed(2).replace('.', ',')} → d_Abbe = λ/(2·NA) = ${c.abbeNm.toFixed(0)} nm`
+            : `D = ${c.apertureMm} mm, λ = ${c.lambdaNm} nm → α_min = 1,22·λ/D = ${c.rayleighArcsec.toFixed(2).replace('.', ',')}″`,
+        metrics: { rayleighArcsec: c.rayleighArcsec, resolved: c.resolved ? 1 : 0, magnification: c.magnification, abbeNm: c.abbeNm },
       };
     },
   };
@@ -353,11 +390,14 @@ export function createBrewsterRuntime(): ExperimentRuntime {
     const refrRad = Math.asin(Math.min(0.999, Math.sin(incRad) / n2));
     const refrDeg = (refrRad * 180) / Math.PI;
     const brewsterDeg = (Math.atan(n2) * 180) / Math.PI;
-    // Exact Fresnel intensity reflection coefficients R_par and R_perp!
-    const rPerpAmp = Math.sin(incRad - refrRad) / Math.max(1e-6, Math.sin(incRad + refrRad));
-    const rParAmp = Math.tan(incRad - refrRad) / Math.max(1e-6, Math.tan(incRad + refrRad));
+    // Exact Fresnel intensity reflection coefficients R_par and R_perp for ALL angles (0°..90°)!
+    const sinSum = Math.sin(incRad + refrRad);
+    const rPerpAmp = Math.abs(sinSum) < 1e-6 ? 0 : Math.sin(incRad - refrRad) / sinSum;
+    const atExactBrewster = Math.abs(incRad + refrRad - Math.PI / 2) < 1e-4;
+    const tanSum = Math.tan(incRad + refrRad);
+    const rParAmp = atExactBrewster ? 0 : Math.tan(incRad - refrRad) / tanSum;
     const rPerp = Math.min(1, rPerpAmp * rPerpAmp);
-    const rPar = Math.abs(incDeg + refrDeg - 90) < 0.05 ? 0 : Math.min(1, rParAmp * rParAmp);
+    const rPar = atExactBrewster ? 0 : Math.min(1, rParAmp * rParAmp);
     const atBrewster = Math.abs(incDeg - brewsterDeg) < 1.0;
     return { n2, incDeg, incRad, refrDeg, refrRad, brewsterDeg, rPar, rPerp, atBrewster, calcite };
   };
@@ -372,44 +412,59 @@ export function createBrewsterRuntime(): ExperimentRuntime {
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
       const surfY = 0.85;
-      const len = 2.3;
+      const bottomY = 0.28;
+      const blockHalfX = 1.08;
+      const len = 2.25;
       const inStart: Vec3 = [-Math.sin(c.incRad) * len, surfY + Math.cos(c.incRad) * len, 0];
       const reflEnd: Vec3 = [Math.sin(c.incRad) * len, surfY + Math.cos(c.incRad) * len, 0];
-      const refrEnd: Vec3 = [Math.sin(c.refrRad) * 1.4, surfY - Math.cos(c.refrRad) * 1.4, 0];
+      // Exact Snell exit intersection inside glass/calcite block (exact 90° angle at Brewster!)
+      const tExitY = (surfY - bottomY) / Math.max(0.05, Math.cos(c.refrRad));
+      const tExitX = Math.sin(c.refrRad) > 1e-4 ? blockHalfX / Math.sin(c.refrRad) : 10;
+      const tExit = Math.min(tExitY, tExitX);
+      const refrEnd: Vec3 = [Math.sin(c.refrRad) * tExit, surfY - Math.cos(c.refrRad) * tExit, 0];
+
+      // Pivoting goniometer arms anchored behind block at [0, surfY, -0.78] -> zero floating optics!
+      const armZ = -0.78;
+      const armMidIn: Vec3 = [inStart[0] * 0.5, surfY + (inStart[1] - surfY) * 0.5, armZ];
+      const armMidRef: Vec3 = [reflEnd[0] * 0.5, surfY + (reflEnd[1] - surfY) * 0.5, armZ];
+      const analyzerPos: Vec3 = [Math.sin(c.incRad) * 1.42, surfY + Math.cos(c.incRad) * 1.42, 0];
 
       const bodies: SceneBody3D[] = [
         { id: 'br-base', kind: 'cylinder', position: [0, 0.07, 0], scale: [2.4, 0.14, 2.4], material: 'matteObsidian', layer: 'apparatus' },
         { id: 'br-gonio-scale', kind: 'ring', position: [0, 0.15, 0], rotation: [-Math.PI / 2, 0, 0], scale: [2.1, 2.1, 1], material: 'brushedAlu', layer: 'measuring' },
-        { id: 'br-stage', kind: 'cylinder', position: [0, 0.28, 0], scale: [1.4, 0.24, 1.4], material: 'darkSteel', layer: 'apparatus' },
-        // Glass / Calcite medium block (top face sits at surfY = 0.85)
-        { id: 'br-glass-block', kind: 'box', position: [0, 0.56, 0], scale: [2.2, 0.58, 1.4], material: c.calcite ? 'translucent:magnetic' : 'labGlass', opacity: 0.48, layer: 'apparatus' },
-        { id: 'br-glass-frame', kind: 'box', position: [0, 0.26, 0], scale: [2.28, 0.06, 1.48], material: 'brass', layer: 'apparatus' },
-        // Laser emitter housing positioned at inStart
+        { id: 'br-stage', kind: 'cylinder', position: [0, 0.21, 0], scale: [1.4, 0.14, 1.4], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'br-glass-block', kind: 'box', position: [0, 0.565, 0], scale: [2.2, 0.57, 1.4], material: c.calcite ? 'translucent:magnetic' : 'labGlass', opacity: 0.44, layer: 'apparatus' },
+        { id: 'br-glass-frame', kind: 'box', position: [0, 0.26, 0], scale: [2.28, 0.05, 1.48], material: 'brass', layer: 'apparatus' },
+        // Grounded central goniometer hub & pivoting arms behind glass block (z = -0.78)
+        { id: 'br-pivot-post', kind: 'cylinder', position: [0, 0.48, armZ], scale: [0.11, 0.78, 0.11], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'br-pivot-hub', kind: 'cylinder', position: [0, surfY, armZ], rotation: [Math.PI / 2, 0, 0], scale: [0.22, 0.14, 0.22], material: 'brass', layer: 'apparatus' },
+        { id: 'br-arm-in', kind: 'box', position: armMidIn, rotation: [0, 0, c.incRad], scale: [0.07, len, 0.06], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'br-arm-ref', kind: 'box', position: armMidRef, rotation: [0, 0, -c.incRad], scale: [0.07, len, 0.06], material: 'brushedAlu', layer: 'apparatus' },
+        // Standoff struts connecting pivoting arms forward to laser, analyzer, and detector
+        { id: 'br-strut-laser', kind: 'cylinder', position: [inStart[0], inStart[1], armZ * 0.5], rotation: [Math.PI / 2, 0, 0], scale: [0.05, Math.abs(armZ), 0.05], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'br-strut-analyzer', kind: 'cylinder', position: [analyzerPos[0], analyzerPos[1], armZ * 0.5], rotation: [Math.PI / 2, 0, 0], scale: [0.04, Math.abs(armZ), 0.04], material: 'brass', layer: 'measuring' },
+        { id: 'br-strut-det', kind: 'cylinder', position: [reflEnd[0], reflEnd[1], armZ * 0.5], rotation: [Math.PI / 2, 0, 0], scale: [0.05, Math.abs(armZ), 0.05], material: 'darkSteel', layer: 'apparatus' },
         { id: 'br-laser-body', kind: 'cylinder', position: inStart, rotation: [0, 0, c.incRad], scale: [0.16, 0.52, 0.16], material: 'darkSteel', layer: 'apparatus' },
         { id: 'br-laser-tip', kind: 'cylinder', position: [-Math.sin(c.incRad) * (len - 0.28), surfY + Math.cos(c.incRad) * (len - 0.28), 0], rotation: [0, 0, c.incRad], scale: [0.09, 0.12, 0.09], material: 'glow:electric', layer: 'apparatus' },
-        // Polarization analyzer ring on reflected beam
-        { id: 'br-analyzer', kind: 'hollowCylinder', position: [Math.sin(c.incRad) * 1.45, surfY + Math.cos(c.incRad) * 1.45, 0], rotation: [0, 0, -c.incRad], scale: [0.28, 0.1, 0.28], material: 'brass', geo: { innerRadius: 0.72 }, layer: 'measuring' },
+        { id: 'br-analyzer', kind: 'hollowCylinder', position: analyzerPos, rotation: [0, 0, -c.incRad], scale: [0.28, 0.1, 0.28], material: 'brass', geo: { innerRadius: 0.72 }, layer: 'measuring' },
         { id: 'br-detector', kind: 'cylinder', position: reflEnd, rotation: [0, 0, -c.incRad], scale: [0.18, 0.36, 0.18], material: 'bakeliteDark', layer: 'measuring' },
         { id: 'br-normal-rod', kind: 'cylinder', position: [0, surfY + 0.9, 0], scale: [0.02, 1.8, 0.02], material: 'ceramicWhite', layer: 'measuring' },
         { id: 'br-hit-spot', kind: 'sphere', position: [0, surfY, 0], scale: [0.07, 0.07, 0.07], material: 'glow:electric', layer: 'micro' },
-        { id: 'br-post-1', kind: 'cylinder', position: [-1.7, 0.45, -0.75], scale: [0.07, 0.75, 0.07], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'br-post-2', kind: 'cylinder', position: [1.7, 0.45, -0.75], scale: [0.07, 0.75, 0.07], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'br-rail', kind: 'box', position: [0, 0.18, -0.75], scale: [3.6, 0.08, 0.12], material: 'brushedAlu', layer: 'apparatus' },
       ];
 
-      // 3D orthogonal E-field oscillation vectors along incident & reflected rays!
+      // 3D orthogonal E-field oscillation vectors along incident (traveling IN) & reflected (traveling OUT) rays!
       const vectors: Vector3D[] = [];
       for (let i = 1; i <= 3; i++) {
         const f = i / 4;
         const px = inStart[0] * f;
         const py = surfY + (inStart[1] - surfY) * f;
-        const osc = Math.sin(t * 4 - i * 1.2);
-        // Perpendicular component (s-pol, along z) & Parallel component (p-pol, in xy plane)
+        const oscIn = Math.sin(t * 4 + i * 1.2);
+        const oscRef = Math.sin(t * 4 - i * 1.2);
         vectors.push({
           id: `br-in-s-${i}`,
           origin: [px, py, 0],
-          dir: [0, 0, osc >= 0 ? 1 : -1],
-          length: Math.max(0.08, Math.abs(osc) * 0.42),
+          dir: [0, 0, oscIn >= 0 ? 1 : -1],
+          length: Math.max(0.08, Math.abs(oscIn) * 0.42),
           accent: 'magnetic',
           label: i === 2 ? '\\vec{E}_{\\perp}' : undefined,
           layer: 'fieldVectors',
@@ -418,21 +473,20 @@ export function createBrewsterRuntime(): ExperimentRuntime {
         vectors.push({
           id: `br-in-p-${i}`,
           origin: [px, py, 0],
-          dir: [Math.cos(c.incRad) * (osc >= 0 ? 1 : -1), Math.sin(c.incRad) * (osc >= 0 ? 1 : -1), 0],
-          length: Math.max(0.08, Math.abs(osc) * 0.42),
+          dir: [Math.cos(c.incRad) * (oscIn >= 0 ? 1 : -1), Math.sin(c.incRad) * (oscIn >= 0 ? 1 : -1), 0],
+          length: Math.max(0.08, Math.abs(oscIn) * 0.42),
           accent: 'electric',
           label: i === 2 ? '\\vec{E}_{\\parallel}' : undefined,
           layer: 'fieldVectors',
           thickness: 0.75,
         });
-        // Reflected ray: s-pol stays strong, p-pol vanishes at Brewster angle!
         const rx = reflEnd[0] * f;
         const ry = surfY + (reflEnd[1] - surfY) * f;
         vectors.push({
           id: `br-ref-s-${i}`,
           origin: [rx, ry, 0],
-          dir: [0, 0, osc >= 0 ? 1 : -1],
-          length: Math.max(0.08, Math.abs(osc) * 0.42 * Math.sqrt(c.rPerp) * 1.4),
+          dir: [0, 0, oscRef >= 0 ? 1 : -1],
+          length: Math.max(0.08, Math.abs(oscRef) * 0.42 * Math.sqrt(c.rPerp) * 1.4),
           accent: 'magnetic',
           label: i === 2 ? '\\vec{E}_{\\perp}\\text{ (refl.)}' : undefined,
           layer: 'fieldVectors',
@@ -442,9 +496,10 @@ export function createBrewsterRuntime(): ExperimentRuntime {
           vectors.push({
             id: `br-ref-p-${i}`,
             origin: [rx, ry, 0],
-            dir: [-Math.cos(c.incRad) * (osc >= 0 ? 1 : -1), Math.sin(c.incRad) * (osc >= 0 ? 1 : -1), 0],
-            length: Math.max(0.05, Math.abs(osc) * 0.45 * Math.sqrt(c.rPar) * 1.8),
+            dir: [-Math.cos(c.incRad) * (oscRef >= 0 ? 1 : -1), Math.sin(c.incRad) * (oscRef >= 0 ? 1 : -1), 0],
+            length: Math.max(0.05, Math.abs(oscRef) * 0.45 * Math.sqrt(c.rPar) * 1.8),
             accent: 'electric',
+            label: i === 2 ? '\\vec{E}_{\\parallel}\\text{ (refl.)}' : undefined,
             layer: 'fieldVectors',
             thickness: 0.72,
           });
@@ -454,13 +509,14 @@ export function createBrewsterRuntime(): ExperimentRuntime {
       const trails: Trail3D[] = [
         { id: 'br-ray-in', points: [inStart, [0, surfY, 0]], accent: 'electric', layer: 'trajectory' },
         { id: 'br-ray-ref', points: [[0, surfY, 0], reflEnd], accent: c.atBrewster ? 'magnetic' : 'electric', layer: 'trajectory' },
-        { id: 'br-ray-refr', points: [[0, surfY, 0], [refrEnd[0], Math.max(0.28, refrEnd[1]), 0]], accent: 'motion', layer: 'trajectory' },
+        { id: 'br-ray-refr', points: [[0, surfY, 0], refrEnd], accent: 'motion', layer: 'trajectory' },
       ];
       if (c.calcite) {
         const refrExtra = Math.asin(Math.min(0.999, Math.sin(c.incRad) / (c.n2 * 0.9)));
+        const tEx = Math.min((surfY - bottomY) / Math.max(0.05, Math.cos(refrExtra)), Math.sin(refrExtra) > 1e-4 ? blockHalfX / Math.sin(refrExtra) : 10);
         trails.push({
           id: 'br-ray-calcite-eo',
-          points: [[0, surfY, 0], [Math.sin(refrExtra) * 1.4, Math.max(0.28, surfY - Math.cos(refrExtra) * 1.4), 0.14]],
+          points: [[0, surfY, 0], [Math.sin(refrExtra) * tEx, surfY - Math.cos(refrExtra) * tEx, 0.12]],
           accent: 'lorentz',
           layer: 'trajectory',
         });
@@ -471,7 +527,7 @@ export function createBrewsterRuntime(): ExperimentRuntime {
       for (let deg = 2; deg <= 88; deg += 2) {
         const a = (deg * Math.PI) / 180;
         const b = Math.asin(Math.min(0.999, Math.sin(a) / c.n2));
-        const rp = Math.abs(deg + (b * 180) / Math.PI - 90) < 0.08 ? 0 : Math.pow(Math.tan(a - b) / Math.tan(a + b), 2);
+        const rp = Math.abs(a + b - Math.PI / 2) < 1e-3 ? 0 : Math.pow(Math.tan(a - b) / Math.tan(a + b), 2);
         const rs = Math.pow(Math.sin(a - b) / Math.sin(a + b), 2);
         fParPts.push([deg, Math.min(1, rp) * 100]);
         fPerpPts.push([deg, Math.min(1, rs) * 100]);
@@ -846,34 +902,48 @@ export function createStmRuntime(): ExperimentRuntime {
       const bodies: SceneBody3D[] = [
         { id: 'stm-base', kind: 'box', position: [0, 0.08, 0], scale: [3.6, 0.16, 3.2], material: 'matteObsidian', layer: 'apparatus' },
         { id: 'stm-substrate', kind: 'box', position: [0, 0.28, 0], scale: [2.8, 0.24, 2.4], material: 'graphiteDark', layer: 'apparatus' },
-        { id: 'stm-clamp-l', kind: 'box', position: [-1.45, 0.36, 0], scale: [0.24, 0.32, 0.8], material: 'brass', layer: 'apparatus' },
-        { id: 'stm-clamp-r', kind: 'box', position: [1.45, 0.36, 0], scale: [0.24, 0.32, 0.8], material: 'brass', layer: 'apparatus' },
+        { id: 'stm-clamp-l', kind: 'box', position: [-1.46, 0.30, 0], scale: [0.22, 0.28, 0.8], material: 'brass', layer: 'apparatus' },
+        { id: 'stm-clamp-r', kind: 'box', position: [1.46, 0.30, 0], scale: [0.22, 0.28, 0.8], material: 'brass', layer: 'apparatus' },
+        { id: 'stm-gantry-l', kind: 'cylinder', position: [-1.62, 1.48, -0.25], scale: [0.09, 2.64, 0.09], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'stm-gantry-r', kind: 'cylinder', position: [1.62, 1.48, -0.25], scale: [0.09, 2.64, 0.09], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'stm-gantry-beam', kind: 'box', position: [0, 2.78, -0.25], scale: [3.44, 0.12, 0.22], material: 'brushedAlu', layer: 'apparatus' },
       ];
 
-      // 4 x 5 metallic gold/copper surface atoms on substrate!
-      for (let ix = 0; ix < 5; ix++) {
+      // 6 x 4 surface atom lattice aligned 1:1 with surfaceHeightNm(x) peaks!
+      for (let ix = 0; ix < 6; ix++) {
+        const atomX = -1.1 + ((0.25 + ix * 0.35) / 2.2) * 2.2;
         for (let iz = 0; iz < 4; iz++) {
           bodies.push({
             id: `stm-atom-${ix}-${iz}`,
             kind: 'sphere',
-            position: [-1.0 + ix * 0.5, 0.52, -0.75 + iz * 0.5],
-            scale: [0.22, 0.22, 0.22],
+            position: [atomX, 0.50, -0.75 + iz * 0.5],
+            scale: [0.16, 0.16, 0.16],
             material: iz === 1 ? 'brushedCopper' : 'brass',
             layer: 'micro',
           });
         }
       }
 
-      // Scanning STM Piezo tube + tungsten atomically sharp tip!
       const tipX3D = -1.1 + (c.scanX / 2.2) * 2.2;
-      const tipY3D = 0.72 + c.tipZNm * 0.85;
+      const tipY3D = 0.68 + c.tipZNm * 0.72;
+      const piezoTopY = 2.72;
+      const piezoBottomY = tipY3D + 0.34;
+      const piezoLen = Math.max(0.35, piezoTopY - piezoBottomY);
+      const fmtCurrent = (na: number): { value: string; unit: string; full: string } => {
+        if (na >= 100) return { value: na.toFixed(0), unit: 'nA', full: `${na.toFixed(0)} nA` };
+        if (na >= 0.05) return { value: na.toFixed(2).replace('.', ','), unit: 'nA', full: `${na.toFixed(2).replace('.', ',')} nA` };
+        const pa = na * 1000;
+        if (pa >= 0.05) return { value: pa.toFixed(2).replace('.', ','), unit: 'pA', full: `${pa.toFixed(2).replace('.', ',')} pA` };
+        return { value: na.toExponential(1).replace('.', ','), unit: 'nA', full: `${na.toExponential(1).replace('.', ',')} nA` };
+      };
+      const curFmt = fmtCurrent(c.currentNa);
       bodies.push(
-        { id: 'stm-piezo-tube', kind: 'cylinder', position: [tipX3D, tipY3D + 0.85, -0.25], scale: [0.22, 1.0, 0.22], material: 'ceramicWhite', layer: 'apparatus' },
-        { id: 'stm-piezo-ring', kind: 'torus', position: [tipX3D, tipY3D + 0.55, -0.25], rotation: [Math.PI / 2, 0, 0], scale: [0.24, 0.24, 0.24], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'stm-tip-cone', kind: 'cone', position: [tipX3D, tipY3D + 0.16, -0.25], rotation: [Math.PI, 0, 0], scale: [0.18, 0.42, 0.18], material: 'enamelSilver', layer: 'apparatus' },
-        { id: 'stm-tip-atom', kind: 'sphere', position: [tipX3D, tipY3D - 0.04, -0.25], scale: [0.075, 0.075, 0.075], material: 'glow:electron', layer: 'micro' },
-        // Quantum tunnel electron stream glow between tip and closest atom
-        { id: 'stm-tunnel-beam', kind: 'cylinder', position: [tipX3D, (tipY3D + 0.55) * 0.5, -0.25], scale: [0.03 + Math.min(0.06, c.currentNa * 0.002), Math.max(0.08, tipY3D - 0.58), 0.03 + Math.min(0.06, c.currentNa * 0.002)], material: 'glow:electron', opacity: Math.min(0.95, 0.2 + c.currentNa * 0.04), layer: 'micro' },
+        { id: 'stm-carriage', kind: 'box', position: [tipX3D, 2.74, -0.25], scale: [0.38, 0.22, 0.32], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'stm-piezo-tube', kind: 'cylinder', position: [tipX3D, piezoBottomY + piezoLen * 0.5, -0.25], scale: [0.20, piezoLen, 0.20], material: 'ceramicWhite', layer: 'apparatus' },
+        { id: 'stm-piezo-ring', kind: 'torus', position: [tipX3D, piezoBottomY + 0.16, -0.25], rotation: [Math.PI / 2, 0, 0], scale: [0.22, 0.22, 0.22], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'stm-tip-cone', kind: 'cone', position: [tipX3D, tipY3D + 0.15, -0.25], rotation: [Math.PI, 0, 0], scale: [0.16, 0.38, 0.16], material: 'enamelSilver', layer: 'apparatus' },
+        { id: 'stm-tip-atom', kind: 'sphere', position: [tipX3D, tipY3D - 0.04, -0.25], scale: [0.07, 0.07, 0.07], material: 'glow:electron', layer: 'micro' },
+        { id: 'stm-tunnel-beam', kind: 'cylinder', position: [tipX3D, (tipY3D - 0.04 + 0.56) * 0.5, -0.25], scale: [0.025 + Math.min(0.055, c.currentNa * 0.002), Math.max(0.06, tipY3D - 0.60), 0.025 + Math.min(0.055, c.currentNa * 0.002)], material: 'glow:electron', opacity: Math.min(0.95, 0.18 + Math.log10(1 + c.currentNa * 10) * 0.35), layer: 'micro' },
       );
 
       // Build 2D scan profile across 0..2.2 nm
@@ -893,11 +963,11 @@ export function createStmRuntime(): ExperimentRuntime {
         time: t,
         bodies,
         vectors: [
-          { id: 'vec-stm-i', origin: [tipX3D + 0.16, tipY3D, -0.25], dir: [0, -1, 0], length: Math.min(0.8, 0.18 + Math.log10(1 + c.currentNa) * 0.28), accent: 'electron', label: 'I_{\\text{Tunnel}}', layer: 'fieldVectors', magnitudeText: `${c.currentNa.toFixed(2).replace('.', ',')} nA` },
+          { id: 'vec-stm-i', origin: [tipX3D + 0.16, tipY3D, -0.25], dir: [0, -1, 0], length: Math.min(0.8, 0.18 + Math.log10(1 + c.currentNa) * 0.28), accent: 'electron', label: 'I_{\\text{Tunnel}}', layer: 'fieldVectors', magnitudeText: curFmt.full },
         ],
         trails: [],
         cameraPresets: [
-          { id: 'overview', label: 'STM-Spitze & Gitter', position: [3.0, 2.0, 3.2], target: [0, 0.85, -0.2] },
+          { id: 'overview', label: 'STM-Spitze & Gitter', position: [3.2, 2.2, 3.5], target: [0, 1.0, -0.2] },
           { id: 'gap', label: 'Tunnelbarriere Detail', position: [0.2, 0.95, 2.2], target: [tipX3D * 0.3, 0.78, -0.25] },
           { id: 'top', label: 'Atomgitter Draufsicht', position: [0.05, 4.2, 0.05], target: [0, 0.5, 0] },
         ],
@@ -920,7 +990,7 @@ export function createStmRuntime(): ExperimentRuntime {
           },
         },
         statusBadge: {
-          label: c.constCurrent ? `Konstantstrom-Modus (z = ${c.tipZNm.toFixed(3).replace('.', ',')} nm)` : `Tunnelstrom I = ${c.currentNa < 100 ? c.currentNa.toFixed(2).replace('.', ',') : c.currentNa.toFixed(0)} nA`,
+          label: c.constCurrent ? `Konstantstrom-Modus (z = ${c.tipZNm.toFixed(3).replace('.', ',')} nm)` : `Tunnelstrom I = ${curFmt.full}`,
           detail: `Abstand d = ${c.gapNm.toFixed(3).replace('.', ',')} nm · κ = ${c.kappaPerNm.toFixed(1).replace('.', ',')} nm⁻¹`,
           tone: c.gapNm < 0.2 ? 'warn' : 'ok',
         },
@@ -931,18 +1001,18 @@ export function createStmRuntime(): ExperimentRuntime {
           xMin: 0,
           xMax: 2.2,
           yMin: 0,
-          yMax: Math.max(1, Math.max(...profile.map((p) => p[1])) * 1.15),
+          yMax: Math.max(0.05, Math.max(...profile.map((p) => p[1])) * 1.15),
           cursorX: c.scanX,
           series: [{ id: 'scan', label: c.constCurrent ? 'z(x)' : 'I(x)', accent: 'electron', points: profile }],
         },
         readouts: [
-          { label: 'I_Tunnel', value: c.currentNa < 100 ? c.currentNa.toFixed(2).replace('.', ',') : c.currentNa.toFixed(0), unit: 'nA', accent: 'electron' },
+          { label: 'I_Tunnel', value: curFmt.value, unit: curFmt.unit, accent: 'electron' },
           { label: 'Abstand d', value: c.gapNm.toFixed(3).replace('.', ','), unit: 'nm', accent: 'electric' },
           { label: 'κ', value: c.kappaPerNm.toFixed(1).replace('.', ','), unit: 'nm⁻¹', accent: 'magnetic' },
           { label: 'U_Bias', value: c.biasV.toFixed(2).replace('.', ','), unit: 'V', accent: 'neutral' },
         ],
         causalStepIndex: c.currentNa > 1 ? 2 : 1,
-        statusText: `d = ${c.gapNm.toFixed(3).replace('.', ',')} nm → I = ${c.currentNa.toFixed(2).replace('.', ',')} nA (exponentiell sensitiv!)`,
+        statusText: `d = ${c.gapNm.toFixed(3).replace('.', ',')} nm → I = ${curFmt.full} (exponentiell sensitiv!)`,
         metrics: { currentNa: c.currentNa, gapNm: c.gapNm, kappaPerNm: c.kappaPerNm },
       };
     },
@@ -1122,44 +1192,87 @@ export function createSpectroscopyRuntime(): ExperimentRuntime {
         { id: 'sp-prism', kind: 'cylinder', position: [0, 1.28, 0], rotation: [0, Math.PI / 6, 0], scale: [0.58, 0.56, 0.58], material: 'labGlass', layer: 'apparatus' },
         // Gas discharge lamp housing on left
         { id: 'sp-lamp-base', kind: 'box', position: [-2.15, 0.45, 0], scale: [0.55, 0.72, 0.55], material: 'bakeliteDark', layer: 'apparatus' },
-        { id: 'sp-lamp-tube', kind: 'cylinder', position: [-2.15, 1.25, 0], scale: [0.14, 0.85, 0.14], material: 'glow:electric', spectralNm: c.linesNm[Math.floor(c.linesNm.length / 2)], layer: 'micro' },
-        { id: 'sp-lamp-shield', kind: 'hollowCylinder', position: [-2.15, 1.25, 0], scale: [0.24, 0.88, 0.24], material: 'darkSteel', geo: { innerRadius: 0.8, cutaway: true }, layer: 'housing' },
+        { id: 'sp-lamp-tube', kind: 'cylinder', position: [-2.15, 1.25, 0], scale: [0.14, 0.85, 0.14], material: c.mode === 'absorption' ? 'ceramicWhite' : 'glow:electric', spectralNm: c.mode === 'absorption' ? undefined : c.linesNm[Math.floor(c.linesNm.length / 2)], layer: 'micro' },
+        { id: 'sp-lamp-shield', kind: 'hollowCylinder', position: [-2.15, 1.25, 0], scale: [0.24, 0.88, 0.24], material: 'darkSteel', geo: { innerRadius: 0.8, cutaway: true }, layer: 'housing', autoFade: { focusPoint: [-2.15, 1.25, 0], nearDist: 1.4, farDist: 3.6, minOpacity: 0.14 } },
         // Collimator tube + precision entrance slit
         { id: 'sp-collimator', kind: 'cylinder', position: [-1.15, 1.25, 0], rotation: [0, 0, Math.PI / 2], scale: [0.16, 1.2, 0.16], material: 'darkSteel', layer: 'apparatus' },
         { id: 'sp-slit', kind: 'apertureDisk', position: [-1.76, 1.25, 0], rotation: [0, 0, Math.PI / 2], scale: [0.2, 0.04, 0.2], material: 'brass', geo: { innerRadius: 0.22 }, layer: 'apparatus' },
-        // Viewing screen / detector arc on right
+        // Viewing screen / detector arc on right (rotated -0.35 rad around Y facing prism)
         { id: 'sp-screen', kind: 'box', position: [2.05, 1.25, 0.55], rotation: [0, -0.35, 0], scale: [0.08, 0.65, 1.6], material: 'matteObsidian', layer: 'measuring' },
         { id: 'sp-screen-stand', kind: 'cylinder', position: [2.05, 0.5, 0.55], scale: [0.09, 0.86, 0.09], material: 'brushedAlu', layer: 'apparatus' },
       ];
 
-      // Add glowing spectral lines dispersed from prism onto screen!
+      // Project wavelength nm flush onto the front face of the rotated viewing screen!
+      const screenRot = -0.35;
+      const cosR = Math.cos(screenRot);
+      const sinR = Math.sin(screenRot);
+      const screenPoint = (nm: number, depthOffset = -0.052): Vec3 => {
+        const u = ((720 - nm) / 340 - 0.5) * 1.28;
+        return [
+          2.05 + depthOffset * cosR + u * sinR,
+          1.25,
+          0.55 - depthOffset * sinR + u * cosR,
+        ];
+      };
+
       const trails: Trail3D[] = [
-        { id: 'sp-beam-in', points: [[-2.0, 1.25, 0], [0, 1.25, 0]], accent: 'electric', layer: 'trajectory' },
+        { id: 'sp-beam-in', points: [[-2.0, 1.25, 0], [0, 1.25, 0]], accent: c.mode === 'absorption' ? 'motion' : 'electric', layer: 'trajectory' },
       ];
-      c.linesNm.slice(0, 6).forEach((nm, idx) => {
-        // Shorter wavelengths refract MORE (larger z offset)
-        const dispZ = 0.05 + ((720 - nm) / 340) * 1.05;
-        trails.push({
-          id: `sp-ray-${idx}`,
-          points: [[0, 1.25, 0], [2.0, 1.25, dispZ]],
-          accent: 'electric',
-          spectralNm: nm,
-          layer: 'trajectory',
-        });
+
+      if (c.mode === 'absorption') {
+        const contBands = 16;
+        for (let b = 0; b < contBands; b++) {
+          const nm = 395 + (b + 0.5) * (310 / contBands);
+          bodies.push({
+            id: `sp-cont-${b}`,
+            kind: 'box',
+            position: screenPoint(nm, -0.046),
+            rotation: [0, screenRot, 0],
+            scale: [0.015, 0.50, 0.085],
+            material: 'glow:electric',
+            spectralNm: nm,
+            opacity: 0.72,
+            layer: 'measuring',
+          });
+        }
+        for (const nm of [430, 540, 650]) {
+          trails.push({
+            id: `sp-cont-ray-${nm}`,
+            points: [[0, 1.25, 0], screenPoint(nm, -0.05)],
+            accent: 'electric',
+            spectralNm: nm,
+            layer: 'trajectory',
+          });
+        }
+      }
+
+      // Render ALL spectral lines (no .slice(0, 6)!) projected cleanly onto screen plane
+      c.linesNm.forEach((nm, idx) => {
+        const pos = screenPoint(nm, c.mode === 'absorption' ? -0.062 : -0.052);
+        if (c.mode !== 'absorption') {
+          trails.push({
+            id: `sp-ray-${idx}`,
+            points: [[0, 1.25, 0], pos],
+            accent: 'electric',
+            spectralNm: nm,
+            layer: 'trajectory',
+          });
+        }
         bodies.push({
           id: `sp-line-${idx}`,
           kind: 'box',
-          position: [1.99, 1.25, dispZ],
-          rotation: [0, -0.35, 0],
-          scale: [0.03, 0.52, 0.035],
-          material: 'glow:electric',
-          spectralNm: nm,
+          position: pos,
+          rotation: [0, screenRot, 0],
+          scale: [0.022, 0.52, c.mode === 'absorption' ? 0.028 : 0.032],
+          material: c.mode === 'absorption' ? 'matteObsidian' : 'glow:electric',
+          spectralNm: c.mode === 'absorption' ? undefined : nm,
           layer: 'measuring',
         });
       });
 
       const primaryNm = c.linesNm[0];
       const ePhotonEv = (CONST.h * CONST.c) / (primaryNm * 1e-9 * CONST.eV);
+      const modeLabel = c.mode === 'absorption' ? 'Absorption' : c.mode === 'mystery' ? 'Unbekannte Probe' : 'Emission';
 
       return {
         experimentId: 'nuc-spectroscopy',
@@ -1191,11 +1304,11 @@ export function createSpectroscopyRuntime(): ExperimentRuntime {
         statusBadge:
           c.mode === 'mystery'
             ? c.mysterySolved
-              ? { label: 'Gasprobe identifiziert: Helium (He)!', detail: 'Die charakteristische gelbe D₃-Linie bei 587,6 nm verrät Helium.', tone: 'ok' }
-              : { label: 'Unbekannte Gasprobe — vergleiche Linien!', detail: `Aktueller Tipp: ${c.guess} (noch nicht korrekt — prüfe 587,6 nm & 501,6 nm!)`, tone: 'warn' }
+              ? { label: 'Gasprobe identifiziert: Helium (He)!', detail: 'Die charakteristische gelbe D₃-Linie bei 587,6 nm und die grün-blaue Linie bei 501,6 nm verraten Helium.', tone: 'ok' }
+              : { label: 'Unbekannte Gasprobe — vergleiche Linien!', detail: `Aktueller Tipp: ${c.guess} (noch nicht korrekt — vergleiche gelbe & blaugrüne Linienlage mit den Referenzspektren!)`, tone: 'warn' }
             : {
                 label: `${c.mode === 'absorption' ? 'Fraunhofer-Absorption' : 'Linien-Emission'}: ${c.element} (${c.linesNm.length} Hauptlinien)`,
-                detail: `Stärkste Linie: ${c.linesNm[c.linesNm.length - 1].toFixed(1).replace('.', ',')} nm`,
+                detail: `Langwelligste Linie: ${c.linesNm[c.linesNm.length - 1].toFixed(1).replace('.', ',')} nm`,
                 tone: 'ok',
               },
         plot: {
@@ -1207,7 +1320,7 @@ export function createSpectroscopyRuntime(): ExperimentRuntime {
           yMin: 380,
           yMax: 740,
           series: [],
-          bars: c.linesNm.slice(0, 6).map((nm, i) => ({
+          bars: c.linesNm.map((nm, i) => ({
             label: `${nm.toFixed(0)} nm`,
             value: nm,
             max: 740,
@@ -1221,7 +1334,7 @@ export function createSpectroscopyRuntime(): ExperimentRuntime {
           { label: 'ΔE (λ_min)', value: ePhotonEv.toFixed(2).replace('.', ','), unit: 'eV', accent: 'lorentz' },
         ],
         causalStepIndex: c.mysterySolved || c.mode !== 'mystery' ? 2 : 1,
-        statusText: `Spektralanalyse (${c.mode}): ${c.linesNm.map((l) => `${l.toFixed(0)} nm`).slice(0, 4).join(', ')}`,
+        statusText: `Spektralanalyse (${modeLabel}): ${c.linesNm.map((l) => `${l.toFixed(0)} nm`).slice(0, 5).join(', ')}`,
         metrics: { lineCount: c.linesNm.length, primaryNm, ePhotonEv, mysterySolved: c.mysterySolved ? 1 : 0 },
       };
     },

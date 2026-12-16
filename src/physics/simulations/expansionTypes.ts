@@ -416,6 +416,7 @@ export type Expansion2DSpec = {
     gain: number;
     region: 'cutoff' | 'active' | 'saturation';
     nandOut: boolean;
+    time: number;
   };
   nyquist?: {
     fSigHz: number;

@@ -426,7 +426,7 @@ export const EXPERIMENTS_FLAGSHIP_FOUNDATIONS: ExperimentSpec[] = [
       phenomenonPrompt: 'Beobachte, wie ein leichtes $4\\,\\text{kg}$-Gewicht ein schwereres $6\\,\\text{kg}$-Gewicht mühelos ausbalanciert.',
       missionTitle: '8 kg mit maximal 2 kg ausbalancieren',
       missionInstruction: 'Stelle rechts $m_2 = 8\\,\\text{kg}$ ein und balanciere die Waage links mit $m_1 \\le 2\\,\\text{kg}$ exakt aus.',
-      checkMission: (m) => (m.balanced ?? 0) === 1 && (m.tau2Nm ?? 0) > 15,
+      checkMission: (m) => (m.balanced ?? 0) === 1 && (m.m2Kg ?? 0) >= 8 && (m.m1Kg ?? 99) <= 2,
       missionProgressText: (m) => `M₁ = ${(m.tau1Nm ?? 0).toFixed(1).replace('.', ',')} vs. M₂ = ${(m.tau2Nm ?? 0).toFixed(1).replace('.', ',')} N·m`,
       quizQuestion: 'In welchem Abstand links muss eine $2\\,\\text{kg}$-Masse sitzen, um $6\\,\\text{kg}$ bei $0{,}5\\,\\text{m}$ rechts auszubalancieren?',
       quizChoices: ['$0{,}5\\,\\text{m}$', '$1{,}5\\,\\text{m}$', '$3{,}0\\,\\text{m}$'],

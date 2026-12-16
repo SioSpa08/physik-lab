@@ -70,16 +70,16 @@ const PROMINENT_MODE_KEYS = new Set([
   'waveType',
   'planet',
   'material',
+  'motorType',
 ]);
 
 /**
  * Renders a prominent top-of-stage segmented mode switcher for experiments with multiple apparatus/view variants
  * so students and teachers never miss modes buried inside the right sidebar.
  */
-/** Escapes plain text and upgrades physics subscript notation (e.g. `F_A`, `λ_max`, `V_R`) into crisp HTML `<sub>`. */
+/** Formats badges, stage pills & readouts with full KaTeX physics notation & compound SI fractions! */
 function formatBadgeHtml(raw: string): string {
-  const esc = escapeAttr(raw);
-  return esc.replace(/([A-Za-zΔαβγλμρΦΩχθη])_([A-Za-z0-9ÄÖÜäöüß,☉⊕∞]+)/g, '$1<sub>$2</sub>');
+  return renderRichMath(raw);
 }
 
 export function renderStageModeBar(
@@ -255,7 +255,7 @@ export function renderSidebar(container: HTMLElement, searchTerm: string, onSear
   });
 }
 
-export function renderLayerDrawer(container: HTMLElement): void {
+export function renderLayerDrawer(container: HTMLElement, snap?: ExperimentSnapshot): void {
   const s = store.get();
   const ly = s.layers;
 
@@ -265,28 +265,125 @@ export function renderLayerDrawer(container: HTMLElement): void {
     { id: 'maximal', label: 'Maximal' },
   ];
 
-  const cutawayOpts: Array<{ id: CutawayMode; label: string }> = [
-    { id: 'auto', label: 'Auto' },
-    { id: 'solid', label: 'Voll' },
-    { id: 'transparent', label: 'Glas' },
-    { id: 'hidden', label: 'Aus' },
-  ];
+  // Inspect actual snapshot layers so every experiment displays ONLY relevant controls!
+  const bodies = snap?.bodies ?? [];
+  const vectors = snap?.vectors ?? [];
+  const trails = snap?.trails ?? [];
+  const annotations = snap?.annotations ?? [];
+
+  const isGlassMat = (m: string) =>
+    m === 'labGlass' || m === 'labGlassRim' || m === 'dielectricGlass' || m.startsWith('translucent:');
+  const housingBodies = bodies.filter(
+    (b) => b.layer === 'housing' || isGlassMat(b.material) || Boolean(b.autoFade)
+  );
+  const hasHousing = !snap || housingBodies.length > 0;
+  const hasGlassShell = housingBodies.some((b) => b.material === 'labGlass' || b.material === 'labGlassRim');
+  const hasOpaqueHousing = !hasGlassShell && housingBodies.some((b) => !isGlassMat(b.material));
+
+  // Glass vacuum tubes (Elektronenablenkröhre, Fadenstrahlrohr, Millikan, Photozelle, etc.)
+  // NEVER show nonsensical "Voll" — they show "Auto | Glas | Sehr klar | Aus"!
+  const cutawayOpts: Array<{ id: CutawayMode; label: string }> = hasOpaqueHousing
+    ? [
+        { id: 'auto', label: 'Auto' },
+        { id: 'solid', label: 'Voll' },
+        { id: 'transparent', label: 'Schnitt' },
+        { id: 'hidden', label: 'Aus' },
+      ]
+    : [
+        { id: 'auto', label: 'Auto' },
+        { id: 'solid', label: 'Glas' },
+        { id: 'transparent', label: 'Sehr klar' },
+        { id: 'hidden', label: 'Aus' },
+      ];
+
+  const inferVecLayer = (v: ExperimentSnapshot['vectors'][number]) => {
+    if (v.layer) return v.layer;
+    if (v.accent === 'electric' || v.accent === 'magnetic') return 'fieldVectors';
+    if (v.accent === 'motion') return 'kinematicVectors';
+    return 'forceVectors';
+  };
+
+  const uniqueTex = (list: Array<string | undefined>, max = 3): string => {
+    const out: string[] = [];
+    for (const raw of list) {
+      if (!raw) continue;
+      if (!out.includes(raw)) out.push(raw);
+      if (out.length >= max) break;
+    }
+    return out.length > 0 ? ` ($${out.join(',\\, ')}$)` : '';
+  };
+
+  const forceVecs = vectors.filter((v) => inferVecLayer(v) === 'forceVectors');
+  const fieldVecs = vectors.filter((v) => inferVecLayer(v) === 'fieldVectors');
+  const kinVecs = vectors.filter((v) => inferVecLayer(v) === 'kinematicVectors');
+  const hasTrails = !snap || trails.length > 0;
+  const hasMicro = !snap || bodies.some((b) => b.layer === 'micro');
+  const hasMeasuring =
+    !snap ||
+    bodies.some((b) => b.layer === 'measuring') ||
+    trails.some((tr) => tr.layer === 'measuring');
+  const hasVectorLabels = !snap || vectors.some((v) => Boolean(v.label));
+  const hasAnnotations = !snap || annotations.length > 0;
 
   const toggles: Array<{
     key: keyof typeof ly;
     label: string;
     swatch?: string;
+    present: boolean;
   }> = [
-    { key: 'showForces', label: 'Kraftvektoren ($\\vec{F}_{\\text{el}}, \\vec{F}_{\\text{L}}, \\vec{F}_{\\text{G}}$)', swatch: ACCENTS.forceEl.hex },
-    { key: 'showFields', label: 'Felder & Äquipotentiale ($\\vec{E}, \\vec{B}$)', swatch: ACCENTS.electric.hex },
-    { key: 'showKinematics', label: 'Geschwindigkeit ($\\vec{v}, \\vec{v}_x, \\vec{v}_y$)', swatch: ACCENTS.motion.hex },
-    { key: 'showTrajectories', label: 'Strahl- & Bahnkurven', swatch: ACCENTS.electron.hex },
-    { key: 'showMicro', label: 'Mikro-Effekte (Glühwolke, Teilchen)', swatch: ACCENTS.magnetic.hex },
-    { key: 'showMeasuring', label: 'Messraster, Achsen & Tangenten', swatch: ACCENTS.neutral.hex },
-    { key: 'showVectorLabels', label: 'Vektor-Beschriftungen (KaTeX)' },
-    { key: 'showAnnotations', label: 'Bauteil-Labels (Anklickbar)' },
-    { key: 'showLegend', label: 'Koordinaten- & Vektorlegende' },
+    {
+      key: 'showForces',
+      label: `Kraftvektoren${uniqueTex(forceVecs.map((v) => v.label))}`,
+      swatch: ACCENTS.forceEl.hex,
+      present: !snap || forceVecs.length > 0,
+    },
+    {
+      key: 'showFields',
+      label: `Feldvektoren${uniqueTex(fieldVecs.map((v) => v.label))}`,
+      swatch: ACCENTS.electric.hex,
+      present: !snap || fieldVecs.length > 0,
+    },
+    {
+      key: 'showKinematics',
+      label: `Bewegungsvektoren${uniqueTex(kinVecs.map((v) => v.label))}`,
+      swatch: ACCENTS.motion.hex,
+      present: !snap || kinVecs.length > 0,
+    },
+    {
+      key: 'showTrajectories',
+      label: 'Bahn- & Strahlkurven',
+      swatch: ACCENTS.electron.hex,
+      present: hasTrails,
+    },
+    {
+      key: 'showMicro',
+      label: 'Mikro-Ebene (Teilchen / Atome)',
+      swatch: ACCENTS.magnetic.hex,
+      present: hasMicro,
+    },
+    {
+      key: 'showMeasuring',
+      label: 'Messskalen, Hilfslinien & Raster',
+      swatch: ACCENTS.neutral.hex,
+      present: hasMeasuring,
+    },
+    {
+      key: 'showVectorLabels',
+      label: 'Vektor-Beschriftungen (KaTeX)',
+      present: hasVectorLabels,
+    },
+    {
+      key: 'showAnnotations',
+      label: 'Bauteil-Labels (Anklickbar)',
+      present: hasAnnotations,
+    },
+    {
+      key: 'showLegend',
+      label: 'Koordinaten- & Vektorlegende',
+      present: true,
+    },
   ];
+  const visibleToggles = toggles.filter((t) => t.present);
 
   setSafeHtml(
     container,
@@ -308,22 +405,26 @@ export function renderLayerDrawer(container: HTMLElement): void {
       </div>
     </div>
 
-    <div>
-      <div class="layer-section-title">Gehäuse</div>
-      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;">
-        ${cutawayOpts
-          .map(
-            (o) =>
-              `<button class="layer-preset-btn ${ly.cutawayMode === o.id ? 'active' : ''}" data-cutaway="${o.id}">${o.label}</button>`
-          )
-          .join('')}
-      </div>
-    </div>
+    ${
+      hasHousing
+        ? `<div>
+            <div class="layer-section-title">${hasOpaqueHousing ? 'Gehäuse & Schnitt' : 'Glaskolben / Hülle'}</div>
+            <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;">
+              ${cutawayOpts
+                .map(
+                  (o) =>
+                    `<button class="layer-preset-btn ${ly.cutawayMode === o.id ? 'active' : ''}" data-cutaway="${o.id}">${o.label}</button>`
+                )
+                .join('')}
+            </div>
+          </div>`
+        : ''
+    }
 
     <div>
-      <div class="layer-section-title">Einblenden</div>
+      <div class="layer-section-title">Aktive Ebenen</div>
       <div class="layer-check-list">
-        ${toggles
+        ${visibleToggles
           .map(
             (t) => `<label class="layer-check-item">
               <span class="layer-check-left">
@@ -416,9 +517,9 @@ export function renderCoordLegend(container: HTMLElement, snap: ExperimentSnapsh
     container,
     `
     <div class="coord-axes-row">
-      <span>${axes.xAxis}</span>
-      <span>${axes.yAxis}</span>
-      ${axes.zAxis ? `<span>${axes.zAxis}</span>` : ''}
+      <span>${formatBadgeHtml(axes.xAxis)}</span>
+      <span>${formatBadgeHtml(axes.yAxis)}</span>
+      ${axes.zAxis ? `<span>${formatBadgeHtml(axes.zAxis)}</span>` : ''}
     </div>
     ${
       legendEntries.length > 0
@@ -469,7 +570,7 @@ export function renderVectorInspectorPopover(container: HTMLElement, snap: Exper
       vec.magnitudeText
         ? `<div style="display:flex;justify-content:space-between;align-items:baseline;font-size:11.5px;">
             <span style="color:var(--text-secondary);">Aktueller Betrag</span>
-            <span class="mono" style="color:${acc.hex};font-weight:600;">${vec.magnitudeText}</span>
+            <span class="mono" style="color:${acc.hex};font-weight:600;">${formatBadgeHtml(vec.magnitudeText)}</span>
           </div>`
         : ''
     }
@@ -962,7 +1063,7 @@ export function renderTelemetryStrip(container: HTMLElement, snap: ExperimentSna
         <div class="telemetry-label">${renderRichMath(r.label)}</div>
         <div class="telemetry-val">
           <span class="telemetry-dot" style="background:${dotColor}"></span>
-          <span>${r.value}</span>
+          <span>${r.value.includes('$') ? renderRichMath(r.value) : formatBadgeHtml(r.value)}</span>
           ${
             unitTex
               ? `<span class="telemetry-unit ${derived ? 'has-si-tip' : ''}" ${derived ? `title="${escapeAttr(derived.plainTooltip)}"` : ''}>${katexToHtml(unitTex, false)}</span>`
@@ -1018,7 +1119,7 @@ export function renderActiveConfigStrip(container: HTMLElement): void {
         ${items
           .map(
             (it) =>
-              `<span class="active-config-item"><span class="active-config-key">${renderRichMath(it.label)}</span><span class="mono active-config-val">${it.val}</span></span>`
+              `<span class="active-config-item"><span class="active-config-key">${renderRichMath(it.label)}</span><span class="mono active-config-val">${renderRichMath(it.val)}</span></span>`
           )
           .join('')}
       </div>`
@@ -1056,7 +1157,7 @@ export function renderActiveConfigStrip(container: HTMLElement): void {
       ${items
         .map(
           (it) =>
-            `<span class="active-config-item"><span class="active-config-key">${renderRichMath(it.label)}</span><span class="mono active-config-val">${it.val}</span></span>`
+            `<span class="active-config-item"><span class="active-config-key">${renderRichMath(it.label)}</span><span class="mono active-config-val">${renderRichMath(it.val)}</span></span>`
         )
         .join('')}
     </div>`

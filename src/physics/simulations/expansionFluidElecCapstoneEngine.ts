@@ -343,17 +343,20 @@ export function createMagnusRuntime(): ExperimentRuntime {
   let t = 0;
 
   const calc = (params: ParamValues) => {
+    const rawBody = str(params, 'bodyType', 'soccer');
+    const bodyType: 'soccer' | 'tennis' | 'flettner' =
+      rawBody === 'tennis' || rawBody === 'flettner' ? rawBody : 'soccer';
     const vMs = Math.max(8, Math.min(40, num(params, 'vMs', 24)));
     const spinRpm = Math.max(-1800, Math.min(1800, num(params, 'spinRpm', 750)));
-    const radiusM = 0.11; // standard soccer ball r = 11 cm
-    const massKg = 0.43;
+    const radiusM = bodyType === 'tennis' ? 0.0335 : bodyType === 'flettner' ? 0.14 : 0.11;
+    const massKg = bodyType === 'tennis' ? 0.058 : bodyType === 'flettner' ? 0.85 : 0.43;
     const rho = 1.225;
     const omega = (spinRpm * 2 * Math.PI) / 60;
-    // Exact Magnus lift force F_M = S * (omega x v) ≈ (4/3)*pi^2 * rho * r^3 * f_spin * v * cl_spin
+    // Exact Magnus lift force F_M ∝ ω × v: with v = +x and ω = +y, ω × v = -z!
     const spinParam = (Math.abs(omega) * radiusM) / Math.max(1, vMs);
-    const cL = Math.min(0.55, 0.85 * spinParam);
-    const area = Math.PI * radiusM * radiusM;
-    const fMagnusN = Math.sign(spinRpm) * 0.5 * rho * area * vMs * vMs * cL;
+    const cL = bodyType === 'flettner' ? Math.min(1.8, 1.9 * spinParam) : Math.min(0.55, 0.85 * spinParam);
+    const area = bodyType === 'flettner' ? 2 * radiusM * 0.42 : Math.PI * radiusM * radiusM;
+    const fMagnusN = -Math.sign(spinRpm) * 0.5 * rho * area * vMs * vMs * cL;
     const flightTime = 22 / vMs; // 22 m free-kick distance
     const deflectM = 0.5 * (fMagnusN / massKg) * flightTime * flightTime;
 
@@ -365,7 +368,7 @@ export function createMagnusRuntime(): ExperimentRuntime {
       const z = 0.5 * (fMagnusN / massKg) * dtF * dtF;
       pts.push([x, z]);
     }
-    return { vMs, spinRpm, omega, fMagnusN, deflectM, flightTime, pts };
+    return { bodyType, vMs, spinRpm, omega, fMagnusN, deflectM, flightTime, pts };
   };
 
   return {
@@ -377,36 +380,50 @@ export function createMagnusRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
-      const frac = (t * 0.65) % 1;
+      // Couple flight animation speed directly to vMs (real time scaled ~1.4x for clarity)
+      const frac = (t / Math.max(0.45, c.flightTime * 1.45)) % 1;
       const ballX = -2.6 + frac * 5.2;
-      const ballZ = (c.deflectM / 4.5) * frac * frac * 1.8;
-      const ballY = 0.35 + Math.sin(frac * Math.PI) * 1.15;
+      const ballZ = Math.max(-2.1, Math.min(2.1, (c.deflectM / 4.5) * frac * frac * 1.8));
+      // True parabolic vertical gravity trajectory: y = y0 + 4*h_max*f*(1-f)
+      const ballY = 0.28 + 4 * 1.15 * frac * (1 - frac);
+      // Positive Y rotation matches right-hand rule ω = +y when spinRpm > 0!
+      const spinAngle = t * (c.spinRpm / 60) * 1.8;
+      const ballR = c.bodyType === 'tennis' ? 0.15 : c.bodyType === 'flettner' ? 0.20 : 0.22;
 
       const bodies: SceneBody3D[] = [
-        // Pitch turf / lab wind-tunnel base with goal frame at x = +2.7
-        { id: 'mg-base', kind: 'box', position: [0, 0.04, 0], scale: [6.4, 0.08, 3.8], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'mg-line-start', kind: 'box', position: [-2.6, 0.085, 0], scale: [0.05, 0.01, 3.4], material: 'ceramicWhite', layer: 'measuring' },
-        { id: 'mg-line-goal', kind: 'box', position: [2.6, 0.085, 0], scale: [0.05, 0.01, 3.4], material: 'ceramicWhite', layer: 'measuring' },
-        // Goal posts + crossbar + wall markers
+        { id: 'mg-base', kind: 'box', position: [0, 0.04, 0], scale: [6.4, 0.08, 4.4], material: 'matteObsidian', layer: 'apparatus' },
+        { id: 'mg-line-start', kind: 'box', position: [-2.6, 0.085, 0], scale: [0.05, 0.01, 4.0], material: 'ceramicWhite', layer: 'measuring' },
+        { id: 'mg-line-goal', kind: 'box', position: [2.6, 0.085, 0], scale: [0.05, 0.01, 4.0], material: 'ceramicWhite', layer: 'measuring' },
         { id: 'mg-post-l', kind: 'cylinder', position: [2.6, 0.85, -1.2], scale: [0.07, 1.6, 0.07], material: 'ceramicWhite', layer: 'apparatus' },
         { id: 'mg-post-r', kind: 'cylinder', position: [2.6, 0.85, 1.2], scale: [0.07, 1.6, 0.07], material: 'ceramicWhite', layer: 'apparatus' },
         { id: 'mg-crossbar', kind: 'cylinder', position: [2.6, 1.65, 0], rotation: [Math.PI / 2, 0, 0], scale: [0.07, 2.48, 0.07], material: 'ceramicWhite', layer: 'apparatus' },
-        // Defender wall barrier midway
         { id: 'mg-wall-1', kind: 'cylinder', position: [-0.2, 0.72, -0.25], scale: [0.16, 1.32, 0.16], material: 'darkSteel', layer: 'apparatus' },
         { id: 'mg-wall-2', kind: 'cylinder', position: [-0.2, 0.72, 0.12], scale: [0.16, 1.32, 0.16], material: 'darkSteel', layer: 'apparatus' },
         { id: 'mg-wall-3', kind: 'cylinder', position: [-0.2, 0.72, 0.48], scale: [0.16, 1.32, 0.16], material: 'darkSteel', layer: 'apparatus' },
-        // Spinning ball + equatorial seam ring + spin marker dot
-        { id: 'mg-ball', kind: 'sphere', position: [ballX, ballY, ballZ], rotation: [0, -t * (c.spinRpm / 60) * 1.4, 0], scale: [0.22, 0.22, 0.22], material: 'ceramicWhite', layer: 'apparatus' },
-        { id: 'mg-ball-band', kind: 'torus', position: [ballX, ballY, ballZ], rotation: [Math.PI / 2, 0, -t * (c.spinRpm / 60) * 1.4], scale: [0.22, 0.22, 0.22], material: 'enamelRed', layer: 'apparatus' },
-        { id: 'mg-ball-dot', kind: 'sphere', position: [ballX + Math.cos(t * 10) * 0.22, ballY, ballZ + Math.sin(t * 10) * 0.22], scale: [0.05, 0.05, 0.05], material: 'glow:lorentz', layer: 'micro' },
-        { id: 'mg-launcher', kind: 'cylinder', position: [-2.8, 0.32, 0], rotation: [0, 0, Math.PI / 2], scale: [0.22, 0.45, 0.22], material: 'brushedAlu', layer: 'apparatus' },
+        // Spinning ball or Flettner rotor cylinder matching exact spinAngle!
+        {
+          id: 'mg-ball',
+          kind: c.bodyType === 'flettner' ? 'cylinder' : 'sphere',
+          position: [ballX, ballY, ballZ],
+          rotation: [0, spinAngle, 0],
+          scale: c.bodyType === 'flettner' ? [ballR, 0.56, ballR] : [ballR, ballR, ballR],
+          material: c.bodyType === 'tennis' ? 'glow:motion' : c.bodyType === 'flettner' ? 'brushedAlu' : 'ceramicWhite',
+          layer: 'apparatus',
+        },
+        { id: 'mg-ball-band', kind: 'torus', position: [ballX, ballY, ballZ], rotation: [Math.PI / 2, 0, 0], scale: [ballR * 1.01, ballR * 1.01, ballR * 1.01], material: 'enamelRed', layer: 'apparatus' },
+        { id: 'mg-ball-dot', kind: 'sphere', position: [ballX + Math.cos(spinAngle) * ballR, ballY, ballZ - Math.sin(spinAngle) * ballR], scale: [0.05, 0.05, 0.05], material: 'glow:lorentz', layer: 'micro' },
+        { id: 'mg-launcher', kind: 'cylinder', position: [-2.8, 0.28, 0], rotation: [0, 0, Math.PI / 2], scale: [0.22, 0.45, 0.22], material: 'brushedAlu', layer: 'apparatus' },
       ];
 
       const traj3d: Vec3[] = c.pts.map(([x, z], idx) => {
         const f = idx / (c.pts.length - 1);
-        return [-2.6 + (x / 22) * 5.2, 0.35 + Math.sin(f * Math.PI) * 1.15, (z / 4.5) * 1.8];
+        return [-2.6 + (x / 22) * 5.2, 0.28 + 4 * 1.15 * f * (1 - f), Math.max(-2.1, Math.min(2.1, (z / 4.5) * 1.8))];
       });
-      const straightRef: Vec3[] = [[-2.6, 0.35, 0], [0, 1.5, 0], [2.6, 0.35, 0]];
+      const straightRef: Vec3[] = [];
+      for (let i = 0; i <= 20; i++) {
+        const f = i / 20;
+        straightRef.push([-2.6 + f * 5.2, 0.28 + 4 * 1.15 * f * (1 - f), 0]);
+      }
 
       return {
         experimentId: 'fluid-magnus',
@@ -482,16 +499,20 @@ export function createPnDiodeRuntime(): ExperimentRuntime {
     const uDiff = 0.7; // Si built-in potential ~0.7 V
     // Depletion width W ∝ sqrt((U_D - U) / N_doping)
     const depletionNm = Math.max(15, (420 / Math.sqrt(dopingRel)) * Math.sqrt(Math.max(0.02, uDiff - Math.min(0.68, biasV))));
-    // Exact Shockley diode equation with series resistance limit (10 Ohm)
+    // Exact Shockley silicon diode equation calibrated to textbook 0.70 V knee with series resistance
     const uT = 0.02585; // thermal voltage kT/e at 300 K
-    const iRawMa = 1e-9 * (Math.exp(Math.min(32, biasV / (1.5 * uT))) - 1);
-    const currentMa = biasV <= 0 ? -0.001 : Math.min(180, iRawMa / (1 + iRawMa * 0.005));
-    const conducting = biasV > 0.58;
+    const evalSiCurrentMa = (u: number): number => {
+      if (u <= 0) return -0.001;
+      const iRaw = 1e-7 * (Math.exp(Math.min(34, u / (1.5 * uT))) - 1);
+      return Math.min(180, iRaw / (1 + iRaw * 0.006));
+    };
+    const currentMa = evalSiCurrentMa(biasV);
+    const conducting = biasV >= 0.62;
     // Full-wave bridge rectifier (100 Hz ripple) with load R = 200 Ohm: ΔU_Brumm ≈ I_load / (2*f*C)
     const uPeak = 12 - 1.4; // 12 V AC minus 2*0.7 V diode drops
     const iLoadA = uPeak / 200;
     const rippleV = capUf < 5 ? uPeak : Math.min(uPeak, iLoadA / (100 * capUf * 1e-6));
-    return { mode, biasV, dopingRel, capUf, depletionNm, currentMa, rippleV, conducting };
+    return { mode, biasV, dopingRel, capUf, depletionNm, currentMa, rippleV, conducting, evalSiCurrentMa };
   };
 
   return {
@@ -504,10 +525,9 @@ export function createPnDiodeRuntime(): ExperimentRuntime {
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
       const ivCurve: Array<[number, number]> = [];
-      for (let i = 0; i <= 50; i++) {
-        const u = -2.0 + (i / 50) * 3.1;
-        const ir = 1e-9 * (Math.exp(Math.min(32, u / (1.5 * 0.02585))) - 1);
-        ivCurve.push([u, u <= 0 ? 0 : Math.min(150, ir / (1 + ir * 0.005))]);
+      for (let i = 0; i <= 60; i++) {
+        const u = -2.0 + (i / 60) * 3.1;
+        ivCurve.push([u, u <= 0 ? 0 : Math.min(150, c.evalSiCurrentMa(u))]);
       }
 
       return {
@@ -631,13 +651,13 @@ export function createTransistorRuntime(): ExperimentRuntime {
           kind: 'expansion2D',
           title: c.mode === 'nand' ? 'CMOS / NMOS NAND-Logikgatter (Vom Transistor zum Prozessor!)' : 'n-MOSFET: Kennlinienfeld, Arbeitspunkt & Spannungsverstärkung',
           variant: 'transistor',
-          transistor: { ...c },
+          transistor: { ...c, time: t },
         },
         statusBadge:
           c.mode === 'nand'
             ? { label: `NAND(${c.vInA ? '1' : '0'}, ${c.vInB ? '1' : '0'}) = ${c.nandOut ? '1 (HIGH +5 V)' : '0 (LOW 0 V)'}`, detail: 'Nur wenn beide Transistoren A und B leiten, wird Ausgang Y auf Masse gezogen!', tone: c.nandOut ? 'ok' : 'warn' }
             : {
-                label: c.region === 'cutoff' ? 'Sperrbereich (AUS · U_GS < 1,4 V)' : c.region === 'active' ? `Verstärker-Arbeitspunkt (|V_u| = ${c.gain.toFixed(1).replace('.', ',')}×)` : 'Sättigung (Schalter EIN · U_out ≈ 0,2 V)',
+                label: c.region === 'cutoff' ? 'Sperrbereich (AUS · U_GS < 1,4 V)' : c.region === 'active' ? `Sättigungsbereich (Verstärker · |V_u| = ${c.gain.toFixed(1).replace('.', ',')}×)` : 'Triodenbereich (Schalter EIN · U_DS ≈ 0,2 V)',
                 detail: `I_D = ${c.iDrainMa.toFixed(1).replace('.', ',')} mA · U_out = ${c.vOutV.toFixed(2).replace('.', ',')} V`,
                 tone: c.region === 'active' ? 'ok' : 'neutral',
               },
@@ -659,7 +679,7 @@ export function createTransistorRuntime(): ExperimentRuntime {
           { label: c.mode === 'nand' ? 'NAND Y' : 'Verstärkung', value: c.mode === 'nand' ? (c.nandOut ? '1' : '0') : `${c.gain.toFixed(1).replace('.', ',')}×`, unit: '', accent: 'lorentz' },
         ],
         causalStepIndex: c.mode === 'nand' ? 2 : c.region === 'active' ? 2 : 1,
-        statusText: c.mode === 'nand' ? `A=${c.vInA ? 1 : 0}, B=${c.vInB ? 1 : 0} → NAND = ${c.nandOut ? 1 : 0}` : `MOSFET (${c.region}): U_GS = ${c.vGateV.toFixed(2).replace('.', ',')} V → U_out = ${c.vOutV.toFixed(2).replace('.', ',')} V`,
+        statusText: c.mode === 'nand' ? `A=${c.vInA ? 1 : 0}, B=${c.vInB ? 1 : 0} → NAND = ${c.nandOut ? 1 : 0}` : `MOSFET (${c.region === 'cutoff' ? 'Sperrbereich' : c.region === 'active' ? 'Sättigungsbereich' : 'Triodenbereich'}): U_GS = ${c.vGateV.toFixed(2).replace('.', ',')} V → U_out = ${c.vOutV.toFixed(2).replace('.', ',')} V`,
         metrics: { vOutV: c.vOutV, iDrainMa: c.iDrainMa, gain: c.gain, nandOut: c.nandOut ? 1 : 0 },
       };
     },
@@ -751,26 +771,29 @@ export function createPidLoopRuntime(): ExperimentRuntime {
   let value = 0;
   let vel = 0;
   let integral = 0;
-  let prevErr = 10;
   let peakVal = 0;
   let output = 0;
+  let lastPlant = 'drone';
   let history: Array<[number, number]> = [[0, 0]];
+
+  const resetState = (plant: string) => {
+    lastPlant = plant;
+    t = 0;
+    value = plant === 'thermal' ? 20 : 0;
+    vel = 0;
+    integral = 0;
+    peakVal = value;
+    output = 0;
+    history = [[0, value]];
+  };
 
   return {
     reset(params) {
-      t = 0;
-      const plant = str(params, 'plant', 'drone');
-      const sp = num(params, 'setpoint', plant === 'thermal' ? 60 : 10);
-      value = plant === 'thermal' ? 20 : 0;
-      vel = 0;
-      integral = 0;
-      prevErr = sp - value;
-      peakVal = value;
-      output = 0;
-      history = [[0, value]];
+      resetState(str(params, 'plant', 'drone'));
     },
     step(dt, params) {
       const plant = str(params, 'plant', 'drone') === 'thermal' ? 'thermal' : 'drone';
+      if (plant !== lastPlant) resetState(plant);
       const kp = Math.max(0, Math.min(12, num(params, 'kp', 3.2)));
       const ki = Math.max(0, Math.min(5, num(params, 'ki', 0.8)));
       const kd = Math.max(0, Math.min(6, num(params, 'kd', 2.4)));
@@ -781,8 +804,8 @@ export function createPidLoopRuntime(): ExperimentRuntime {
       for (let i = 0; i < sub; i++) {
         const err = setpoint - value;
         integral = Math.max(-50, Math.min(50, integral + err * h));
-        const deriv = (err - prevErr) / h;
-        prevErr = err;
+        // Derivative-on-measurement (-vel) prevents artificial derivative kick when changing setpoint!
+        const deriv = -vel;
         output = Math.max(-35, Math.min(45, kp * err + ki * integral + kd * deriv));
 
         if (plant === 'drone') {
@@ -996,23 +1019,31 @@ export function createCapAuroraRuntime(): ExperimentRuntime {
       const c = calc(params);
       const earthY = 1.65;
       const earthR = 0.85;
+      const dipoleTilt = 0.18; // ~10.3° geomagnetic dipole tilt relative to vertical!
+      const cosT = Math.cos(dipoleTilt);
+      const sinT = Math.sin(dipoleTilt);
+      const tiltVec = (lx: number, ly: number, lz: number): Vec3 => [
+        lx * cosT - ly * sinT,
+        earthY + lx * sinT + ly * cosT,
+        lz,
+      ];
       const ovalR = 0.34 + (c.kpIndex / 9) * 0.28; // Stronger storm pushes Aurora oval equatorward!
+      const ovalCap = Math.sqrt(Math.max(0.1, earthR * earthR - ovalR * ovalR)) + 0.05;
       const primaryNm = c.altitudeKm > 185 ? 630 : c.altitudeKm < 105 ? 428 : 558;
 
       const bodies: SceneBody3D[] = [
         { id: 'aur-base', kind: 'cylinder', position: [0, 0.06, 0], scale: [2.2, 0.12, 2.2], material: 'matteObsidian', layer: 'apparatus' },
-        { id: 'aur-stand', kind: 'cylinder', position: [0, 0.42, 0], scale: [0.09, 0.65, 0.09], material: 'darkSteel', layer: 'apparatus' },
-        // Earth globe + polar ice caps + equatorial ring
-        { id: 'aur-earth', kind: 'sphere', position: [0, earthY, 0], rotation: [0, t * 0.25, 0.2], scale: [earthR, earthR, earthR], material: 'enamelBlue', layer: 'apparatus' },
+        // Grounded pedestal from base top (0.12) directly into Earth south pole (earthY - earthR = 0.80)
+        { id: 'aur-stand', kind: 'cylinder', position: [0, 0.46, 0], scale: [0.09, 0.68, 0.09], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'aur-earth', kind: 'sphere', position: [0, earthY, 0], rotation: [0, t * 0.25, dipoleTilt], scale: [earthR, earthR, earthR], material: 'enamelBlue', layer: 'apparatus' },
         { id: 'aur-atmo', kind: 'sphere', position: [0, earthY, 0], scale: [earthR * 1.08, earthR * 1.08, earthR * 1.08], material: 'translucent:magnetic', opacity: 0.2, layer: 'housing' },
-        // Glowing Northern & Southern Auroral Ovals colored by exact spectral emission line!
-        { id: 'aur-oval-n', kind: 'torus', position: [0, earthY + Math.sqrt(Math.max(0.1, earthR * earthR - ovalR * ovalR)) + 0.06, 0], rotation: [Math.PI / 2, 0, 0], scale: [ovalR, ovalR, 0.45], material: 'glow:motion', spectralNm: primaryNm, layer: 'micro' },
-        { id: 'aur-oval-s', kind: 'torus', position: [0, earthY - Math.sqrt(Math.max(0.1, earthR * earthR - ovalR * ovalR)) - 0.06, 0], rotation: [Math.PI / 2, 0, 0], scale: [ovalR, ovalR, 0.45], material: 'glow:motion', spectralNm: primaryNm, layer: 'micro' },
-        // Internal dipole magnet axis indicator
-        { id: 'aur-axis', kind: 'cylinder', position: [0, earthY, 0], rotation: [0, 0, 0.18], scale: [0.04, earthR * 2.55, 0.04], material: 'brushedAlu', layer: 'measuring' },
+        // Glowing Northern & Southern Auroral Ovals tilted cleanly along geomagnetic dipole axis!
+        { id: 'aur-oval-n', kind: 'torus', position: tiltVec(0, ovalCap, 0), rotation: [Math.PI / 2, -dipoleTilt, 0], scale: [ovalR, ovalR, 0.45], material: 'glow:motion', spectralNm: primaryNm, layer: 'micro' },
+        { id: 'aur-oval-s', kind: 'torus', position: tiltVec(0, -ovalCap, 0), rotation: [Math.PI / 2, -dipoleTilt, 0], scale: [ovalR, ovalR, 0.45], material: 'glow:motion', spectralNm: primaryNm, layer: 'micro' },
+        { id: 'aur-axis', kind: 'cylinder', position: [0, earthY, 0], rotation: [0, 0, dipoleTilt], scale: [0.04, earthR * 2.55, 0.04], material: 'brushedAlu', layer: 'measuring' },
       ];
 
-      // 8 Dipole magnetic field lines (r = L * cos^2(lambda)) + 4 spiraling solar-wind particles!
+      // 8 Dipole magnetic field lines (r = L * cos^2(lambda)) tilted with dipole axis!
       const trails: Trail3D[] = [];
       for (let k = 0; k < 8; k++) {
         const phi = (k * Math.PI) / 4;
@@ -1020,22 +1051,20 @@ export function createCapAuroraRuntime(): ExperimentRuntime {
         for (let i = 0; i <= 28; i++) {
           const lam = -1.25 + (i / 28) * 2.5;
           const r = 2.35 * Math.cos(lam) * Math.cos(lam);
-          pts.push([Math.cos(phi) * r * Math.cos(lam), earthY + r * Math.sin(lam), Math.sin(phi) * r * Math.cos(lam)]);
+          pts.push(tiltVec(Math.cos(phi) * r * Math.cos(lam), r * Math.sin(lam), Math.sin(phi) * r * Math.cos(lam)));
         }
         trails.push({ id: `aur-dipole-${k}`, points: pts, accent: 'magnetic', layer: 'fieldVectors' });
       }
 
-      // Spiraling electron/proton beam guided along field line into northern polar cusp!
+      // Spiraling electron/proton beam guided along tilted field line into northern polar cusp!
       const spiralPts: Vec3[] = [];
       for (let i = 0; i <= 48; i++) {
         const u = i / 48;
         const lam = -0.3 + u * 1.48;
         const rBase = 2.35 * Math.cos(lam) * Math.cos(lam);
-        const cx = rBase * Math.cos(lam);
-        const cy = earthY + rBase * Math.sin(lam);
         const gyr = 0.08 * (1 - u * 0.65);
         const ang = u * 26 - t * 8;
-        spiralPts.push([cx + Math.cos(ang) * gyr, cy, Math.sin(ang) * gyr]);
+        spiralPts.push(tiltVec(rBase * Math.cos(lam) + Math.cos(ang) * gyr, rBase * Math.sin(lam), Math.sin(ang) * gyr));
       }
       trails.push({ id: 'aur-spiral', points: spiralPts, accent: 'electron', layer: 'trajectory' });
 
@@ -1055,6 +1084,11 @@ export function createCapAuroraRuntime(): ExperimentRuntime {
         });
       }
 
+      // Altitude-dependent relative emission intensity of N₂⁺ (428 nm), atomic O (557.7 nm), atomic O (630 nm)
+      const intN2 = Math.round(100 * Math.exp(-Math.pow((c.altitudeKm - 95) / 28, 2)));
+      const intOGreen = Math.round(100 * Math.exp(-Math.pow((c.altitudeKm - 125) / 45, 2)));
+      const intORed = Math.round(100 * Math.exp(-Math.pow((c.altitudeKm - 230) / 55, 2)));
+
       return {
         experimentId: 'cap-aurora',
         time: t,
@@ -1070,33 +1104,33 @@ export function createCapAuroraRuntime(): ExperimentRuntime {
           { id: 'spiral', label: 'Magnetische Flasche', position: [2.6, 2.2, 2.2], target: [1.2, earthY + 0.4, 0] },
         ],
         annotations: [
-          { id: 'ann-aur-n', position: [0, earthY + 1.05, 0], title: `Aurora-Oval (${c.altitudeKm} km · ${primaryNm} nm)`, detail: 'Angeregte O₂- und N₂-Atome senden beim Rückfall charakteristisches grünes (558 nm) oder rotes (630 nm) Licht aus!' },
+          { id: 'ann-aur-n', position: tiltVec(0, earthR + 0.22, 0), title: `Aurora-Oval (${c.altitudeKm} km · ${primaryNm} nm)`, detail: 'Angeregte Sauerstoffatome (O) senden grünes (557,7 nm) oder rotes (630,0 nm) Licht aus; N₂⁺ leuchtet blau-violett (427,8 nm)!' },
         ],
         coordinateLegend: { xAxis: '+x: Sonnenwind →', yAxis: '+y: Erdachse (Dipol)', zAxis: '+z: Magnetosphäre' },
         view2D: {
           kind: 'expansion2D',
-          title: 'Polarlichter (Aurora): O₂- & N₂-Emissionsspektrum nach Atmosphärenhöhe',
+          title: 'Polarlichter (Aurora): Atomares O- & N₂⁺-Emissionsspektrum nach Atmosphärenhöhe',
           variant: 'capAurora2d',
           capAurora2d: { ...c },
         },
         statusBadge: {
-          label: `Kp = ${c.kpIndex} · ${c.altitudeKm} km Höhe (${primaryNm} nm ${primaryNm === 558 ? 'O₂-Grün' : primaryNm === 630 ? 'O-Rot' : 'N₂-Violett'})`,
+          label: `Kp = ${c.kpIndex} · ${c.altitudeKm} km Höhe (${primaryNm} nm ${primaryNm === 558 ? 'O-Grün' : primaryNm === 630 ? 'O-Rot' : 'N₂⁺-Violett'})`,
           detail: c.stormLevel,
           tone: c.kpIndex >= 7 ? 'alert' : c.kpIndex >= 5 ? 'warn' : 'ok',
         },
         plot: {
-          title: 'Emissionslinien-Wellenlängen im Polarlicht [nm]',
+          title: `Relative Emissionsintensität in ${c.altitudeKm} km Höhe [%]`,
           xLabel: 'Übergang',
-          yLabel: 'λ [nm]',
+          yLabel: 'Intensität [%]',
           xMin: 0,
           xMax: 4,
-          yMin: 380,
-          yMax: 700,
+          yMin: 0,
+          yMax: 105,
           series: [],
           bars: [
-            { label: 'N₂⁺ (428)', value: 427.8, max: 700, accent: 'magnetic' },
-            { label: 'O₂ (558)', value: 557.7, max: 700, accent: 'motion' },
-            { label: 'O (630)', value: 630.0, max: 700, accent: 'lorentz' },
+            { label: 'N₂⁺ 428 nm', value: intN2, max: 100, accent: 'magnetic' },
+            { label: 'O 558 nm', value: intOGreen, max: 100, accent: 'motion' },
+            { label: 'O 630 nm', value: intORed, max: 100, accent: 'lorentz' },
           ],
         },
         readouts: [
@@ -1298,6 +1332,12 @@ export function createCapCernRuntime(): ExperimentRuntime {
         muon: 'Gekrümmte Tracker-Spur + durchdringt ECAL & HCAL bis in die äußeren Myonkammern!',
         neutron: 'KEINE Tracker-Spur, kaum ECAL, aber großer hadronischer Schauer im HCAL!',
       };
+      const deParticle: Record<'electron' | 'photon' | 'muon' | 'neutron', string> = {
+        electron: 'Elektron (e⁻)',
+        photon: 'Photon (γ)',
+        muon: 'Myon (μ⁻)',
+        neutron: 'Neutron (n)',
+      };
 
       return {
         experimentId: 'cap-cern-detector',
@@ -1330,8 +1370,8 @@ export function createCapCernRuntime(): ExperimentRuntime {
           c.particle === 'mystery'
             ? c.solved
               ? { label: 'Richtig identifiziert: Myon (μ⁻)!', detail: sigDesc.muon, tone: 'ok' }
-              : { label: 'Unbekannte Spur im Detektor — prüfe Schichten!', detail: `Aktueller Tipp: ${c.guess} (noch falsch — beachte Tracker + äußere Myonkammer!)`, tone: 'warn' }
-            : { label: `Signatur: ${c.actual.toUpperCase()} (${c.energyGev} GeV @ ${c.bTesla.toFixed(1).replace('.', ',')} T)`, detail: sigDesc[c.actual], tone: 'ok' },
+              : { label: 'Unbekannte Spur im Detektor — prüfe alle Schichten!', detail: `Aktueller Tipp: ${deParticle[c.guess]} (noch nicht korrekt — prüfe Ladungsspur & Durchdringungstiefe!)`, tone: 'warn' }
+            : { label: `Signatur: ${deParticle[c.actual]} (${c.energyGev} GeV @ ${c.bTesla.toFixed(1).replace('.', ',')} T)`, detail: sigDesc[c.actual], tone: 'ok' },
         plot: {
           title: 'Energiedeposition in den Detektorschichten [%]',
           xLabel: 'Subdetektor',
@@ -1356,7 +1396,7 @@ export function createCapCernRuntime(): ExperimentRuntime {
         ],
         causalStepIndex: c.particle !== 'mystery' || c.solved ? 2 : 1,
         statusText: `B = ${c.bTesla.toFixed(1).replace('.', ',')} T, E = ${c.energyGev} GeV → ${c.particle === 'mystery' ? 'Rätsel-Spur aktiv' : sigDesc[c.actual]}`,
-        metrics: { radiusM: c.radiusM, ecalDeposit: c.ecalDeposit, hcalDeposit: c.hcalDeposit, muonHit: c.muonHit ? 1 : 0, trackerHit: c.trackerHit ? 1 : 0 },
+        metrics: { radiusM: c.radiusM, ecalDeposit: c.ecalDeposit, hcalDeposit: c.hcalDeposit, muonHit: c.muonHit ? 1 : 0, trackerHit: c.trackerHit ? 1 : 0, solved: c.solved ? 1 : 0 },
       };
     },
   };
@@ -1725,6 +1765,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
   let t = 0;
   let vMs = 0;
   let distM = 0;
+  let brakeStartDistM = 0;
   let railTempC = 22;
   let histV: Array<[number, number]> = [[0, 0]];
   let lastAction = 'accel';
@@ -1799,6 +1840,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
       lastAction = cfg.driveAction;
       t = 0;
       distM = 0;
+      brakeStartDistM = 0;
       railTempC = 22;
       vMs = cfg.driveAction === 'accel' ? 0 : cfg.vTargetKmh / 3.6;
       histV = [[0, vMs * 3.6]];
@@ -1809,8 +1851,9 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         lastAction = cfg.driveAction;
         if (cfg.driveAction === 'accel' && vMs < 1) {
           vMs = 0;
-        } else if (cfg.driveAction === 'brake' && vMs < 5) {
-          vMs = cfg.vTargetKmh / 3.6;
+        } else if (cfg.driveAction === 'brake') {
+          if (vMs < 5) vMs = cfg.vTargetKmh / 3.6;
+          brakeStartDistM = distM;
         }
       }
       const sub = 5;
@@ -1879,7 +1922,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         statusBadge: curveOverSpeed
           ? { label: `KURVENTEMPO ZU HOCH! ${vKmh.toFixed(0)} > ${cfg.vCurveMaxKmh.toFixed(0)} km/h`, detail: `Radius ${cfg.curveRadiusM} m mit ${cfg.cantMm} mm Überhöhung überschritten!`, tone: 'alert' }
           : phase === 'stopped'
-            ? { label: `ZUG STEHT! Bremsweg ${(distM / 1000).toFixed(2).replace('.', ',')} km`, detail: `Schienentemperatur: ${railTempC.toFixed(0)} °C`, tone: 'ok' }
+            ? { label: `ZUG STEHT! Bremsweg ${((distM - brakeStartDistM) / 1000).toFixed(2).replace('.', ',')} km`, detail: `Schienentemperatur: ${railTempC.toFixed(0)} °C`, tone: 'ok' }
             : phase === 'brake'
               ? { label: `VOLLBREMSUNG: ${vKmh.toFixed(0)} km/h (${Math.abs(f.aMs2).toFixed(2).replace('.', ',')} m/s²)`, detail: `Wirbelstrom ${(f.fEddyN / 1000).toFixed(0)} kN · Rückspeisung ${Math.abs(f.pElectricMw).toFixed(1).replace('.', ',')} MW`, tone: 'warn' }
               : { label: `${vKmh.toFixed(0)} km/h · Oberleitung ${f.pElectricMw >= 0 ? '+' : ''}${f.pElectricMw.toFixed(1).replace('.', ',')} MW`, detail: `F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN · F_Roll = ${(f.fRollN / 1000).toFixed(1).replace('.', ',')} kN`, tone: 'ok' },
@@ -2103,7 +2146,7 @@ export function createCapCarHighwayRuntime(): ExperimentRuntime {
           { label: 'Bremsweg / T', value: `${stopDistM.toFixed(0)} m · ${discTempC.toFixed(0)}`, unit: '°C', accent: 'lorentz' },
         ],
         causalStepIndex: skidding || aquaplaning ? 2 : 1,
-        statusText: `${vKmh.toFixed(0)} km/h (${cfg.surface}) · Bremsweg ${stopDistM.toFixed(0)} m · Kurvenlimit ${cfg.vCurveMaxKmh.toFixed(0)} km/h · Scheibe ${discTempC.toFixed(0)} °C`,
+        statusText: `${vKmh.toFixed(0)} km/h (${cfg.surface === 'dry' ? 'trocken' : cfg.surface === 'wet' ? 'nass' : 'Glatteis'}) · Bremsweg ${stopDistM.toFixed(0)} m · Kurvenlimit ${cfg.vCurveMaxKmh.toFixed(0)} km/h · Scheibe ${discTempC.toFixed(0)} °C`,
         metrics: { vKmh, stopDistM, vCurveMaxKmh: cfg.vCurveMaxKmh, skidding: skidding ? 1 : 0, aquaplaning: aquaplaning ? 1 : 0, discTempC },
       };
     },

@@ -94,9 +94,11 @@ export function createCavendishRuntime(): ExperimentRuntime {
 
       const bodies: SceneBody3D[] = [
         { id: 'cav-base', kind: 'box', position: [0, 0.08, 0], scale: [4.8, 0.16, 3.2], material: 'bakeliteDark', layer: 'apparatus' },
-        ...buildLabStand('cav-gallows', 0, 0.16, 3.2, 0.24),
+        // Rear gallows mast offset cleanly behind torsion fiber with forward overhang arm so mirror is unobstructed!
+        ...buildLabStand('cav-gallows', 0, -0.95, 3.3, 0.24),
+        { id: 'cav-arm', kind: 'box', position: [0, 3.32, -0.45], scale: [0.14, 0.12, 1.05], material: 'brushedAlu', layer: 'apparatus' },
         // Quartz torsion fiber
-        { id: 'cav-fiber', kind: 'cylinder', position: [0, 2.35, 0], scale: [0.018, 1.9, 0.018], material: 'enamelSilver', layer: 'apparatus' },
+        { id: 'cav-fiber', kind: 'cylinder', position: [0, 2.38, 0], scale: [0.018, 1.85, 0.018], material: 'enamelSilver', layer: 'apparatus' },
         // Small mirror at center of torsion bar
         { id: 'cav-mirror', kind: 'box', position: [0, 1.48, 0], rotation: [0, visAngle, 0], scale: [0.34, 0.28, 0.04], material: 'brushedAlu', layer: 'apparatus' },
         // Torsion dumbbell bar + two small spheres (m = 15 g)
@@ -106,18 +108,18 @@ export function createCavendishRuntime(): ExperimentRuntime {
         // Two heavy lead spheres (M) on rotatable cradle
         { id: 'cav-M1', kind: 'sphere', position: [bx1, 1.36, bz1], scale: [0.38, 0.38, 0.38], material: 'ironCore', layer: 'apparatus', castShadow: true },
         { id: 'cav-M2', kind: 'sphere', position: [bx2, 1.36, bz2], scale: [0.38, 0.38, 0.38], material: 'ironCore', layer: 'apparatus', castShadow: true },
-        // Laser emitter & high-contrast dark millimeter scale screen with brass graduation ticks!
-        { id: 'cav-laser', kind: 'cylinder', position: [-1.8, 1.48, 2.5], rotation: [Math.PI / 2, 0.62, 0], scale: [0.1, 0.55, 0.1], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'cav-scale', kind: 'box', position: [0, 1.48, 2.95], scale: [5.4, 0.55, 0.08], material: 'bakeliteDark', layer: 'measuring' },
+        // Centered laser emitter beneath scale (normal incidence in XZ -> exact Law of Reflection: θ_out = 2θ!)
+        { id: 'cav-laser', kind: 'cylinder', position: [0, 1.18, 2.55], rotation: [Math.PI / 2 - 0.11, 0, 0], scale: [0.09, 0.52, 0.09], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'cav-scale', kind: 'box', position: [0, 1.62, 2.95], scale: [5.4, 0.55, 0.08], material: 'bakeliteDark', layer: 'measuring' },
         ...([-2.0, -1.5, -1.0, -0.5, 0, 0.5, 1.0, 1.5, 2.0].map((tx, idx) => ({
           id: `cav-tick-${idx}`,
           kind: 'box' as const,
-          position: [tx, 1.48, 2.905] as Vec3,
+          position: [tx, 1.62, 2.905] as Vec3,
           scale: [0.024, tx === 0 ? 0.34 : 0.18, 0.015] as Vec3,
           material: (tx === 0 ? 'enamelRed' : 'brass') as SceneBody3D['material'],
           layer: 'measuring' as const,
         }))),
-        { id: 'cav-spot', kind: 'disc', position: [laserWallX, 1.48, 2.89], rotation: [0, Math.PI, 0], scale: [0.095, 0.095, 1], material: 'glow:lorentz', layer: 'measuring' },
+        { id: 'cav-spot', kind: 'disc', position: [laserWallX, 1.62, 2.89], rotation: [0, Math.PI, 0], scale: [0.095, 0.095, 1], material: 'glow:lorentz', layer: 'measuring' },
       ];
 
       const d1x = bx1 - mx1;
@@ -154,9 +156,9 @@ export function createCavendishRuntime(): ExperimentRuntime {
         {
           id: 'cav-beam',
           points: [
-            [-1.6, 1.48, 2.3],
+            [0, 1.18, 2.3],
             [0, 1.48, 0.04],
-            [laserWallX, 1.48, 2.9],
+            [laserWallX, 1.62, 2.89],
           ],
           accent: 'lorentz',
           layer: 'measuring',
@@ -193,7 +195,7 @@ export function createCavendishRuntime(): ExperimentRuntime {
           { label: 'Kraft $F_{\\text{G}}$', value: (fGrav * 1e10).toFixed(2).replace('.', ','), unit: '·10⁻¹⁰ N', accent: 'electric' },
           { label: 'Lichtzeiger $s$', value: sSpotMm.toFixed(1).replace('.', ','), unit: 'mm', accent: 'lorentz' },
           { label: 'Drehwinkel $\\theta$', value: (theta * 1000).toFixed(2).replace('.', ','), unit: 'mrad', accent: 'magnetic' },
-          { label: 'Konstante $G$', value: '6,674', unit: '·10⁻¹¹', accent: 'neutral' },
+          { label: 'Konstante $G$', value: '6,674', unit: '·10⁻¹¹ m³/(kg·s²)', accent: 'neutral' },
         ],
         causalStepIndex: Math.abs(omega) < 0.002 && t > 1.5 ? 2 : 1,
         statusText: `Schwenke die Bleikugeln $M$ um — die winzige Gravitationskraft $F_{\\text{G}} = ${(fGrav * 1e10).toFixed(2).replace('.', ',')}\\cdot 10^{-10}\\,\\text{N}$ dreht den Lichtzeiger messbar über die Skala.`,
@@ -246,17 +248,25 @@ export function createCoriolisRuntime(): ExperimentRuntime {
       const bx = r * Math.cos(phi);
       const bz = -r * Math.sin(phi);
 
-      // Velocity in rotating frame: v' = v_r * e_r - omega * r * e_phi
+      // Exact basis vectors in right-handed XZ turntable plane (CCW +y rotation: +x -> -z):
+      // e_r = (cos φ, 0, -sin φ), e_φ = d(e_r)/dφ = (-sin φ, 0, -cos φ)!
       const erX = Math.cos(phi);
       const erZ = -Math.sin(phi);
-      const ephiX = Math.sin(phi);
-      const ephiZ = Math.cos(phi);
+      const ephiX = -Math.sin(phi);
+      const ephiZ = -Math.cos(phi);
 
-      // Exact fictitious forces in rotating frame:
-      // F_centrifugal = +m * omega^2 * r * e_r (outward)
-      // F_coriolis = -2 m (omega x v') -> for radial motion outward (v_r > 0) with CCW omega, deflects RIGHT (-e_phi)!
+      // Exact velocity in rotating frame: v' = d(r e_r)/dt = v_r * e_r - ω * r * e_φ
+      const vPrimeX = vRad * erX - omega * r * ephiX;
+      const vPrimeZ = vRad * erZ - omega * r * ephiZ;
+      const vPrimeMag = Math.hypot(vPrimeX, vPrimeZ);
+
+      // Exact fictitious forces in rotating frame with ω = (0, omega, 0):
+      // F_Zf = +m ω² r e_r (radial outward)
+      // F_Cor = -2 m (ω × v') = (-2 m ω v'_z, 0, +2 m ω v'_x)  (strictly perpendicular to v'!)
       const fCent = m * omega * omega * r;
-      const fCor = 2 * m * Math.abs(omega) * vRad;
+      const fCorX = -2 * m * omega * vPrimeZ;
+      const fCorZ = 2 * m * omega * vPrimeX;
+      const fCor = Math.hypot(fCorX, fCorZ);
 
       const bodies: SceneBody3D[] = [
         // Heavy motorized turntable pedestal & central brass drive hub
@@ -289,31 +299,30 @@ export function createCoriolisRuntime(): ExperimentRuntime {
         {
           id: 'cor-v',
           origin: [bx, 0.44, bz],
-          dir: frame === 'inertial' ? [1, 0, 0] : [vRad * erX - omega * r * ephiX, 0, vRad * erZ - omega * r * ephiZ],
+          dir: frame === 'inertial' ? [1, 0, 0] : [vPrimeX, 0, vPrimeZ],
           length: 0.85,
           accent: 'motion',
           label: frame === 'inertial' ? '\\vec{v}' : "\\vec{v}'",
           layer: 'kinematicVectors',
           formula: frame === 'inertial' ? '\\vec{v} = \\text{konst.}' : "\\vec{v}' = \\vec{v} - \\vec{\\omega} \\times \\vec{r}",
-          magnitudeText: `${Math.hypot(vRad, frame === 'inertial' ? 0 : omega * r).toFixed(2).replace('.', ',')} m/s`,
+          magnitudeText: `${(frame === 'inertial' ? vRad : vPrimeMag).toFixed(2).replace('.', ',')} m/s`,
           description: frame === 'inertial' ? 'Im Inertialsystem wirkt keine horizontale Kraft: die Kugel rollt kräftefrei geradeaus.' : 'Relativgeschwindigkeit aus Sicht eines mitrotierenden Beobachters.',
         },
       ];
 
-      if (frame === 'rotating' && Math.abs(omega) > 0.05) {
-        const sgn = Math.sign(omega);
+      if (frame === 'rotating' && Math.abs(omega) > 0.05 && fCor > 1e-4) {
         vectors.push(
           {
             id: 'cor-fcor',
             origin: [bx, 0.46, bz],
-            dir: [-sgn * ephiX, 0, -sgn * ephiZ],
+            dir: [fCorX / fCor, 0, fCorZ / fCor],
             length: Math.min(1.4, 0.25 + fCor * 0.45),
             accent: 'lorentz',
             label: '\\vec{F}_{\\text{Cor}}',
             layer: 'forceVectors',
             formula: '\\vec{F}_{\\text{Cor}} = -2 m (\\vec{\\omega} \\times \\vec{v}\')',
             magnitudeText: `${fCor.toFixed(2).replace('.', ',')} N`,
-            description: 'Corioliskraft: lenkt bewegte Körper auf einer linksdrehenden Scheibe nach rechts ab (Nordhalbkugel!).',
+            description: 'Corioliskraft: steht stets exakt senkrecht auf v\' und lenkt auf einer linksdrehenden Scheibe nach rechts ab.',
           },
           {
             id: 'cor-fzen',

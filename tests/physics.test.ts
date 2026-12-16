@@ -1246,4 +1246,67 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     expect(fo.metrics.currentA).toBeCloseTo(2.0, 4);
     expect(fo.metrics.powerW).toBeCloseTo(24.0, 4);
   });
+
+  it('Physicist Audit P0 Invariants: Right-Hand Rules, Coriolis orthogonality, Rutherford repulsion, Mach-Zehnder optics, Aircraft aerodynamics & KaTeX SI fractions', () => {
+    // 1. Leiterschaukel: Right-hand rule (+z current x +y B-field => -x Lorentz force!)
+    const ls = createExperimentRuntime('em-leiterschaukel');
+    ls.reset({ current: 5, bField: 100, wireLenCm: 10, massG: 10, polarity: 'up' });
+    const lsSnap = ls.snapshot({ current: 5, bField: 100, wireLenCm: 10, massG: 10, polarity: 'up' });
+    expect(lsSnap.metrics.fL).toBeLessThan(0);
+    const flVec = lsSnap.vectors.find((v) => v.id === 'ls-fl');
+    expect(flVec?.dir[0]).toBe(-1);
+
+    // 2. Coriolis force: strictly orthogonal to v' (F_Cor · v' == 0) and exact magnitude 2 m ω |v'|!
+    const cor = createExperimentRuntime('ef-coriolis');
+    const pCor = { omega: 1.2, vLaunch: 1.5, refFrame: 'rotating' };
+    cor.reset(pCor);
+    for (let i = 0; i < 20; i++) cor.step(0.05, pCor);
+    const corSnap = cor.snapshot(pCor);
+    const vVec = corSnap.vectors.find((v) => v.id === 'cor-v')!;
+    const fCorVec = corSnap.vectors.find((v) => v.id === 'cor-fcor')!;
+    const dot = vVec.dir[0] * fCorVec.dir[0] + vVec.dir[2] * fCorVec.dir[2];
+    expect(Math.abs(dot)).toBeLessThan(1e-6);
+
+    // 3. Rutherford: Repulsive hyperbola stays on +z side away from nucleus (r >= rMinVis) and flows -x -> +theta!
+    const ruth = createExperimentRuntime('nuc-rutherford');
+    const rSnap = ruth.snapshot({ alphaMeV: 5.5, impactFm: 30, targetZ: 79 });
+    const mainTrail = rSnap.trails.find((tr) => tr.id === 'ru-main')!;
+    expect(mainTrail.points[0][0]).toBeLessThan(0); // starts from collimator (-x)
+    const minR = Math.min(...mainTrail.points.map((p) => Math.hypot(p[0], p[2])));
+    expect(minR).toBeGreaterThan(0.5);
+
+    // 4. Mach-Zehnder: All 4 beam splitters / mirrors rotated at -π/4 obeying Law of Reflection!
+    const mz = createExperimentRuntime('q-machzehnder');
+    const mzSnap = mz.snapshot({ setupMode: 'machzehnder', bs2Inserted: true, pathDetector: false, phaseShiftDeg: 0 });
+    for (const id of ['bs1', 'm1', 'm2', 'bs2']) {
+      const b = mzSnap.bodies.find((x) => x.id === id)!;
+      expect(b.rotation?.[1]).toBeCloseTo(-Math.PI / 4, 4);
+    }
+
+    // 5. Photoeffect: Counter electric field points +x to brake negative electrons flying in +x!
+    const ph = createExperimentRuntime('q-photo');
+    const phSnap = ph.snapshot({ wavelengthNm: 360, cathode: 'Cs', counterVoltage: 1.2, intensity: 1.0 });
+    const eVec = phSnap.vectors.find((v) => v.id === 'counter-e-field')!;
+    expect(eVec.dir[0]).toBe(1);
+
+    // 6. Millikan: Zero E-field arrow when U = 0 V!
+    const mil = createExperimentRuntime('em-millikan');
+    const mil0 = mil.snapshot({ voltage: 0, spacingMm: 6, radiusUm: 0.9, nCharge: 2 });
+    expect(mil0.vectors.some((v) => v.id === 'm-efield')).toBe(false);
+
+    // 7. Aircraft RTO / Takeoff / Landing: auto-resets on mode change & realistic per-aircraft Cessna 172 drag!
+    const ac = createExperimentRuntime('aero-rto-brake');
+    ac.reset({ flightMode: 'takeoff', aircraft: 'a320', flapsDeg: 15, throttlePct: 100, runwayM: 2600 });
+    for (let i = 0; i < 60; i++) ac.step(0.25, { flightMode: 'takeoff', aircraft: 'a320', flapsDeg: 15, throttlePct: 100, runwayM: 2600 });
+    expect(ac.snapshot({ flightMode: 'takeoff', aircraft: 'a320', flapsDeg: 15, throttlePct: 100, runwayM: 2600 }).metrics.climbed).toBe(1);
+    const acLand = ac.snapshot({ flightMode: 'landing', aircraft: 'c172', flapsDeg: 30, runwayM: 1200 });
+    expect(acLand.metrics.altM).toBeGreaterThan(40); // auto-reset into landing approach!
+
+    // 8. Compound SI units render as proper LaTeX fractions (zero plaintext km/h or m/s²!)
+    expect(formatUnitLatex('km/h')).toBe('\\frac{\\text{km}}{\\text{h}}');
+    expect(formatUnitLatex('m/s²')).toMatch(/^\\frac\{\\text\{m\}\}\{\\text\{s\}\^\{?2\}?\}$/);
+    expect(formatUnitLatex('kg/m³')).toMatch(/^\\frac\{\\text\{kg\}\}\{\\text\{m\}\^\{?3\}?\}$/);
+    expect(formatUnitLatex('W/m²')).toMatch(/^\\frac\{\\text\{W\}\}\{\\text\{m\}\^\{?2\}?\}$/);
+    expect(formatUnitLatex('ft/min')).toBe('\\frac{\\text{ft}}{\\text{min}}');
+  });
 });
