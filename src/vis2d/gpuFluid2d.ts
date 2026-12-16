@@ -272,11 +272,11 @@ void main() {
   vec3 lowP = uLight > 0.5 ? vec3(0.10, 0.45, 0.75) : vec3(0.22, 0.62, 0.92);
   vec3 highP = uLight > 0.5 ? vec3(0.82, 0.42, 0.08) : vec3(0.90, 0.60, 0.16);
   vec3 pCol = p >= 0.0 ? highP : lowP;
-  vec3 col = mix(bg, pCol, clamp(abs(p) * 0.42, 0.0, 0.42));
+  vec3 col = mix(bg, pCol, clamp(abs(p) * 0.24, 0.0, 0.24));
 
   // Vorticity eddy tint (subtle red-amber shear highlight in turbulent wake)
   vec3 vortCol = vec3(0.88, 0.32, 0.39);
-  col = mix(col, vortCol, clamp(curl * 0.35, 0.0, 0.35));
+  col = mix(col, vortCol, clamp(curl * 0.22, 0.0, 0.22));
 
   // Crisp wind-tunnel smoke filaments brightened by local flow speed
   vec3 smokeCol = uLight > 0.5
@@ -290,7 +290,7 @@ void main() {
   } else if (uVisMode == 3) {
     col = mix(bg, pCol, clamp(abs(p) * 0.88, 0.05, 0.9));
   } else {
-    col = mix(col, smokeCol, dye * (uLight > 0.5 ? 0.68 : 0.78));
+    col = mix(col, smokeCol, dye * (uLight > 0.5 ? 0.38 : 0.44));
   }
 
   // Clean dark-steel/obsidian obstacle fill (subtle, exact contour drawn crisp in Canvas 2D on top)

@@ -1526,9 +1526,25 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     experimentsList: ['3D-Auto-Fade-Turbofan mit Bläser, Verdichter, Brennkammer & Turbine', 'Joule-T-s-Kreisprozess & Nebenstromverhältnis (Bypass Ratio)'],
     presets: [
       { id: 'airliner-bpr', label: 'Airliner High-Bypass (BPR 10:1)', description: 'Riesiger kalter Mantelstrom → leise & extrem sparsamer TSFC', params: { bypassRatio: 10, throttlePct: 85, vInMs: 80 } },
-      { id: 'fighter-low', label: 'Kampfjet Low-Bypass (BPR 0,8:1)', description: 'Hohe Strahlgeschwindigkeit für Überschall, aber hoher Verbrauch', params: { bypassRatio: 0.8, throttlePct: 100, vInMs: 220 } },
+      { id: 'fighter-low', label: 'Kampfjet Low-Bypass (BPR 0,8:1)', description: 'Hohe Strahlgeschwindigkeit für Überschall, aber hoher Verbrauch', params: { engineType: 'turbojet', bypassRatio: 0.8, throttlePct: 100, vInMs: 220 } },
+      { id: 'turboprop-reg', label: 'Regional-Turboprop (Propeller)', description: 'Großer externer Propeller für extrem hohen Massenstrom bei moderatem Tempo', params: { engineType: 'turboprop', bypassRatio: 11, throttlePct: 80, vInMs: 130 } },
+      { id: 'ramjet-sup', label: 'Überschall-Ramjet (keine Schaufeln)', description: 'Staudruck-Verdichtung über Einlaufkegel ohne rotierende Turbine!', params: { engineType: 'ramjet', bypassRatio: 0.5, throttlePct: 95, vInMs: 250 } },
     ],
     params: [
+      {
+        key: 'engineType',
+        label: 'Triebwerkstyp',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'turbofan',
+        options: [
+          { value: 'turbofan', label: 'High-Bypass Turbofan (Airliner)' },
+          { value: 'turbojet', label: 'Turbojet (Überschall / Nachbrenner)' },
+          { value: 'turboprop', label: 'Turboprop (Propeller-Turbine)' },
+          { value: 'ramjet', label: 'Staustrahltriebwerk (Ramjet)' },
+          { value: 'scramjet', label: 'Scramjet (Hyperschall M > 5)' },
+        ],
+      },
       { key: 'bypassRatio', label: 'Nebenstromverhältnis BPR', unit: ':1', kind: 'range', min: 0.5, max: 12, step: 0.5, defaultValue: 8.5 },
       { key: 'throttlePct', label: 'Schubhebel', unit: '%', kind: 'range', min: 25, max: 100, step: 5, defaultValue: 85 },
       { key: 'vInMs', label: 'Fluggeschwindigkeit $v_{\\text{e}}$', unit: 'm/s', kind: 'range', min: 0, max: 250, step: 10, defaultValue: 80 },

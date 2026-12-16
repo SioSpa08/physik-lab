@@ -380,10 +380,18 @@ export function renderExpansion2D(
       const rightX = x0 + plateW + 8;
       const rightW = iw - plateW - 8;
 
-      // Left 65%: Interactive Anatomy Turbofan Cutaway inside Air Test-Chamber (Luftkammer)
+      const eType = d.engineType ?? 'turbofan';
+      const eTitleMap: Record<string, string> = {
+        turbofan: 'FIG · TURBOFAN-PRÜFKAMMER (MANTELSTROM)',
+        turbojet: 'FIG · TURBOJET-PRÜFKAMMER (EINSTROM + NACHBRENNER)',
+        turboprop: 'FIG · TURBOPROP-PRÜFKAMMER (PROPELLER-TURBINE)',
+        ramjet: 'FIG · RAMJET-PRÜFKAMMER (STAUSTRAHL OHNE SCHAUFELN)',
+        scramjet: 'FIG · SCRAMJET-PRÜFKAMMER (ÜBERSCHALL-VERBRENNUNG)',
+      };
+      // Left 65%: Interactive Anatomy Engine Cutaway inside Air Test-Chamber (Luftkammer)
       drawSwissCard(ctx, x0, y0, plateW, ih, t, ACCENTS.electric.hex);
       ctx.fillStyle = t.textMuted;
-      drawMathText(ctx, 'FIG · TURBOFAN-PRÜFKAMMER', x0 + 12, y0 + 16, MONO_XS, 8.5, 'left');
+      drawMathText(ctx, eTitleMap[eType] ?? eTitleMap.turbofan, x0 + 12, y0 + 16, MONO_XS, 8.2, 'left');
       drawMathText(
         ctx,
         `F = ${d.thrustKn.toFixed(0)} kN · BPR = ${d.bypassRatio.toFixed(1).replace('.', ',')}:1`,
@@ -423,11 +431,13 @@ export function renderExpansion2D(
       const coreH = chH * 0.25;
       const fanAng = d.fanAngle ?? 0;
 
-      // Animated intake & bypass streamlines
+      // Calm, readable intake & bypass streamlines (never obscuring geometry)
       const phase = ((fanAng * 12) % 28);
+      ctx.save();
+      ctx.globalAlpha = 0.55;
       ctx.strokeStyle = ACCENTS.magnetic.hex;
-      ctx.lineWidth = 1.1;
-      ctx.setLineDash([6, 6]);
+      ctx.lineWidth = 1.05;
+      ctx.setLineDash([6, 7]);
       ctx.lineDashOffset = -phase;
       for (const frac of [-0.72, -0.45, 0.45, 0.72]) {
         const sy = cy + outerH * frac;
@@ -437,37 +447,63 @@ export function renderExpansion2D(
         ctx.stroke();
       }
       ctx.setLineDash([]);
+      ctx.restore();
 
-      // Nacelle outer cowl (4-tone Anatomy matte shell)
-      ctx.fillStyle = t.bgElevated;
-      ctx.strokeStyle = t.borderStrong;
-      ctx.lineWidth = 1.2;
-      ctx.fillRect(engX0, cy - outerH, engW * 0.78, outerH - coreH * 1.15);
-      ctx.strokeRect(engX0, cy - outerH, engW * 0.78, outerH - coreH * 1.15);
-      ctx.fillRect(engX0, cy + coreH * 1.15, engW * 0.78, outerH - coreH * 1.15);
-      ctx.strokeRect(engX0, cy + coreH * 1.15, engW * 0.78, outerH - coreH * 1.15);
-
-      // Rotating Titanium Fan Blades at inlet
-      const fanX = engX0 + engW * 0.08;
-      ctx.strokeStyle = t.textPrimary;
-      ctx.lineWidth = 1.6;
-      for (let b = -3; b <= 3; b++) {
-        const yOff = b * (outerH * 0.25) + Math.sin(fanAng + b) * 3;
+      if (eType === 'ramjet' || eType === 'scramjet') {
+        // Supersonic Ramjet / Scramjet: outer duct + spike/wedge cone (no rotating compressor/turbine!)
+        ctx.fillStyle = t.bgElevated;
+        ctx.strokeStyle = t.borderStrong;
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(engX0, cy - coreH * 1.25, engW * 0.85, coreH * 0.35);
+        ctx.strokeRect(engX0, cy - coreH * 1.25, engW * 0.85, coreH * 0.35);
+        ctx.fillRect(engX0, cy + coreH * 0.9, engW * 0.85, coreH * 0.35);
+        ctx.strokeRect(engX0, cy + coreH * 0.9, engW * 0.85, coreH * 0.35);
+        // Inlet shock spike / wedge
+        ctx.fillStyle = ACCENTS.magnetic.hex;
         ctx.beginPath();
-        ctx.moveTo(fanX - 3, cy + yOff);
-        ctx.lineTo(fanX + 4, cy + yOff * 0.92);
-        ctx.stroke();
+        ctx.moveTo(engX0 - 16, cy);
+        ctx.lineTo(engX0 + engW * 0.25, cy - (eType === 'scramjet' ? coreH * 0.55 : coreH * 0.45));
+        ctx.lineTo(engX0 + engW * 0.25, cy + (eType === 'scramjet' ? 0 : coreH * 0.45));
+        ctx.closePath();
+        ctx.fill();
+      } else {
+        // Nacelle outer cowl (Turbofan wide bypass, Turbojet/Turboprop slim core)
+        if (eType === 'turbofan') {
+          ctx.fillStyle = t.bgElevated;
+          ctx.strokeStyle = t.borderStrong;
+          ctx.lineWidth = 1.2;
+          ctx.fillRect(engX0, cy - outerH, engW * 0.78, outerH - coreH * 1.15);
+          ctx.strokeRect(engX0, cy - outerH, engW * 0.78, outerH - coreH * 1.15);
+          ctx.fillRect(engX0, cy + coreH * 1.15, engW * 0.78, outerH - coreH * 1.15);
+          ctx.strokeRect(engX0, cy + coreH * 1.15, engW * 0.78, outerH - coreH * 1.15);
+        }
+
+        // Rotating Front Fan (Turbofan) or Large External Propeller (Turboprop)
+        const fanX = engX0 + engW * 0.08;
+        ctx.strokeStyle = t.textPrimary;
+        ctx.lineWidth = eType === 'turboprop' ? 2.2 : 1.6;
+        const bladeSpan = eType === 'turboprop' ? chH * 0.92 : outerH * 0.25;
+        for (let b = -3; b <= 3; b++) {
+          const yOff = (eType === 'turboprop' ? (b / 3) * bladeSpan : b * bladeSpan) + Math.sin(fanAng + b) * 3;
+          ctx.beginPath();
+          ctx.moveTo(fanX - 3, cy + yOff);
+          ctx.lineTo(fanX + 4, cy + yOff * 0.92);
+          ctx.stroke();
+        }
       }
 
-      // Multi-stage Compressor (blue-steel ramp)
+      const fanX = engX0 + engW * 0.08;
+      // Multi-stage Compressor (blue-steel ramp) — skipped for Ramjet/Scramjet
       const compX = engX0 + engW * 0.22;
       const compW = engW * 0.24;
-      ctx.fillStyle = ACCENTS.magnetic.hex;
-      ctx.globalAlpha = 0.22;
-      ctx.fillRect(compX, cy - coreH, compW, coreH * 2);
-      ctx.globalAlpha = 1;
-      ctx.strokeStyle = ACCENTS.magnetic.hex;
-      ctx.strokeRect(compX, cy - coreH, compW, coreH * 2);
+      if (eType !== 'ramjet' && eType !== 'scramjet') {
+        ctx.fillStyle = ACCENTS.magnetic.hex;
+        ctx.globalAlpha = 0.22;
+        ctx.fillRect(compX, cy - coreH, compW, coreH * 2);
+        ctx.globalAlpha = 1;
+        ctx.strokeStyle = ACCENTS.magnetic.hex;
+        ctx.strokeRect(compX, cy - coreH, compW, coreH * 2);
+      }
 
       // Annular Combustor with dynamic incandescent flame core
       const combX = engX0 + engW * 0.48;

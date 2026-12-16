@@ -342,6 +342,7 @@ export type Expansion2DSpec = {
     time: number;
   };
   turbofanTs?: {
+    engineType?: 'turbofan' | 'turbojet' | 'turboprop' | 'ramjet' | 'scramjet';
     bypassRatio: number;
     throttlePct: number;
     pressureRatio: number;

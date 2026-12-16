@@ -1240,10 +1240,14 @@ export function createTurbofanRuntime(): ExperimentRuntime {
   };
 
   const calc = (params: ParamValues) => {
-    const bypassRatio = Math.max(0.5, Math.min(12.0, num(params, 'bypassRatio', 8.5)));
+    const rawType = str(params, 'engineType', 'turbofan');
+    const engineType: 'turbofan' | 'turbojet' | 'turboprop' | 'ramjet' | 'scramjet' =
+      rawType === 'turbojet' || rawType === 'turboprop' || rawType === 'ramjet' || rawType === 'scramjet' ? rawType : 'turbofan';
+    const rawBpr = Math.max(0.5, Math.min(12.0, num(params, 'bypassRatio', 8.5)));
+    const bypassRatio = engineType === 'turbojet' || engineType === 'ramjet' || engineType === 'scramjet' ? 0.5 : engineType === 'turboprop' ? Math.max(8, rawBpr) : rawBpr;
     const throttlePct = Math.max(20, Math.min(100, num(params, 'throttlePct', 85)));
     const vInMs = Math.max(0, Math.min(260, num(params, 'vInMs', 80))); // flight speed
-    return evalCycle(bypassRatio, throttlePct, vInMs);
+    return { ...evalCycle(bypassRatio, throttlePct, vInMs), engineType };
   };
 
   return {
@@ -1376,6 +1380,7 @@ export function createTurbofanRuntime(): ExperimentRuntime {
           title: 'Turbofan-Triebwerk: Offener Joule-Kreisprozess (T-s-Diagramm) & Schubbilanz',
           variant: 'turbofanTs',
           turbofanTs: {
+            engineType: c.engineType,
             bypassRatio: c.bypassRatio,
             throttlePct: c.throttlePct,
             pressureRatio: c.pressureRatio,
