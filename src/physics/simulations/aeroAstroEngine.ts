@@ -653,8 +653,8 @@ export function createAirfoilRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const rawApp = str(params, 'appMode', 'lab');
-      const appMode: 'lab' | 'glider' | 'airliner' | 'jet' | 'ice3' =
-        rawApp === 'glider' || rawApp === 'airliner' || rawApp === 'jet' || rawApp === 'ice3' ? rawApp : 'lab';
+      const appMode: 'lab' | 'glider' | 'airliner' | 'jet' =
+        rawApp === 'glider' || rawApp === 'airliner' || rawApp === 'jet' ? rawApp : 'lab';
       const alphaDeg = num(params, 'alphaDeg', 6);
       const windDirDeg = Math.max(-20, Math.min(20, num(params, 'windDirDeg', 0)));
       const vMs = Math.max(10, Math.min(420, num(params, 'vMs', 70)));

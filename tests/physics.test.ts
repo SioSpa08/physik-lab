@@ -957,7 +957,6 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
       'cap-reentry',
       'cap-cern-detector',
       'cap-ev-powertrain',
-      'cap-highspeed-train',
       'cap-car-highway',
       'cap-powergrid',
       'cap-rocket-orbit',

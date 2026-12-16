@@ -143,7 +143,8 @@ export function renderHomeView(container: HTMLElement): void {
                 <button class="icon-btn" id="home-open-mindmap">Mindmap</button>
                 <button class="icon-btn" id="home-open-abi">Klausur</button>
                 <button class="icon-btn" id="home-open-sandbox">Werkbank</button>
-                <button class="icon-btn" id="home-open-wind-studio">Windkanal-Studio</button>
+                <button class="icon-btn" id="home-open-wind-studio">2D-Windkanal-Studio</button>
+                <button class="icon-btn" id="home-open-train-3d">Hochgeschwindigkeitszug (3D)</button>
                 <button class="icon-btn" id="home-open-wave-studio">Wellen-Studio</button>
               </div>
               <div class="home-hero-metrics" aria-label="Umfang">
@@ -302,6 +303,10 @@ export function renderHomeView(container: HTMLElement): void {
   container.querySelector('#home-open-wind-studio')?.addEventListener('click', () => {
     store.selectExperiment('aero-airfoil');
     store.update({ stageView: '2d' });
+  });
+  container.querySelector('#home-open-train-3d')?.addEventListener('click', () => {
+    store.selectExperiment('cap-highspeed-train');
+    store.update({ stageView: '3d' });
   });
   container.querySelector('#home-open-wave-studio')?.addEventListener('click', () => {
     store.selectExperiment('wave-ripple');

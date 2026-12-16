@@ -1922,19 +1922,80 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         cfg.driveAction === 'brake' && vMs <= 0.1 ? 'stopped' : cfg.driveAction;
       const curveOverSpeed = cfg.driveAction === 'curve' && vKmh > cfg.vCurveMaxKmh;
 
+      const flowSpeed = Math.max(0.6, (vMs + Math.max(0, cfg.headwindKmh / 3.6)) * 0.08);
+      const bodies: SceneBody3D[] = Array.from({ length: 12 }, (_, i) => {
+        const lane = i % 4;
+        const layer = Math.floor(i / 4);
+        const rawX = 4.2 - ((t * flowSpeed * 3.5 + i * 0.72) % 8.4);
+        const y = 0.55 + layer * 0.65;
+        const z = -1.05 + lane * 0.7;
+        return {
+          id: `flow-${i}`,
+          kind: 'cylinder',
+          position: [rawX, y, z],
+          rotation: [0, 0, Math.PI / 2],
+          scale: [0.018, 0.75, 0.018],
+          color: '#60a5fa',
+          material: 'labGlass',
+          opacity: 0.42,
+        };
+      });
+
+      const vectors: ExperimentSnapshot['vectors'] = [
+        {
+          id: 'vec-train-aero',
+          origin: [1.6, 1.35, 0],
+          dir: [-1, 0, 0],
+          length: Math.min(2.2, Math.max(0.25, f.fAeroN / 60000)),
+          accent: 'lorentz',
+          label: 'F_Luft',
+          layer: 'forceVectors',
+        },
+        ...(f.fTractionN > 100
+          ? [
+              {
+                id: 'vec-train-traction',
+                origin: [-0.8, 0.45, 0] as [number, number, number],
+                dir: [1, 0, 0] as [number, number, number],
+                length: Math.min(2.2, Math.max(0.25, f.fTractionN / 120000)),
+                accent: 'motion' as const,
+                label: 'F_Zug',
+                layer: 'forceVectors' as const,
+              },
+            ]
+          : []),
+        ...(f.fEddyN > 100
+          ? [
+              {
+                id: 'vec-train-eddy',
+                origin: [0.1, 0.42, 0.75] as [number, number, number],
+                dir: [-1, 0, 0] as [number, number, number],
+                length: Math.min(2.0, Math.max(0.25, f.fEddyN / 90000)),
+                accent: 'magnetic' as const,
+                label: 'F_Wirbel',
+                layer: 'forceVectors' as const,
+              },
+            ]
+          : []),
+      ];
+
       return {
         experimentId: 'cap-highspeed-train',
         time: t,
-        bodies: ANCHOR_2D('cap-highspeed-train'),
-        vectors: [],
+        bodies,
+        vectors,
         trails: [],
-        cameraPresets: [
-          { id: 'overview', label: 'ICE-Gesamtzug 2D', position: [0, 5, 0.01], target: [0, 0, 0] },
-          { id: 'curve', label: 'Kurve & Bremse', position: [0, 4, 0.01], target: [0, 0, 0] },
+        annotations: [
+          { id: 'ann-train-nose', position: [1.85, 1.35, 0], title: `Aerodynamik-Nase (${vKmh.toFixed(0)} km/h)`, detail: `Quadratischer Luftwiderstand F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN bei Gegenwind ${cfg.headwindKmh} km/h.` },
+          { id: 'ann-train-eddy', position: [0, 0.72, 0.88], title: `Wirbelstrombremse (${(f.fEddyN / 1000).toFixed(0)} kN)`, detail: `Induzierte Gegenkraft nach Lenz; Schienentemperatur ${railTempC.toFixed(0)} °C.` },
         ],
-        coordinateLegend: { xAxis: 'Strecke s [m] · Ganzer 8-Wagen-ICE', yAxis: 'Tempo v [km/h] & Kräfte [kN]' },
-        defaultView: '2d',
-        only2D: true,
+        cameraPresets: [
+          { id: 'overview', label: '3D-Triebkopf Gesamt', position: [3.6, 2.2, 5.2], target: [0, 1.0, 0] },
+          { id: 'nose', label: 'Aerodynamik-Nase', position: [4.2, 1.35, 2.6], target: [1.4, 0.9, 0] },
+          { id: 'bogie', label: 'Drehgestell & Bremse', position: [1.4, 0.95, 2.3], target: [0, 0.45, 0.72] },
+        ],
+        coordinateLegend: { xAxis: '+x: Fahrtrichtung / Anströmung', yAxis: '+y: Höhe / Auftrieb', zAxis: '+z: Spurweite / Querkraft' },
+        defaultView: '3d',
         view2D: {
           kind: 'expansion2D',
           title: 'ICE-3 Hochgeschwindigkeitszug: Anfahren, Luftwiderstand, Kurvenüberhöhung & Wirbelstrombremse',

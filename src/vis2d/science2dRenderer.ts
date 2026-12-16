@@ -2009,32 +2009,23 @@ export function renderScience2D(
     const tunW = w - 56;
     const tunH = h - 114;
     const gf = getGpuFluidMod();
-    const lightTheme = t.bgCanvas !== '#090A0C';
-    const isIce3 = d.appMode === 'ice3';
+    const lightTheme = !['#0C0B09', '#090A0C', '#0A0A0B'].includes(t.bgCanvas.toUpperCase());
     const gpuCanvas = gf
       ? gf.renderGpuFluid2D({
-          obstacle: isIce3
-            ? {
-                kind: 'cylinder',
-                cxNorm: (cx - tunX) / Math.max(1, tunW),
-                cyNorm: (cy + tunH * 0.16 - tunY) / Math.max(1, tunH),
-                radiusNorm: 0.13,
-                shape: 'airfoil',
-              }
-            : {
-                kind: 'airfoil',
-                cxNorm: (cx - tunX) / Math.max(1, tunW),
-                cyNorm: (cy - tunY) / Math.max(1, tunH),
-                chordNorm: chord / Math.max(1, tunW),
-                alphaRad,
-                camber: d.camber,
-                windRad,
-              },
+          obstacle: {
+            kind: 'airfoil',
+            cxNorm: (cx - tunX) / Math.max(1, tunW),
+            cyNorm: (cy - tunY) / Math.max(1, tunH),
+            chordNorm: chord / Math.max(1, tunW),
+            alphaRad,
+            camber: d.camber,
+            windRad,
+          },
           flowSpeed: Math.max(0.45, Math.min(1.9, d.vMs / 65)),
           vorticity: d.stalled ? Math.max(14.0, d.turbulence ?? 18.0) : (d.turbulence ?? 5.5),
           visMode: d.visMode ?? 'dye',
           lightTheme,
-          simKey: isIce3 ? 'aero-airfoil-ice3' : 'aero-airfoil',
+          simKey: 'aero-airfoil',
         })
       : null;
 
@@ -2045,49 +2036,7 @@ export function renderScience2D(
       ctx.restore();
     }
 
-    if (isIce3) {
-      // Crisp ICE 3 Triebkopf side profile on rail bed inside the wind tunnel
-      const railY = cy + tunH * 0.28;
-      const trainX = cx - chord * 0.45;
-      const trainW = chord * 1.15;
-      const trainH = Math.max(28, tunH * 0.22);
-      ctx.strokeStyle = t.borderStrong;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(tunX + 8, railY);
-      ctx.lineTo(tunX + tunW - 8, railY);
-      ctx.stroke();
-
-      ctx.fillStyle = '#eceef2';
-      ctx.strokeStyle = t.borderStrong;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(trainX, railY - 6);
-      ctx.quadraticCurveTo(trainX + trainW * 0.12, railY - trainH, trainX + trainW * 0.36, railY - trainH);
-      ctx.lineTo(trainX + trainW, railY - trainH);
-      ctx.lineTo(trainX + trainW, railY - 6);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-
-      // DB Red Stripe + Tinted Cockpit Glass + Bogie Wheels
-      ctx.fillStyle = ACCENTS.lorentz.hex;
-      ctx.fillRect(trainX + trainW * 0.14, railY - trainH * 0.36, trainW * 0.85, 4);
-      ctx.fillStyle = '#1e293b';
-      ctx.beginPath();
-      ctx.moveTo(trainX + trainW * 0.08, railY - trainH * 0.48);
-      ctx.lineTo(trainX + trainW * 0.26, railY - trainH * 0.86);
-      ctx.lineTo(trainX + trainW * 0.34, railY - trainH * 0.48);
-      ctx.closePath();
-      ctx.fill();
-      for (const wx of [trainX + trainW * 0.24, trainX + trainW * 0.36, trainX + trainW * 0.78, trainX + trainW * 0.90]) {
-        ctx.fillStyle = '#334155';
-        ctx.beginPath();
-        ctx.arc(wx, railY - 4, 4.5, 0, Math.PI * 2);
-        ctx.fill();
-      }
-    }
-      ctx.strokeStyle = t.borderHairline;
+    ctx.strokeStyle = t.borderHairline;
       ctx.lineWidth = 1;
       ctx.strokeRect(tunX, tunY, tunW, tunH);
 

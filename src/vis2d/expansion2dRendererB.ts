@@ -632,7 +632,7 @@ export function renderExpansion2D(
             },
             flowSpeed: Math.max(0.45, Math.min(1.8, d.v2Ms * 0.25)),
             vorticity: d.cavitation ? 14 : 4.5,
-            lightTheme: t.bgCanvas !== '#090A0C',
+            lightTheme: !['#0C0B09', '#090A0C', '#0A0A0B'].includes(t.bgCanvas.toUpperCase()),
             simKey: 'fluid-venturi',
           })
         : null;
@@ -704,7 +704,7 @@ export function renderExpansion2D(
             },
             flowSpeed: Math.max(0.45, Math.min(1.85, 0.5 + d.vMs * 0.06)),
             vorticity: d.turbulent ? (d.shape === 'plate' ? 24 : 18) : 3.0,
-            lightTheme: t.bgCanvas !== '#090A0C',
+            lightTheme: !['#0C0B09', '#090A0C', '#0A0A0B'].includes(t.bgCanvas.toUpperCase()),
             simKey: `fluid-reynolds-${d.shape}`,
           })
         : null;

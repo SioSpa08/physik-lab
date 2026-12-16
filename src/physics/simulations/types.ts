@@ -698,7 +698,7 @@ export type View2DSpec =
         time: number;
       };
       airfoil?: {
-        appMode: 'lab' | 'glider' | 'airliner' | 'jet' | 'ice3';
+        appMode: 'lab' | 'glider' | 'airliner' | 'jet';
         alphaDeg: number;
         windDirDeg: number;
         alphaEffDeg: number;

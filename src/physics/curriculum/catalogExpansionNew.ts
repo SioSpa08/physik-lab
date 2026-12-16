@@ -773,8 +773,8 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
     grade: 'Q1',
     abiturRelevant: false,
     topicGroup: 'Komplettsimulation · Mechanik × E-Lehre × Strömung',
-    title: 'ICE-3 Hochgeschwindigkeitszug: Fahrt, Luftwiderstand, Kurve & Bremsen',
-    shortTitle: 'ICE-Hochgeschwindigkeitszug',
+    title: 'Hochgeschwindigkeitszug: 3D-Windkanal, Fahrdynamik, Kurve & Bremse',
+    shortTitle: 'Hochgeschwindigkeitszug',
     badges: ['Experiment'],
     experimentsList: [
       'Gesamtzug-Simulation (450 t, 8 MW): Anfahren, quadratischer Luftwiderstand + Gegenwind & Davis-Rollreibung',
