@@ -1569,6 +1569,7 @@ export const EXPERIMENTS_NEW_DOMAINS: ExperimentSpec[] = [
       { id: 'transonic', label: 'Transsonische Kompression (M = 0,95)', description: 'Starke Staupunkt-Kompression ρ_Stau/ρ₀ > 1,5× & lokale Stoßwelle!', params: { appMode: 'jet', alphaDeg: 3, windDirDeg: 0, vMs: 315, chordM: 4.2, spanM: 12, altitudeKm: 4, camber: 0.015, flapsDeg: 0 } },
       { id: 'approach', label: 'Landeanflug (α = 9°, Klappen 35°)', description: 'Ausgefahrene Landeklappen steigern c_A enorm für langsames Landen', params: { appMode: 'airliner', alphaDeg: 9, windDirDeg: 0, vMs: 65, chordM: 3.6, spanM: 36, altitudeKm: 0, camber: 0.04, flapsDeg: 35 } },
       { id: 'stall', label: 'Strömungsabriss / Stall (α_eff = 21°!)', description: 'Grenzschicht löst ab → Auftrieb bricht ein, Wirbelschleppe!', params: { appMode: 'lab', alphaDeg: 16, windDirDeg: 5, vMs: 65, chordM: 2.8, spanM: 18, altitudeKm: 0, camber: 0.04, flapsDeg: 0 } },
+      { id: 'ice3-windtunnel', label: 'ICE 3 im Windkanal (300 km/h)', description: 'Aerodynamischer Triebkopf bei 83 m/s (300 km/h) in Bodennähe — Druckwelle & Wirbelschleppe!', params: { appMode: 'ice3', alphaDeg: 0, windDirDeg: 0, vMs: 85, chordM: 4.8, spanM: 4, altitudeKm: 0, camber: 0.02, flapsDeg: 0 } },
     ],
     params: [
       {
@@ -1582,6 +1583,7 @@ export const EXPERIMENTS_NEW_DOMAINS: ExperimentSpec[] = [
           { value: 'glider', label: 'Segelflugzeug' },
           { value: 'airliner', label: 'Verkehrsflugzeug' },
           { value: 'jet', label: 'Überschall-Jet' },
+          { value: 'ice3', label: 'ICE 3 Triebkopf (Windkanal)' },
         ],
       },
       { key: 'alphaDeg', label: 'Flügelwinkel $\\alpha$', unit: '°', kind: 'range', min: -8, max: 24, step: 0.5, defaultValue: 6 },

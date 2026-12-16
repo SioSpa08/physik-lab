@@ -89,4 +89,29 @@ export const HERO_REGISTRY: Record<string, HeroAssetSpec> = {
     filamentNode: 'DEB_Filament_Helix',
     hideProceduralPrefixes: ['deb-st-', 'deb-gun-', 'deb-bulb', 'graphite-holder', 'deb-screen'],
   },
+  'app-ice-brake': {
+    modelFile: 'ice3_complete.glb',
+    rootNode: 'ICE_Root',
+    glassNodes: ['ICE_Cockpit_Glass'],
+    hideProceduralPrefixes: ['ice-bed', 'ice-slp-', 'ice-rail-', 'ice-bogie', 'ice-coach', 'ice-stripe', 'ice-whl-', 'ice-shoe-', 'ice-pole-', 'ice-eddy-'],
+  },
+  'cap-highspeed-train': {
+    modelFile: 'ice3_complete.glb',
+    rootNode: 'ICE_Root',
+    glassNodes: ['ICE_Cockpit_Glass'],
+    hideProceduralPrefixes: ['ice-'],
+  },
+  'q-xray': {
+    modelFile: 'xray_tube.glb',
+    rootNode: 'XR_Root',
+    glassNodes: ['XR_Glass_Envelope'],
+    filamentNode: 'XR_Filament_Helix',
+    hideProceduralPrefixes: ['xr-base', 'xr-stand', 'xr-glass', 'xr-cath', 'xr-anode', 'xr-col'],
+  },
+  'nuc-fusion': {
+    modelFile: 'tokamak_fusion.glb',
+    rootNode: 'TOK_Root',
+    glassNodes: ['TOK_Vacuum_Vessel'],
+    hideProceduralPrefixes: ['tok-'],
+  },
 };
