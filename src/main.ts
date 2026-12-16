@@ -313,6 +313,7 @@ function bootstrap(): void {
               </div>
               <canvas id="graph-canvas"></canvas>
               <canvas id="cascade-canvas" class="hidden"></canvas>
+              <div class="graph-math-strip" id="graph-math-strip"></div>
             </div>
             <div class="controls-dock" id="controls-dock"></div>
           </div>
@@ -398,6 +399,7 @@ function bootstrap(): void {
   const graphModeSwitchEl = document.getElementById('graph-mode-switch')!;
   const graphCanvasEl = document.getElementById('graph-canvas') as HTMLCanvasElement;
   const cascadeCanvasEl = document.getElementById('cascade-canvas') as HTMLCanvasElement;
+  const graphMathStripEl = document.getElementById('graph-math-strip')!;
   const stageModeBarEl = document.getElementById('stage-mode-bar')!;
   const stageStatusBadgeEl = document.getElementById('stage-status-badge')!;
   const stageValidationBannerEl = document.getElementById('stage-validation-banner')!;
@@ -1265,6 +1267,12 @@ function bootstrap(): void {
       } else {
         const spec = EXPERIMENT_BY_ID[s.experimentId];
         setSafeHtml(hudTitle, renderRichMath(spec.title));
+      const fnTex = spec.formulas[0]?.latex ?? '';
+      const derivTex = spec.derivation[spec.derivation.length - 1]?.latex ?? spec.formulas[1]?.latex ?? '';
+      const parts: string[] = [];
+      if (fnTex) parts.push(`<span class="graph-math-item"><span class="graph-math-lbl">Funktion:</span> ${katexToHtml(fnTex, false)}</span>`);
+      if (derivTex && derivTex !== fnTex) parts.push(`<span class="graph-math-item"><span class="graph-math-lbl">Ableitung:</span> ${katexToHtml(derivTex, false)}</span>`);
+      setSafeHtml(graphMathStripEl, parts.join(''));
         renderLabControls(
           controlsDockEl,
           resetActiveSim,
