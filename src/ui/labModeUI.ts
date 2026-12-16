@@ -439,7 +439,7 @@ export function renderLayerDrawer(container: HTMLElement, snap?: ExperimentSnaps
         ${(
           [
             ['auto', 'Auto'],
-            ['oppenheimer', 'Oppenheimer'],
+            ['oppenheimer', 'Studio'],
             ['daylight', 'Hörsaal'],
             ['darkroom', 'Dunkelkammer'],
           ] as const

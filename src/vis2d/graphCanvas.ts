@@ -40,14 +40,14 @@ export class GraphCanvas {
   private lastPlotBox = { padL: 46, padT: 24, plotW: 200, plotH: 100, xMin: 0, xMax: 1, yMin: 0, yMax: 1 };
   private onSamplePoint?: (x: number, y: number) => void;
 
-  constructor(canvas: HTMLCanvasElement, initialTheme: ThemeId = 'obsidian') {
+  constructor(canvas: HTMLCanvasElement, _initialTheme: ThemeId = 'obsidian') {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) {
       throw new Error('Could not acquire 2D canvas context');
     }
     this.ctx = ctx;
-    this.theme = initialTheme;
+    this.theme = 'obsidian';
     this.bindInteractions();
   }
 
@@ -55,8 +55,8 @@ export class GraphCanvas {
     this.onSamplePoint = cb;
   }
 
-  public setTheme(theme: ThemeId): void {
-    this.theme = theme;
+  public setTheme(_theme: ThemeId): void {
+    this.theme = 'obsidian';
   }
 
   public setUnitSystem(system: UnitSystem): void {

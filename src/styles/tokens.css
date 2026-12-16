@@ -277,6 +277,27 @@
   border-width: 1.5px;
 }
 
+:root {
+  --swatch-dark: #131210;
+  --swatch-light: #f4f4f1;
+  --swatch-beamer: #d4d2cb;
+}
+
+[data-theme='daylight'] .stage-canvas-wrap,
+[data-theme='daylight'] .graph-box,
+[data-theme='projector'] .stage-canvas-wrap,
+[data-theme='projector'] .graph-box {
+  --bg-canvas: #0c0b09;
+  --bg-surface: #131210;
+  --bg-elevated: #1b1916;
+  --bg-recessed: #080706;
+  --border-hairline: #292622;
+  --border-strong: #403b34;
+  --text-primary: #ece6da;
+  --text-secondary: #a8a196;
+  --text-muted: #8b8479;
+}
+
 * {
   box-sizing: border-box;
   margin: 0;

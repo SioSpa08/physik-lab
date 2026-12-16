@@ -18,13 +18,13 @@ export {
 
 export type ThemeId = 'obsidian' | 'daylight' | 'okabe-ito' | 'projector';
 
-export const THEME_ORDER: readonly ThemeId[] = ['obsidian', 'daylight', 'okabe-ito', 'projector'];
+export const THEME_ORDER: readonly ThemeId[] = ['obsidian', 'daylight', 'projector'];
 
 export const THEME_LABELS: Record<ThemeId, string> = {
-  obsidian: 'Oppenheimer',
-  daylight: 'Papier',
+  obsidian: 'Dark-Modus',
+  daylight: 'Light-Modus',
   'okabe-ito': 'Okabe-Ito',
-  projector: 'Beamer (Hellgrau)',
+  projector: 'Beamer-Modus',
 };
 
 export type AccentToken =
@@ -142,18 +142,6 @@ const OKABE_ITO_ACCENTS: Record<AccentToken, string> = {
   neutral: '#4A5568', // Slate
 };
 
-/** High-contrast dark-ink accents calibrated for 6m classroom projection (Beamer / Smartboard). */
-const PROJECTOR_ACCENTS: Record<AccentToken, string> = {
-  electric: '#B45309',
-  magnetic: '#0369A1',
-  lorentz: '#B91C1C',
-  forceEl: '#047857',
-  motion: '#15803D',
-  electron: '#1D4ED8',
-  positive: '#BE185D',
-  neutral: '#334155',
-};
-
 /** Distinct stroke dash patterns used in Okabe-Ito mode so every physics class is distinguishable without color. */
 const OKABE_ITO_DASHES: Record<AccentToken, number[]> = {
   electric: [], // solid
@@ -179,7 +167,6 @@ const BASE_ACCENTS: Record<AccentToken, string> = {
 
 export function getAccentHex(token: AccentToken, theme: ThemeId): string {
   if (theme === 'okabe-ito') return OKABE_ITO_ACCENTS[token];
-  if (theme === 'projector') return PROJECTOR_ACCENTS[token];
   return BASE_ACCENTS[token];
 }
 

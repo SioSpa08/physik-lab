@@ -195,11 +195,12 @@ export class Stage3D {
 
   public setTheme(theme: ThemeId): void {
     this.theme = theme;
-    const t = THEMES[theme];
+    // Simulation stage stays on dark studio calibration across Dark, Light, and Beamer modes
+    const t = THEMES.obsidian;
     this.scene.background = new THREE.Color(t.bgCanvas);
     this.scene.fog = new THREE.Fog(t.bgCanvas, 15, 36);
-    this.scene.environmentIntensity = isLightTheme(theme) ? 0.78 : 0.88;
-    this.materials.setTheme(theme);
+    this.scene.environmentIntensity = 0.88;
+    this.materials.setTheme('obsidian');
 
     this.scene.remove(this.gridHelper);
     this.gridHelper.geometry.dispose();
@@ -208,9 +209,9 @@ export class Stage3D {
     this.scene.add(this.gridHelper);
 
     if (this.bloomPass) {
-      this.bloomPass.strength = isLightTheme(theme) ? 0.06 : 0.18;
+      this.bloomPass.strength = 0.18;
     }
-    void this.setLightingPreset(isLightTheme(theme) ? 'daylight' : 'oppenheimer');
+    void this.setLightingPreset('oppenheimer');
     this.dirty = true;
   }
 

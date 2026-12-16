@@ -148,9 +148,22 @@ function bootstrap(): void {
       <div class="topbar-actions">
         <button class="icon-btn" id="btn-cmd-open" title="Schnellsuche (Strg/⌘+K)">${ICONS.search}<span>Suche</span> <kbd class="keycap">⌘K</kbd></button>
         <button class="icon-btn" id="btn-shortcuts-open" title="Tastaturkürzel anzeigen (?)" aria-label="Tastaturkürzel anzeigen" aria-haspopup="dialog">${ICONS.keyboard}<kbd class="keycap">?</kbd></button>
-        <select class="theme-select" id="theme-select" aria-label="Farbschema wählen" title="Farbschema (Obsidian, Daylight, Okabe-Ito, Beamer)">
-          ${THEME_ORDER.map((id) => `<option value="${id}" ${id === initialState.theme ? 'selected' : ''}>${THEME_LABELS[id]}</option>`).join('')}
-        </select>
+        <div class="theme-dropdown" id="theme-dropdown">
+          <button type="button" class="theme-dropdown-trigger" id="theme-dropdown-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Darstellungsmodus wählen" title="Darstellungsmodus (Dark, Light, Beamer)">
+            <span class="theme-swatch" data-swatch="${initialState.theme}" aria-hidden="true"></span>
+            <span id="theme-dropdown-label">${THEME_LABELS[initialState.theme]}</span>
+            <span class="theme-caret" aria-hidden="true">▾</span>
+          </button>
+          <div class="theme-dropdown-menu hidden" id="theme-dropdown-menu" role="menu" aria-label="Darstellungsmodus">
+            ${THEME_ORDER.map((id) => `
+              <button type="button" class="theme-dropdown-item ${id === initialState.theme ? 'active' : ''}" role="menuitemradio" aria-checked="${id === initialState.theme}" data-theme-option="${id}">
+                <span class="theme-swatch" data-swatch="${id}" aria-hidden="true"></span>
+                <span class="theme-item-text">${THEME_LABELS[id]}</span>
+                <span class="theme-item-check" aria-hidden="true">${id === initialState.theme ? '✓' : ''}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
       </div>
     </header>
 
@@ -386,7 +399,11 @@ function bootstrap(): void {
   const formulaPanelEl = document.getElementById('formula-panel')!;
   const abiPanelEl = document.getElementById('abi-panel')!;
   const cmdBackdropEl = document.getElementById('cmd-backdrop')!;
-  const themeSelectEl = document.getElementById('theme-select') as HTMLSelectElement;
+  const themeDropdownEl = document.getElementById('theme-dropdown')!;
+  const themeDropdownBtn = document.getElementById('theme-dropdown-btn') as HTMLButtonElement;
+  const themeDropdownMenu = document.getElementById('theme-dropdown-menu')!;
+  const themeDropdownLabel = document.getElementById('theme-dropdown-label')!;
+  const themeDropdownSwatch = themeDropdownBtn.querySelector('.theme-swatch') as HTMLElement;
   const inspectorBtn = document.getElementById('btn-inspector-toggle')!;
   const shareQrBtn = document.getElementById('btn-share-qr')!;
   const protocolExportBtn = document.getElementById('btn-protocol-export')!;
@@ -1002,7 +1019,16 @@ function bootstrap(): void {
     const s = store.get();
     document.documentElement.setAttribute('data-theme', s.theme);
     syncActiveAccentTheme(s.theme);
-    if (themeSelectEl.value !== s.theme) themeSelectEl.value = s.theme;
+    themeDropdownLabel.textContent = THEME_LABELS[s.theme];
+    themeDropdownSwatch.setAttribute('data-swatch', s.theme);
+    themeDropdownMenu.querySelectorAll<HTMLButtonElement>('[data-theme-option]').forEach((item) => {
+      const optId = item.dataset.themeOption as ThemeId;
+      const isActive = optId === s.theme;
+      item.classList.toggle('active', isActive);
+      item.setAttribute('aria-checked', String(isActive));
+      const checkEl = item.querySelector('.theme-item-check');
+      if (checkEl) checkEl.textContent = isActive ? '✓' : '';
+    });
     stage?.setTheme(s.theme);
     if (s.lightingPreset !== 'auto') {
       void stage?.setLightingPreset(s.lightingPreset);
@@ -1466,9 +1492,27 @@ function bootstrap(): void {
     store.update({ cmdOpen: true });
   });
 
-  themeSelectEl.addEventListener('change', () => {
-    const next = themeSelectEl.value as ThemeId;
-    store.update({ theme: next });
+  const closeThemeMenu = () => {
+    themeDropdownMenu.classList.add('hidden');
+    themeDropdownBtn.setAttribute('aria-expanded', 'false');
+  };
+  themeDropdownBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = themeDropdownMenu.classList.toggle('hidden') === false;
+    themeDropdownBtn.setAttribute('aria-expanded', String(open));
+  });
+  themeDropdownMenu.querySelectorAll<HTMLButtonElement>('[data-theme-option]').forEach((item) => {
+    item.addEventListener('click', () => {
+      const next = item.dataset.themeOption as ThemeId;
+      if (next) store.update({ theme: next });
+      closeThemeMenu();
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!themeDropdownEl.contains(e.target as Node)) closeThemeMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeThemeMenu();
   });
 
   fidelityCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-fidelity]').forEach((btn) => {

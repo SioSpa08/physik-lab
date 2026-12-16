@@ -75,18 +75,18 @@ export class Stage2D {
   private waveBufferCanvas: HTMLCanvasElement | null = null;
   private waveImageData: ImageData | null = null;
 
-  constructor(canvas: HTMLCanvasElement, initialTheme: ThemeId = 'obsidian') {
+  constructor(canvas: HTMLCanvasElement, _initialTheme: ThemeId = 'obsidian') {
     this.canvas = canvas;
     const ctx = canvas.getContext('2d');
     if (!ctx) throw new Error('Could not acquire Stage2D context');
     this.ctx = ctx;
-    this.theme = initialTheme;
-    syncActiveAccentTheme(initialTheme);
+    this.theme = 'obsidian';
+    syncActiveAccentTheme('obsidian');
   }
 
-  public setTheme(theme: ThemeId): void {
-    this.theme = theme;
-    syncActiveAccentTheme(theme);
+  public setTheme(_theme: ThemeId): void {
+    this.theme = 'obsidian';
+    syncActiveAccentTheme('obsidian');
   }
 
   public setColormap(map: ColormapId): void {

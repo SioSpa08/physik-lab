@@ -39,9 +39,10 @@ test.describe('Physik Lab End-to-End Smoke Suite', () => {
     await page.click('#btn-domains-grid');
     await expect(page.locator('#home-domains-track')).toHaveClass(/home-domain-grid-calm/);
 
-    // Verify all 4 themes switch cleanly and set data-theme attribute
-    for (const theme of ['daylight', 'okabe-ito', 'projector', 'obsidian'] as const) {
-      await page.selectOption('#theme-select', theme);
+    // Verify Dark, Light, and Beamer modes switch cleanly via custom dropdown and set data-theme attribute
+    for (const theme of ['daylight', 'projector', 'obsidian'] as const) {
+      await page.click('#theme-dropdown-btn');
+      await page.click(`[data-theme-option="${theme}"]`);
       await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     }
 
