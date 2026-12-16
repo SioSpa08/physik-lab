@@ -4,12 +4,13 @@ const REPRESENTATIVE_EXPERIMENTS = [
   'ef-fall',
   'ef-lightclock',
   'em-braun',
-  'wave-pendulum',
+  'wave-ripple',
   'q-photo',
-  'nuc-fission',
+  'nuc-cloud-chamber',
   'th-greenhouse',
-  'ast-rocket',
+  'cap-ligo',
   'aero-airfoil',
+  'fluid-archimedes',
 ] as const;
 
 test.describe('Physik Lab End-to-End Smoke Suite', () => {
@@ -27,6 +28,13 @@ test.describe('Physik Lab End-to-End Smoke Suite', () => {
     await page.goto('/');
     await expect(page.locator('.brand-title')).toHaveText('Physik Lab');
     await expect(page.locator('#home-panel')).toBeVisible();
+
+    // Verify Startseite Precision Showcase Carousel navigation (FIG 01 -> FIG 02)
+    await expect(page.locator('#hero-slide-code')).toHaveText('FIG 01');
+    await page.click('#carousel-next');
+    await expect(page.locator('#hero-slide-code')).toHaveText('FIG 02');
+    await page.click('#carousel-prev');
+    await expect(page.locator('#hero-slide-code')).toHaveText('FIG 01');
 
     // Verify all 4 themes switch cleanly and set data-theme attribute
     for (const theme of ['daylight', 'okabe-ito', 'projector', 'obsidian'] as const) {

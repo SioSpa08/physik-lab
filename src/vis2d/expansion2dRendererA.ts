@@ -314,6 +314,24 @@ export function renderExpansion2DA(
       ctx.fillStyle = t.textPrimary;
       drawMathText(ctx, `${d.u0V} V`, leftX, midY + 4, MONO_SM, 10, 'center');
 
+      const drawCurrentDots = (x1: number, y1: number, x2: number, y2: number, currentMa: number, color: string) => {
+        if (Math.abs(currentMa) < 0.2) return;
+        const dist = Math.hypot(x2 - x1, y2 - y1);
+        const nDots = Math.max(2, Math.floor(dist / 34));
+        const speed = Math.min(2.8, Math.max(0.25, Math.abs(currentMa) / 28));
+        const sign = currentMa >= 0 ? 1 : -1;
+        ctx.fillStyle = color;
+        for (let i = 0; i < nDots; i++) {
+          const raw = (i / nDots + d.time * speed * 0.45 * sign) % 1;
+          const u = raw < 0 ? raw + 1 : raw;
+          const px = x1 + (x2 - x1) * u;
+          const py = y1 + (y2 - y1) * u;
+          ctx.beginPath();
+          ctx.arc(px, py, 2.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      };
+
       if (d.mode === 'divider') {
         const uFrac = d.uOutV / Math.max(0.1, d.u0V);
         ctx.strokeStyle = potColor(uFrac);
@@ -322,30 +340,67 @@ export function renderExpansion2DA(
         ctx.moveTo(midX, topY);
         ctx.lineTo(midX, botY);
         ctx.stroke();
-        // Tap node to load branch
+        // Tap node to load branch (with physical hinged switch blade)
+        const swX0 = midX + (rightX - midX) * 0.42;
+        const swX1 = midX + (rightX - midX) * 0.66;
         ctx.beginPath();
         ctx.moveTo(midX, midY);
+        ctx.lineTo(swX0, midY);
+        ctx.moveTo(swX1, midY);
         ctx.lineTo(rightX, midY);
         if (d.loadConnected) {
           ctx.lineTo(rightX, botY);
         }
         ctx.stroke();
+        // Animated switch blade (closes flat when loadConnected, pivots open 32° when open)
+        ctx.save();
+        ctx.strokeStyle = d.loadConnected ? ACCENTS.motion.hex : ACCENTS.lorentz.hex;
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(swX0, midY);
+        ctx.lineTo(swX1, d.loadConnected ? midY : midY - 16);
+        ctx.stroke();
+        for (const sx of [swX0, swX1]) {
+          ctx.fillStyle = t.bgCanvas;
+          ctx.strokeStyle = t.textPrimary;
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.arc(sx, midY, 3.6, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Live animated current flow pulses proportional to I_ges, I_1, I_2!
+        drawCurrentDots(leftX, topY, midX, topY, d.iTotalMa, ACCENTS.electric.hex);
+        drawCurrentDots(midX, topY, midX, midY, d.iTotalMa, ACCENTS.electric.hex);
+        drawCurrentDots(midX, midY, midX, botY, d.iBranch1Ma, ACCENTS.magnetic.hex);
+        if (d.loadConnected) {
+          drawCurrentDots(midX, midY, rightX, midY, d.iBranch2Ma, ACCENTS.motion.hex);
+          drawCurrentDots(rightX, midY, rightX, botY, d.iBranch2Ma, ACCENTS.motion.hex);
+          drawCurrentDots(rightX, botY, midX, botY, d.iBranch2Ma, ACCENTS.motion.hex);
+        }
+        drawCurrentDots(midX, botY, leftX, botY, d.iTotalMa, ACCENTS.magnetic.hex);
 
         drawResistor(midX, (topY + midY) * 0.5, true, 'R₁', `${d.r1} Ω`);
         drawResistor(midX, (midY + botY) * 0.5, true, 'R₂', `${d.r2} Ω`);
         if (d.loadConnected) {
           drawResistor(rightX, (midY + botY) * 0.5, true, 'R_Last', `${d.rLoad} Ω`);
+          ctx.fillStyle = ACCENTS.motion.hex;
+          drawMathText(ctx, `I_Last = ${d.iBranch2Ma.toFixed(1).replace('.', ',')} mA`, rightX, botY + 16, MONO_XS, 9, 'center');
         } else {
           ctx.fillStyle = ACCENTS.lorentz.hex;
-          drawMathText(ctx, 'Schalter OFFEN (klicken)', rightX - 10, midY + 24, MONO_XS, 9.5, 'center');
+          drawMathText(ctx, 'Schalter OFFEN (klicken)', (swX0 + swX1) * 0.5, midY + 22, MONO_XS, 9.5, 'center');
         }
+        ctx.fillStyle = ACCENTS.magnetic.hex;
+        drawMathText(ctx, `I₂ = ${d.iBranch1Ma.toFixed(1).replace('.', ',')} mA`, midX, botY + 16, MONO_XS, 9, 'center');
         // Highlight node A with Kirchhoff sum!
         ctx.fillStyle = ACCENTS.electric.hex;
         ctx.beginPath();
         ctx.arc(midX, midY, 6, 0, Math.PI * 2);
         ctx.fill();
         ctx.fillStyle = t.textPrimary;
-        drawMathText(ctx, `Knoten: U_ab = ${d.uOutV.toFixed(2).replace('.', ',')} V · I_ges = ${d.iTotalMa.toFixed(1).replace('.', ',')} mA`, midX + 12, midY - 10, MONO_SM, 10, 'left');
+        drawMathText(ctx, `Knoten: U_ab = ${d.uOutV.toFixed(2).replace('.', ',')} V · I_ges = ${d.iTotalMa.toFixed(1).replace('.', ',')} mA`, midX + 12, topY - 12, MONO_SM, 10, 'left');
       } else {
         // Wheatstone bridge
         const uLFrac = d.r2 / (d.r1 + d.r2);
@@ -361,7 +416,14 @@ export function renderExpansion2DA(
         ctx.moveTo(rightX, topY);
         ctx.lineTo(rightX, botY);
         ctx.stroke();
-        // Center bridge voltmeter
+
+        drawCurrentDots(leftX, topY, midX, topY, d.iTotalMa, ACCENTS.electric.hex);
+        drawCurrentDots(midX, topY, rightX, topY, d.iBranch2Ma, ACCENTS.electric.hex);
+        drawCurrentDots(midX, topY, midX, botY, d.iBranch1Ma, ACCENTS.magnetic.hex);
+        drawCurrentDots(rightX, topY, rightX, botY, d.iBranch2Ma, ACCENTS.motion.hex);
+        drawCurrentDots(rightX, botY, leftX, botY, d.iTotalMa, ACCENTS.magnetic.hex);
+
+        // Center bridge analog galvanometer dial
         ctx.strokeStyle = d.balanced ? ACCENTS.motion.hex : ACCENTS.lorentz.hex;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
@@ -371,11 +433,19 @@ export function renderExpansion2DA(
         const bx = (midX + rightX) * 0.5;
         ctx.fillStyle = t.bgElevated;
         ctx.beginPath();
-        ctx.arc(bx, midY, 26, 0, Math.PI * 2);
+        ctx.arc(bx, midY, 28, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        // Galvanometer deflection needle (-45° .. +45° proportional to U_B)
+        const defl = Math.max(-0.8, Math.min(0.8, (d.uBridgeV / Math.max(2, d.u0V * 0.5)) * 0.9));
+        ctx.strokeStyle = d.balanced ? ACCENTS.motion.hex : ACCENTS.lorentz.hex;
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(bx, midY + 12);
+        ctx.lineTo(bx + Math.sin(defl) * 20, midY + 12 - Math.cos(defl) * 20);
+        ctx.stroke();
         ctx.fillStyle = d.balanced ? ACCENTS.motion.hex : ACCENTS.lorentz.hex;
-        drawMathText(ctx, `${d.uBridgeV.toFixed(2).replace('.', ',')} V`, bx, midY + 4, MONO_XS, 9.5, 'center');
+        drawMathText(ctx, `${d.uBridgeV.toFixed(2).replace('.', ',')} V`, bx, midY + 21, MONO_XS, 8.8, 'center');
         drawResistor(midX, (topY + midY) * 0.5, true, 'R₁', `${d.r1} Ω`);
         drawResistor(midX, (midY + botY) * 0.5, true, 'R₂', `${d.r2} Ω`);
         drawResistor(rightX, (topY + midY) * 0.5, true, 'R₃', `${d.r3} Ω`);
@@ -620,26 +690,61 @@ export function renderExpansion2DA(
       ctx.strokeStyle = ACCENTS.magnetic.hex;
       ctx.strokeRect(fx0, cy - coreH * 0.5, fx1 - fx0, coreH);
 
-      // Incoming laser ray from left air
+      // Optical axis & acceptance cone (±α_max)
+      const maxAcceptRad = Math.asin(Math.min(1, d.numericalAperture));
+      const inLen = fx0 - (x0 + 26);
+      ctx.save();
+      ctx.strokeStyle = t.borderHairline;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(x0 + 18, cy);
+      ctx.lineTo(fx1, cy);
+      ctx.stroke();
+      // Acceptance cone shaded wedge
+      const coneDy = Math.tan(maxAcceptRad) * inLen * 0.65;
+      ctx.fillStyle = 'rgba(82, 196, 152, 0.08)';
+      ctx.strokeStyle = ACCENTS.motion.hex;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(fx0, cy);
+      ctx.lineTo(fx0 - inLen, cy - coneDy);
+      ctx.lineTo(fx0 - inLen, cy + coneDy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Incoming laser ray + draggable laser diode housing on left
       const incRad = (d.angleIncDeg * Math.PI) / 180;
       const refrRad = Math.asin(Math.min(0.99, Math.sin(incRad) / d.nCore));
-      const inLen = fx0 - (x0 + 26);
+      const srcX = fx0 - inLen;
+      const srcY = cy + Math.tan(incRad) * inLen * 0.6;
+      // Laser housing body
+      ctx.save();
+      ctx.translate(srcX, srcY);
+      ctx.rotate(-Math.atan2(srcY - cy, inLen));
+      ctx.fillStyle = t.bgElevated;
       ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.lineWidth = 1.5;
+      ctx.fillRect(-16, -6, 20, 12);
+      ctx.strokeRect(-16, -6, 20, 12);
+      ctx.restore();
+
+      const rayColor = d.isTir ? ACCENTS.electric.hex : ACCENTS.lorentz.hex;
+      ctx.strokeStyle = rayColor;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(fx0 - inLen, cy + Math.tan(incRad) * inLen * 0.6);
+      ctx.moveTo(srcX, srcY);
       ctx.lineTo(fx0, cy);
       ctx.stroke();
 
-      // Zig-zag total internal reflection OR refraction leak out of core!
+      // Zig-zag total internal reflection OR Fresnel leaky refraction out of core!
       const dxBounce = Math.max(38, (coreH * 0.5) / Math.max(0.06, Math.tan(refrRad)));
-      ctx.strokeStyle = d.isTir ? ACCENTS.electric.hex : ACCENTS.lorentz.hex;
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
+      const pathPts: Array<[number, number]> = [[srcX, srcY], [fx0, cy]];
+      const bouncePts: Array<[number, number, number]> = [];
       let rx = fx0;
       let ry = cy;
       let dir = -1;
-      ctx.moveTo(rx, ry);
       if (d.isTir) {
         let stepX = dxBounce;
         while (rx < fx1) {
@@ -648,18 +753,96 @@ export function renderExpansion2DA(
           const targetY = cy + dir * coreH * 0.5;
           ry = ry + (targetY - ry) * frac;
           rx = nx;
-          ctx.lineTo(rx, ry);
+          pathPts.push([rx, ry]);
+          if (nx < fx1) bouncePts.push([rx, ry, dir]);
           dir *= -1;
           stepX = dxBounce * 2;
         }
       } else {
         const hitX = Math.min(fx1, fx0 + dxBounce);
-        ctx.lineTo(hitX, cy - coreH * 0.5);
-        ctx.lineTo(Math.min(fx1, hitX + 75), cy - cladH * 0.58);
+        const hitY = cy - coreH * 0.5;
+        pathPts.push([hitX, hitY]);
+        // Refracted escaping ray into cladding via Snell's law
+        const sinOut = Math.min(0.99, (d.nCore / d.nClad) * Math.cos(refrRad));
+        const outAngle = Math.asin(sinOut);
+        const leakLen = Math.min(96, fx1 - hitX);
+        pathPts.push([hitX + Math.sin(outAngle) * leakLen, hitY - Math.cos(outAngle) * leakLen * 0.72]);
+        // Weak Fresnel partial internal reflection (~6%)
+        ctx.save();
+        ctx.strokeStyle = 'rgba(229, 160, 36, 0.35)';
+        ctx.lineWidth = 1.4;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.moveTo(hitX, hitY);
+        ctx.lineTo(Math.min(fx1, hitX + dxBounce * 2), cy + coreH * 0.5);
+        ctx.stroke();
+        ctx.restore();
+        bouncePts.push([hitX, hitY, -1]);
       }
+
+      // Draw continuous core ray path
+      ctx.strokeStyle = rayColor;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      pathPts.forEach(([px, py], idx) => {
+        if (idx === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      });
       ctx.stroke();
+
+      // Surface normal at first interface hit + evanescent-wave micro-halo on TIR bounces
+      if (bouncePts.length > 0) {
+        const [bx0, by0] = bouncePts[0];
+        ctx.save();
+        ctx.strokeStyle = t.textMuted;
+        ctx.lineWidth = 1;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.moveTo(bx0, by0 - 20);
+        ctx.lineTo(bx0, by0 + 22);
+        ctx.stroke();
+        ctx.restore();
+        if (d.isTir) {
+          for (const [bx, by, bDir] of bouncePts) {
+            ctx.fillStyle = 'rgba(229, 160, 36, 0.22)';
+            ctx.beginPath();
+            ctx.ellipse(bx, by + bDir * 4, 11, 4, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      }
+
+      // Animated photon wave-packets streaming along the fiber ray at speed ~ c / n_core!
+      const fiberTime = d.time ?? 0;
+      let totalLen = 0;
+      const segLens: number[] = [];
+      for (let i = 1; i < pathPts.length; i++) {
+        const len = Math.hypot(pathPts[i][0] - pathPts[i - 1][0], pathPts[i][1] - pathPts[i - 1][1]);
+        segLens.push(len);
+        totalLen += len;
+      }
+      if (totalLen > 10) {
+        const pulseCount = 5;
+        const speedPx = 140 / d.nCore;
+        ctx.fillStyle = '#ffffff';
+        for (let p = 0; p < pulseCount; p++) {
+          let targetD = ((fiberTime * speedPx + (p / pulseCount) * totalLen) % totalLen);
+          for (let i = 0; i < segLens.length; i++) {
+            if (targetD <= segLens[i] || i === segLens.length - 1) {
+              const frac = segLens[i] > 0 ? targetD / segLens[i] : 0;
+              const px = pathPts[i][0] + (pathPts[i + 1][0] - pathPts[i][0]) * frac;
+              const py = pathPts[i][1] + (pathPts[i + 1][1] - pathPts[i][1]) * frac;
+              ctx.beginPath();
+              ctx.arc(px, py, 3.2, 0, Math.PI * 2);
+              ctx.fill();
+              break;
+            }
+            targetD -= segLens[i];
+          }
+        }
+      }
       ctx.fillStyle = t.textPrimary;
-      drawMathText(ctx, `Kern n₁ = ${d.nCore.toFixed(2).replace('.', ',')} · Mantel n₂ = ${d.nClad.toFixed(2).replace('.', ',')} · θ_krit = ${d.critAngleDeg.toFixed(1).replace('.', ',')}°`, x0 + 14, y0 + 20, MONO_SM, 10, 'left');
+      drawMathText(ctx, `Kern n₁ = ${d.nCore.toFixed(2).replace('.', ',')} · Mantel n₂ = ${d.nClad.toFixed(2).replace('.', ',')} · θ_krit = ${d.critAngleDeg.toFixed(1).replace('.', ',')}° · α = ${d.angleIncDeg.toFixed(0)}°`, x0 + 14, y0 + 20, MONO_SM, 10, 'left');
       return true;
     }
 
@@ -840,19 +1023,59 @@ export function renderExpansion2DA(
         }
       }
 
-      // Interactive measuring circle overlay centered at vertex (-8, 0) + r upward!
+      // Interactive draggable & resizable 2D Curvature Caliper (Messzirkel)
+      const calX = cx + (d.caliperXCm ?? -8) * pxPerCm;
+      const calY = cy - (d.caliperYCm ?? d.rulerRadiusCm) * pxPerCm;
       const rPx = d.rulerRadiusCm * pxPerCm;
       ctx.strokeStyle = ACCENTS.electric.hex;
       ctx.setLineDash([5, 3]);
-      ctx.lineWidth = 1.6;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.arc(cx - 8 * pxPerCm, cy - rPx, rPx, 0, Math.PI * 2);
+      ctx.arc(calX, calY, rPx, 0, Math.PI * 2);
       ctx.stroke();
       ctx.setLineDash([]);
+
+      // Caliper center crosshair handle + radius dimension arm
+      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(calX - 7, calY);
+      ctx.lineTo(calX + 7, calY);
+      ctx.moveTo(calX, calY - 7);
+      ctx.lineTo(calX, calY + 7);
+      ctx.moveTo(calX, calY);
+      ctx.lineTo(calX + rPx * Math.SQRT1_2, calY + rPx * Math.SQRT1_2);
+      ctx.stroke();
+      ctx.fillStyle = ACCENTS.electric.hex;
+      ctx.beginPath();
+      ctx.arc(calX, calY, 3.6, 0, Math.PI * 2);
+      ctx.fill();
+      // Rim resize grip dot
+      ctx.beginPath();
+      ctx.arc(calX + rPx * Math.SQRT1_2, calY + rPx * Math.SQRT1_2, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      drawMathText(
+        ctx,
+        `r = ${d.rulerRadiusCm.toFixed(1).replace('.', ',')} cm`,
+        calX + rPx * 0.36 + 6,
+        calY + rPx * 0.36 - 4,
+        MONO_XS,
+        9.5,
+        'left'
+      );
       ctx.restore();
 
+      const eKinMeV = Math.sqrt(d.measuredPMeVc * d.measuredPMeVc + 0.511 * 0.511) - 0.511;
       ctx.fillStyle = ACCENTS.electric.hex;
-      drawMathText(ctx, `Messkreis r = ${d.rulerRadiusCm.toFixed(1).replace('.', ',')} cm → p = q·B·r = ${d.measuredPMeVc.toFixed(1).replace('.', ',')} MeV/c`, x0 + 14, y0 + 20, MONO_SM, 10, 'left');
+      drawMathText(
+        ctx,
+        `Messzirkel r = ${d.rulerRadiusCm.toFixed(1).replace('.', ',')} cm → p = ${d.measuredPMeVc.toFixed(1).replace('.', ',')} MeV/c · E_kin(e⁻) = ${eKinMeV.toFixed(2).replace('.', ',')} MeV`,
+        x0 + 14,
+        y0 + 20,
+        MONO_SM,
+        9.5,
+        'left'
+      );
       return true;
     }
 

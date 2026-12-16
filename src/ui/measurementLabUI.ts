@@ -127,6 +127,17 @@ function getSession(expId: string, snap?: ExperimentSnapshot): FitSession {
   return s;
 }
 
+/** Appends a single measured point directly from an interactive oscilloscope click. */
+export function addMeasurementPoint(expId: string, x: number, y: number, xLabel?: string, yLabel?: string): void {
+  const s = getSession(expId);
+  if (s.rows.length === 0) {
+    if (xLabel) s.xLabel = xLabel;
+    if (yLabel) s.yLabel = yLabel;
+  }
+  s.rows.push(maybeNoisyRow(s, x, y));
+  persistSessions();
+}
+
 /** Exposes current measurement rows & fit settings to the 1-Click Protocol Exporter. */
 export function getMeasurementSessionData(expId: string): {
   xLabel: string;

@@ -498,7 +498,7 @@ export function createFranckHertzRuntime(): ExperimentRuntime {
           ? 'Heizspannung $U_{\\text{H}} < 2{,}2\\,\\text{V}$: Glühkathode zu kalt — keine thermische Elektronenemission.'
           : numCollisions === 0
             ? `$U_{\\text{B}} < ${eExcite.toFixed(1).replace('.', ',')}\\,\\text{V}$: Nur elastische Stöße — der Anodenstrom $I_{\\text{A}}$ steigt kontinuierlich an.`
-            : `${numCollisions} unelastische Stoßzone(n) bei Vielfachen von \$${eExcite.toFixed(1).replace('.', ',')}\\,\\text{V}\$ (${gas === 'Hg' ? 'Heizofen $180\\,^\\circ\\text{C}$' : 'Neon-Leuchtschichten'}).`,
+            : `${numCollisions} unelastische Stoßzone(n) bei Vielfachen von $${eExcite.toFixed(1).replace('.', ',')}\\,\\text{V}$ (${gas === 'Hg' ? 'Heizofen $180\\,^\\circ\\text{C}$' : 'Neon-Leuchtschichten'}).`,
         metrics: { uAccel, iNow, numCollisions, eExcite, uHeater },
       };
     },

@@ -1,4 +1,4 @@
-import { ACCENTS, THEMES, wavelengthToHex, type AccentToken } from '../design/tokens';
+import { ACCENTS, type THEMES, wavelengthToHex, type AccentToken } from '../design/tokens';
 import { drawMathText } from './canvasMath';
 
 export type Palette = (typeof THEMES)['obsidian'];

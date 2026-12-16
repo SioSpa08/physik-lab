@@ -183,7 +183,7 @@ export const MYSTERY_CHALLENGES: Record<string, MysteryChallengeDef> = {
 };
 
 export function hasMysteryChallenge(expId: string): boolean {
-  return Object.prototype.hasOwnProperty.call(MYSTERY_CHALLENGES, expId);
+  return  Object.hasOwn(MYSTERY_CHALLENGES, expId);
 }
 
 export function createMysteryChallenge(expId: string, seed = Date.now()): ActiveMysteryState | null {
@@ -233,7 +233,7 @@ export function evaluateMysteryEstimate(
     return { ok: false, relErrorPct: 100, feedback: 'Bitte einen gültigen Zahlenwert eingeben (z. B. 1,45).' };
   }
 
-  const unc = rawUncertainty && rawUncertainty.trim() ? parseSiNumberInput(rawUncertainty) : null;
+  const unc = rawUncertainty?.trim() ? parseSiNumberInput(rawUncertainty) : null;
   const truth = state.targetValue;
   const absErr = Math.abs(est - truth);
   const relErr = truth !== 0 ? absErr / Math.abs(truth) : absErr;

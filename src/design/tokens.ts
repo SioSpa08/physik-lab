@@ -166,10 +166,32 @@ const OKABE_ITO_DASHES: Record<AccentToken, number[]> = {
   neutral: [4, 4],
 };
 
+const BASE_ACCENTS: Record<AccentToken, string> = {
+  electric: '#E5A024',
+  magnetic: '#4CA8E0',
+  lorentz: '#E05263',
+  forceEl: '#2EB886',
+  motion: '#92D050',
+  electron: '#5FA8F5',
+  positive: '#E56B7F',
+  neutral: '#949BA6',
+};
+
 export function getAccentHex(token: AccentToken, theme: ThemeId): string {
   if (theme === 'okabe-ito') return OKABE_ITO_ACCENTS[token];
   if (theme === 'projector') return PROJECTOR_ACCENTS[token];
-  return ACCENTS[token].hex;
+  return BASE_ACCENTS[token];
+}
+
+/**
+ * Synchronizes the shared ACCENTS palette with the active theme so all 48 native 2D renderers,
+ * Mindmap connectors, and UI overlays respect Okabe-Ito colorblind and Beamer high-contrast palettes.
+ */
+export function syncActiveAccentTheme(theme: ThemeId): void {
+  const keys = Object.keys(BASE_ACCENTS) as AccentToken[];
+  for (const k of keys) {
+    ACCENTS[k].hex = getAccentHex(k, theme);
+  }
 }
 
 export function getAccentDashPattern(token: AccentToken, theme: ThemeId): number[] {

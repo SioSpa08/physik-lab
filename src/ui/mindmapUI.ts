@@ -14,6 +14,7 @@ import { renderDomainAnatomySvg, renderMindmapRigSvg } from './anatomy/domainIns
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { katexToHtml, renderRichMath } from './katexHelper';
 import { renderLegalFooterHtml } from './legalUI';
+import { animateSvgConnectorReveal, animateViewportPanZoom } from './motionChoreography';
 
 interface PanZoomState {
   scale: number;
@@ -375,6 +376,7 @@ export function renderMindmapView(container: HTMLElement): void {
     }
 
     renderInspectorContent(existingInspector);
+    animateSvgConnectorReveal(fgGroup.querySelectorAll<SVGPathElement>('path'));
     return true;
   };
 
@@ -615,19 +617,16 @@ export function renderMindmapView(container: HTMLElement): void {
   });
 
   container.querySelector('#mm-zoom-in')?.addEventListener('click', () => {
-    pz.scale = Math.min(2.2, pz.scale * 1.18);
-    applyTransform();
+    animateViewportPanZoom(pz, { scale: Math.min(2.2, pz.scale * 1.18) }, applyTransform);
   });
   container.querySelector('#mm-zoom-out')?.addEventListener('click', () => {
-    pz.scale = Math.max(0.5, pz.scale / 1.18);
-    applyTransform();
+    animateViewportPanZoom(pz, { scale: Math.max(0.5, pz.scale / 1.18) }, applyTransform);
   });
   container.querySelector('#mm-zoom-fit')?.addEventListener('click', () => {
-    pz.scale = 1.0;
-    pz.tx = 10;
-    pz.ty = 8;
-    applyTransform();
+    animateViewportPanZoom(pz, { scale: 1.0, tx: 10, ty: 8 }, applyTransform);
   });
+
+  animateSvgConnectorReveal(container.querySelectorAll<SVGPathElement>('#mm-fg-edges path'));
 
   const wrap = container.querySelector('#mm-canvas-wrap') as HTMLElement | null;
   if (wrap) {

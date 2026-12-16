@@ -170,6 +170,7 @@ export type Expansion2DSpec = {
     bounces: number;
     modalDispNsKm: number;
     numericalAperture: number;
+    time?: number;
   };
   opticalInst?: {
     mode: 'rayleigh' | 'telescope' | 'microscope';
@@ -196,6 +197,8 @@ export type Expansion2DSpec = {
     bTesla: number;
     eventKind: 'pair' | 'alphaBeta' | 'muon';
     rulerRadiusCm: number;
+    caliperXCm?: number;
+    caliperYCm?: number;
     tracks: Array<{
       label: string;
       charge: number;
@@ -382,6 +385,11 @@ export type Expansion2DSpec = {
     hydroPressBar: number;
     state: 'floating' | 'neutral' | 'sinking';
     submergedFrac: number;
+    tiltRad?: number;
+    xOffsetM?: number;
+    ySurfaceM?: number;
+    buoyancyOffsetX?: number;
+    splashEnergy?: number;
     time: number;
   };
   magnus2d?: {

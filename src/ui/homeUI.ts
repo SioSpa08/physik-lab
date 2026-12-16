@@ -11,12 +11,10 @@ import {
 import { DOMAIN_ACCENTS } from '../physics/curriculum/connectors';
 import { store } from '../state/store';
 import { renderLegalFooterHtml } from './legalUI';
-import {
-  mountHomeHeroAnimation,
-  renderDomainAnatomySvg,
-  renderHomeHeroInstrumentSvg,
-} from './anatomy/domainInstruments';
+import { renderDomainAnatomySvg } from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
+import { HOME_SHOWCASE_SLIDES } from './homeCarousel';
+import { animateCarouselSlide, animateEntrance } from './motionChoreography';
 
 /** Subtle 1px drafting-style physics motif per discipline (no gradients, no glow). */
 export function renderDomainMotifSvg(domain: DomainId, accentHex: string): string {
@@ -104,13 +102,26 @@ export function renderDomainMotifSvg(domain: DomainId, accentHex: string): strin
 
 let homeSearchQuery = '';
 let stopHeroAnim: (() => void) | null = null;
+let activeSlideIdx = 0;
+let carouselPaused = false;
+let carouselTimerId: number | null = null;
+let lastHomeEntranceMs = 0;
+
+function clearCarouselTimer(): void {
+  if (carouselTimerId !== null) {
+    window.clearInterval(carouselTimerId);
+    carouselTimerId = null;
+  }
+}
 
 export function renderHomeView(container: HTMLElement): void {
   if (stopHeroAnim) {
     stopHeroAnim();
     stopHeroAnim = null;
   }
+  clearCarouselTimer();
   const q = homeSearchQuery.trim().toLowerCase();
+  const slide = HOME_SHOWCASE_SLIDES[activeSlideIdx] ?? HOME_SHOWCASE_SLIDES[0];
 
   const quickMatches = q
     ? EXPERIMENTS.filter((exp) => {
@@ -136,16 +147,44 @@ export function renderHomeView(container: HTMLElement): void {
                 <button class="icon-btn primary" id="home-open-topics">Themen (${EXPERIMENTS.length})</button>
                 <button class="icon-btn" id="home-open-formulas">Formeln (${ALL_FORMULAS.length})</button>
                 <button class="icon-btn" id="home-open-mindmap">Mindmap</button>
+                <button class="icon-btn" id="home-open-abi">Klausur</button>
+                <button class="icon-btn" id="home-open-sandbox">Werkbank</button>
+              </div>
+              <div class="home-hero-metrics" aria-label="Umfang">
+                <span>${DOMAINS.length} Fachbereiche</span>
+                <span>${EXPERIMENTS.length} Simulationen</span>
+                <span>${ALL_FORMULAS.length} Formeln</span>
+                <span>100 % lokal</span>
               </div>
             </div>
           </div>
 
-          <div class="iso-plate home-hero-plate" id="home-hero-plate" tabindex="0" role="button" aria-label="Elektronenablenkröhre öffnen">
-            <div class="iso-plate-corners" aria-hidden="true">
-              <span class="iso-plate-corner" data-corner="hint">Elektronenablenkröhre</span>
-              <span class="iso-plate-corner" data-corner="readout" id="hero-iso-readout">U = +186 V · y = +2,14 cm</span>
+          <div class="home-showcase-carousel" id="home-showcase-carousel" aria-roledescription="Karussell" aria-label="Ausgewählte Instrumente">
+            <div class="iso-plate home-hero-plate" id="home-hero-plate" tabindex="0" role="button" aria-label="${escapeAttr(slide.title)} im Labor öffnen">
+              <div class="iso-plate-corners" aria-hidden="true">
+                <span class="iso-plate-corner" data-corner="fig" id="hero-slide-code">FIG ${slide.indexCode}</span>
+                <span class="iso-plate-corner" data-corner="title" id="hero-slide-cat">${escapeAttr(slide.category)}</span>
+                <span class="iso-plate-corner" data-corner="hint" id="hero-slide-title">${escapeAttr(slide.title)}</span>
+                <span class="iso-plate-corner" data-corner="readout" id="hero-iso-readout">${escapeAttr(slide.initialReadout)}</span>
+              </div>
+              <div class="home-carousel-stage" id="home-carousel-stage">
+                ${slide.renderSvg()}
+              </div>
             </div>
-            ${renderHomeHeroInstrumentSvg()}
+            <div class="carousel-bar">
+              <div class="carousel-tabs" role="tablist" aria-label="Vorschau wählen">
+                ${HOME_SHOWCASE_SLIDES.map(
+                  (sl, idx) =>
+                    `<button class="carousel-index-btn ${idx === activeSlideIdx ? 'active' : ''}" role="tab" aria-selected="${idx === activeSlideIdx ? 'true' : 'false'}" data-carousel-idx="${idx}" title="${escapeAttr(sl.title)}">${sl.indexCode}</button>`
+                ).join('')}
+              </div>
+              <div class="carousel-nav-group">
+                <button class="carousel-nav-btn" id="carousel-prev" aria-label="Vorheriges Instrument" title="Vorheriges (←)">‹</button>
+                <button class="carousel-nav-btn" id="carousel-toggle-play" aria-label="${carouselPaused ? 'Auto-Wechsel starten' : 'Auto-Wechsel pausieren'}" title="${carouselPaused ? 'Fortsetzen' : 'Pausieren'}">${carouselPaused ? '▶' : '❚❚'}</button>
+                <button class="carousel-nav-btn" id="carousel-next" aria-label="Nächstes Instrument" title="Nächstes (→)">›</button>
+                <button class="text-link-btn carousel-open-btn" id="carousel-open-exp">Im Labor →</button>
+              </div>
+            </div>
           </div>
         </section>
 
@@ -229,18 +268,110 @@ export function renderHomeView(container: HTMLElement): void {
   `
   );
 
+  const carouselWrap = container.querySelector('#home-showcase-carousel') as HTMLElement | null;
   const heroPlate = container.querySelector('#home-hero-plate') as HTMLElement | null;
+  const stageEl = container.querySelector('#home-carousel-stage') as HTMLElement | null;
+  let carouselHovered = false;
+
+  const mountActiveSlide = (direction: -1 | 1 = 1, animate = false) => {
+    if (!heroPlate || !stageEl) return;
+    if (stopHeroAnim) {
+      stopHeroAnim();
+      stopHeroAnim = null;
+    }
+    const cur = HOME_SHOWCASE_SLIDES[activeSlideIdx] ?? HOME_SHOWCASE_SLIDES[0];
+    setSafeHtml(stageEl, cur.renderSvg());
+    const codeEl = container.querySelector('#hero-slide-code');
+    const catEl = container.querySelector('#hero-slide-cat');
+    const titleEl = container.querySelector('#hero-slide-title');
+    const readoutEl = container.querySelector('#hero-iso-readout');
+    if (codeEl) codeEl.textContent = `FIG ${cur.indexCode}`;
+    if (catEl) catEl.textContent = cur.category;
+    if (titleEl) titleEl.textContent = cur.title;
+    if (readoutEl) readoutEl.textContent = cur.initialReadout;
+    heroPlate.setAttribute('aria-label', `${cur.title} im Labor öffnen`);
+    container.querySelectorAll<HTMLButtonElement>('[data-carousel-idx]').forEach((b) => {
+      const isAct = Number(b.dataset.carouselIdx) === activeSlideIdx;
+      b.classList.toggle('active', isAct);
+      b.setAttribute('aria-selected', isAct ? 'true' : 'false');
+    });
+    if (animate) animateCarouselSlide(stageEl, direction);
+    stopHeroAnim = cur.mountAnim(heroPlate);
+  };
+
+  const goSlide = (nextIdx: number, direction: -1 | 1) => {
+    const n = HOME_SHOWCASE_SLIDES.length;
+    activeSlideIdx = ((nextIdx % n) + n) % n;
+    mountActiveSlide(direction, true);
+  };
+
   if (heroPlate) {
-    stopHeroAnim = mountHomeHeroAnimation(heroPlate);
+    stopHeroAnim = slide.mountAnim(heroPlate);
     heroPlate.addEventListener('click', () => {
-      store.selectExperiment('em-braun', undefined, 'lab');
+      const cur = HOME_SHOWCASE_SLIDES[activeSlideIdx] ?? HOME_SHOWCASE_SLIDES[0];
+      store.selectExperiment(cur.experimentId, undefined, 'lab');
     });
     heroPlate.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') {
         e.preventDefault();
-        store.selectExperiment('em-braun', undefined, 'lab');
+        const cur = HOME_SHOWCASE_SLIDES[activeSlideIdx] ?? HOME_SHOWCASE_SLIDES[0];
+        store.selectExperiment(cur.experimentId, undefined, 'lab');
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        goSlide(activeSlideIdx + 1, 1);
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        goSlide(activeSlideIdx - 1, -1);
       }
     });
+  }
+
+  carouselWrap?.addEventListener('pointerenter', () => {
+    carouselHovered = true;
+  });
+  carouselWrap?.addEventListener('pointerleave', () => {
+    carouselHovered = false;
+  });
+
+  container.querySelector('#carousel-prev')?.addEventListener('click', () => goSlide(activeSlideIdx - 1, -1));
+  container.querySelector('#carousel-next')?.addEventListener('click', () => goSlide(activeSlideIdx + 1, 1));
+  container.querySelector('#carousel-open-exp')?.addEventListener('click', () => {
+    const cur = HOME_SHOWCASE_SLIDES[activeSlideIdx] ?? HOME_SHOWCASE_SLIDES[0];
+    store.selectExperiment(cur.experimentId, undefined, 'lab');
+  });
+  const playToggle = container.querySelector('#carousel-toggle-play') as HTMLButtonElement | null;
+  playToggle?.addEventListener('click', () => {
+    carouselPaused = !carouselPaused;
+    playToggle.textContent = carouselPaused ? '▶' : '❚❚';
+    playToggle.setAttribute('aria-label', carouselPaused ? 'Auto-Wechsel starten' : 'Auto-Wechsel pausieren');
+  });
+  container.querySelectorAll<HTMLButtonElement>('[data-carousel-idx]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = Number(btn.dataset.carouselIdx);
+      if (Number.isFinite(idx) && idx !== activeSlideIdx) {
+        goSlide(idx, idx > activeSlideIdx ? 1 : -1);
+      }
+    });
+  });
+
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+  if (!reduced) {
+    carouselTimerId = window.setInterval(() => {
+      if (!carouselWrap?.isConnected) {
+        clearCarouselTimer();
+        return;
+      }
+      if (!carouselPaused && !carouselHovered && !document.hidden) {
+        goSlide(activeSlideIdx + 1, 1);
+      }
+    }, 6800);
+  }
+
+  // Calm GSAP progressive entrance on fresh Home render (never while typing search)
+  const nowMs = performance.now();
+  if (!q && nowMs - lastHomeEntranceMs > 1200) {
+    lastHomeEntranceMs = nowMs;
+    animateEntrance(container.querySelectorAll('.domain-card-anatomy'), { y: 8, duration: 0.3, stagger: 0.03 });
   }
 
   const searchInp = container.querySelector('#home-search-input') as HTMLInputElement | null;
@@ -287,6 +418,12 @@ export function renderHomeView(container: HTMLElement): void {
   });
   container.querySelector('#home-open-formulas')?.addEventListener('click', () => {
     store.update({ mode: 'formula', formulaScope: 'all', formulaTab: 'explain' });
+  });
+  container.querySelector('#home-open-abi')?.addEventListener('click', () => {
+    store.update({ mode: 'abi' });
+  });
+  container.querySelector('#home-open-sandbox')?.addEventListener('click', () => {
+    store.openTopicSubTab('sandbox');
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-home-exp]').forEach((btn) => {

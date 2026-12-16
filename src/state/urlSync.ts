@@ -83,7 +83,7 @@ export function serializeAppStateToHash(state: AppState): string {
  */
 export function parseHashToStatePatch(rawHash: string): ParsedHashState | null {
   const clean = rawHash.replace(/^#/, '').trim();
-  if (!clean || !clean.includes('=')) return null;
+  if (!clean?.includes('=')) return null;
 
   const qs = new URLSearchParams(clean);
   const patch: Partial<AppState> = {};

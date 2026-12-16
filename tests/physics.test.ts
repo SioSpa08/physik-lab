@@ -1,5 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
+import { ACCENTS, syncActiveAccentTheme } from '../src/design/tokens';
 import { CONST, NATURAL_CONSTANTS } from '../src/physics/constants';
+import { createPlanckBuoyancySim } from '../src/physics/simulations/planck2dLab';
 import { rk4Step } from '../src/physics/integrators/rk4';
 import { stepCircuitMNA, type CircuitElement } from '../src/physics/circuits/mnaSolver';
 import { createSandboxRuntime, DEFAULT_SANDBOX_STATE } from '../src/physics/sandbox/sandboxEngine';
@@ -526,7 +528,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     // Specifically verify Kepler (EF) does NOT list Fadenstrahlrohr/Wien-Filter as prior knowledge, only under outlook!
     const keplerJourney = getDidacticJourney('ef-circle-kepler');
     expect(keplerJourney.bridges.some((b) => b.knownTopicId === 'em-fadenstrahl')).toBe(false);
-    expect(keplerJourney.outlook && keplerJourney.outlook.some((o) => o.targetId === 'em-fadenstrahl')).toBe(true);
+    expect(keplerJourney.outlook?.some((o) => o.targetId === 'em-fadenstrahl')).toBe(true);
 
     // 2. DIN 1301 SI units & derived unit breakdowns ONLY where derived
     expect(getDerivedUnitBreakdown('T')?.decompositionLatex).toContain('\\frac{\\text{N}}{\\text{A}\\cdot\\text{m}}');
@@ -1545,5 +1547,54 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
       const ans = evaluateAbiAnswer(task, task.expectedValue.toFixed(4).replace('.', ','));
       expect(ans.correct, `Klausur answer check failed for ${task.id}`).toBe(true);
     }
+  });
+
+  it('Next-Level 2D engines: Planck Box2D buoyancy, Cloud Chamber caliper & Okabe-Ito accent sync', () => {
+    // 1. Planck Box2D rigid-body buoyancy equilibrium (floating vs sinking onto tank floor)
+    const floatSim = createPlanckBuoyancySim();
+    floatSim.reset('block', 700, 1000);
+    let floatState = floatSim.getState();
+    for (let i = 0; i < 220; i++) {
+      floatState = floatSim.step(1 / 60, 'block', 700, 1000);
+    }
+    expect(floatState.onFloor).toBe(false);
+    expect(floatState.submergedFrac).toBeGreaterThan(0.55);
+    expect(floatState.submergedFrac).toBeLessThan(0.85);
+
+    const sinkSim = createPlanckBuoyancySim();
+    sinkSim.reset('block', 1600, 1000);
+    let sinkState = sinkSim.getState();
+    for (let i = 0; i < 240; i++) {
+      sinkState = sinkSim.step(1 / 60, 'block', 1600, 1000);
+    }
+    expect(sinkState.submergedFrac).toBeGreaterThan(0.95);
+    expect(sinkState.onFloor).toBe(true);
+
+    // 2. Nebelkammer free-draggable & resizable 2D curvature caliper
+    const cc = createExperimentRuntime('nuc-cloud-chamber');
+    const ccParams = { bTesla: 0.8, eventKind: 'pair', rulerRadiusCm: 8.0 };
+    cc.reset(ccParams);
+    cc.step(0.05, ccParams);
+    // Grab near caliper center (initial (-8 cm, +8 cm) -> normX ≈ 0.25, normY ≈ 0.234) and drag right
+    cc.onPointer2D?.({ type: 'down', normX: 0.25, normY: 0.24, dragging: true }, ccParams);
+    cc.onPointer2D?.({ type: 'move', normX: 0.62, normY: 0.42, dragging: true }, ccParams);
+    cc.onPointer2D?.({ type: 'up', normX: 0.62, normY: 0.42, dragging: false }, ccParams);
+    const snapMoved = cc.snapshot(ccParams);
+    expect(snapMoved.view2D?.kind).toBe('expansion2D');
+    if (snapMoved.view2D?.kind === 'expansion2D') {
+      expect(snapMoved.view2D.cloudChamber?.caliperXCm).toBeGreaterThan(1.5);
+    }
+    // Grab outer rim to resize caliper radius -> updates rulerRadiusCm
+    const resized = cc.onPointer2D?.({ type: 'down', normX: 0.92, normY: 0.42, dragging: true }, ccParams);
+    expect(resized).toBeDefined();
+    expect(Number(resized?.rulerRadiusCm)).not.toBeCloseTo(8.0, 1);
+
+    // 3. Dynamic 2D accent palette synchronization (Okabe-Ito <-> Obsidian)
+    syncActiveAccentTheme('okabe-ito');
+    expect(ACCENTS.electric.hex).toBe('#E69F00');
+    expect(ACCENTS.magnetic.hex).toBe('#0072B2');
+    syncActiveAccentTheme('obsidian');
+    expect(ACCENTS.electric.hex).toBe('#E5A024');
+    expect(ACCENTS.magnetic.hex).toBe('#4CA8E0');
   });
 });

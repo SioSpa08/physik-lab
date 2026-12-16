@@ -79,3 +79,73 @@ class HarmonicAudioEngine {
 }
 
 export const fourierAudio = new HarmonicAudioEngine();
+
+/**
+ * Opt-in WebAudio GW150914 Gravitational-Wave Chirp synthesizer for cap-ligo.
+ * Tracks live inspiral frequency (35 Hz -> 260 Hz) and ringdown envelope smoothly.
+ */
+class LigoChirpAudioEngine {
+  private ctx: AudioContext | null = null;
+  private osc: OscillatorNode | null = null;
+  private gain: GainNode | null = null;
+  private active = false;
+  public enabled = false;
+
+  public setEnabled(on: boolean): void {
+    this.enabled = on;
+    if (!on) this.stop();
+  }
+
+  public update(playing: boolean, freqHz: number, mergerFrac: number): void {
+    if (!this.enabled || !playing) {
+      this.stop();
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+    }
+    if (this.ctx.state === 'suspended') {
+      void this.ctx.resume();
+    }
+    if (!this.active) {
+      this.osc = this.ctx.createOscillator();
+      this.gain = this.ctx.createGain();
+      this.osc.type = 'sine';
+      this.osc.frequency.value = Math.max(35, Math.min(480, freqHz));
+      this.gain.gain.value = 0.001;
+      this.osc.connect(this.gain);
+      this.gain.connect(this.ctx.destination);
+      this.osc.start();
+      this.active = true;
+    }
+    const now = this.ctx.currentTime;
+    const clampedF = Math.max(38, Math.min(420, freqHz));
+    // Realistic inspiral rise -> merger peak around 0.84 -> exponential ringdown silence
+    const env =
+      mergerFrac < 0.85
+        ? 0.015 + 0.12 * Math.pow(Math.max(0, mergerFrac / 0.85), 2.2)
+        : 0.135 * Math.exp(-(mergerFrac - 0.85) * 28);
+    this.osc?.frequency.setTargetAtTime(clampedF, now, 0.025);
+    this.gain?.gain.setTargetAtTime(Math.max(0.0005, env), now, 0.025);
+  }
+
+  public stop(): void {
+    if (!this.active) return;
+    try {
+      this.osc?.stop();
+      this.osc?.disconnect();
+      this.gain?.disconnect();
+    } catch {
+      // ignore
+    }
+    this.osc = null;
+    this.gain = null;
+    this.active = false;
+  }
+}
+
+export const ligoChirpAudio = new LigoChirpAudioEngine();

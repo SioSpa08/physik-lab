@@ -17,6 +17,7 @@ import { store, type CutawayMode, type DetailLevel, type RightTab } from '../sta
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { katexToHtml, renderRichMath } from './katexHelper';
 import { renderMeasurementLabPanel } from './measurementLabUI';
+import { ligoChirpAudio } from './webAudioSynth';
 import type { ParamDef, ParamValues } from '../physics/simulations/types';
 
 export function isParamVisible(p: ParamDef, params: ParamValues): boolean {
@@ -99,7 +100,7 @@ export function renderStageModeBar(
     (p) => p.kind === 'select' && PROMINENT_MODE_KEYS.has(p.key) && (p.options?.length ?? 0) >= 2 && (p.options?.length ?? 0) <= 5
   );
   const capstone = spec ? isCapstone(spec) : false;
-  if ((!modeParam || !modeParam.options) && !capstone) {
+  if (!modeParam?.options && !capstone) {
     container.classList.add('hidden');
     return;
   }
@@ -120,7 +121,7 @@ export function renderStageModeBar(
     container,
     `
     ${
-      modeParam && modeParam.options
+      modeParam?.options
         ? `<span class="stage-mode-label">${renderRichMath(modeParam.label)}</span>
     <div class="stage-mode-pills">
       ${modeParam.options
@@ -756,6 +757,11 @@ export function renderLabControls(
           ? '<div class="param-group"><button class="icon-btn" id="btn-decay-reroll" style="width:100%;">Neuer Zufallslauf (Monte-Carlo)</button></div>'
           : ''
       }
+      ${
+        spec.id === 'cap-ligo'
+          ? `<div class="param-group"><button class="icon-btn ${ligoChirpAudio.enabled ? 'active-subtle' : ''}" id="btn-ligo-audio" style="width:100%;">GW150914 Chirp-Ton: ${ligoChirpAudio.enabled ? 'EIN' : 'AUS'}</button></div>`
+          : ''
+      }
     </div>
   `
   );
@@ -765,6 +771,11 @@ export function renderLabControls(
     const nextSeed = (curSeed % 30) + 1;
     store.setParam('runSeed', nextSeed);
     onReset();
+    renderLabControls(container, onReset, onExportCsv, onOpenExport, onCaptureGhost, liveSnap);
+  });
+
+  container.querySelector('#btn-ligo-audio')?.addEventListener('click', () => {
+    ligoChirpAudio.setEnabled(!ligoChirpAudio.enabled);
     renderLabControls(container, onReset, onExportCsv, onOpenExport, onCaptureGhost, liveSnap);
   });
 
@@ -834,7 +845,7 @@ export function renderLabControls(
   container.querySelectorAll<HTMLButtonElement>('[data-val-for]').forEach((valBtn) => {
     const key = valBtn.dataset.valFor!;
     const pDef = spec.params.find((x) => x.key === key);
-    if (!pDef || pDef.kind !== 'range') return;
+    if (pDef?.kind !== 'range') return;
     valBtn.addEventListener('click', () => {
       const parent = valBtn.parentElement;
       if (!parent || parent.querySelector('.param-inline-input')) return;

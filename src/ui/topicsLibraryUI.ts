@@ -19,6 +19,7 @@ import { escapeAttr, setSafeHtml } from './domSafe';
 import { renderDomainAnatomySvg } from './anatomy/domainInstruments';
 import { katexToHtml, renderRichMath } from './katexHelper';
 import { renderLegalFooterHtml } from './legalUI';
+import { animateEntrance } from './motionChoreography';
 import { renderExperimentThumbnailSvg } from './simThumbnails';
 
 function renderExperimentCard(exp: ExperimentSpec): string {
@@ -512,4 +513,14 @@ export function renderTopicsLibrary(container: HTMLElement): void {
       store.selectExperiment(id, undefined, tab);
     });
   });
+
+  // Calm GSAP reveal for first visible cards on domain/filter switch (skipped during live search typing)
+  if (!q) {
+    animateEntrance(container.querySelectorAll('.sim-card, .sim-list-row'), {
+      y: 6,
+      duration: 0.24,
+      stagger: 0.018,
+      limit: 12,
+    });
+  }
 }

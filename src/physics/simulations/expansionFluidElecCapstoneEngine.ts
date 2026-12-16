@@ -1,5 +1,6 @@
 import { CONST } from '../constants';
 import { rk45Integrate } from '../integrators/rk45';
+import { createPlanckBuoyancySim } from './planck2dLab';
 import type {
   ExperimentRuntime,
   ExperimentSnapshot,
@@ -227,11 +228,12 @@ export function createReynoldsRuntime(): ExperimentRuntime {
   };
 }
 
-/** 10.3 Archimedes, Auftrieb & U-Boot-Ballasttanks (2D-Präzision + Hydrostatischer Druck p = ρgh) */
+/** 10.3 Archimedes, Auftrieb & U-Boot-Ballasttanks (2D Box2D/Planck-Starrkörper + Hydrostatik p = ρgh) */
 export function createArchimedesRuntime(): ExperimentRuntime {
   let t = 0;
   let subDepthM = 12;
   let subVy = 0;
+  const planckSim = createPlanckBuoyancySim();
 
   const calc = (params: ParamValues) => {
     const mode = str(params, 'mode', 'block') === 'submarine' ? 'submarine' : 'block';
@@ -242,11 +244,15 @@ export function createArchimedesRuntime(): ExperimentRuntime {
 
     // Effective submarine density scales from 880 kg/m^3 (empty ballast) to 1160 kg/m^3 (full ballast)
     const rhoEff = mode === 'submarine' ? 880 + (ballastPct / 100) * 280 : bodyDensity;
-    const submergedFrac = Math.max(0, Math.min(1, rhoEff / fluidDensity));
+    const ps = planckSim.getState();
+    const submergedFrac =
+      mode === 'block' && t > 0.02
+        ? Math.max(0, Math.min(1, ps.submergedFrac))
+        : Math.max(0, Math.min(1, rhoEff / fluidDensity));
     const fWeightKn = (rhoEff * volM3 * CONST.g) / 1000;
     const vDisplaced = mode === 'submarine' ? volM3 * (subDepthM > 0.5 ? 1 : submergedFrac) : volM3 * submergedFrac;
     const fBuoyKn = (fluidDensity * vDisplaced * CONST.g) / 1000;
-    const depthM = mode === 'submarine' ? subDepthM : submergedFrac * 2.0;
+    const depthM = mode === 'submarine' ? subDepthM : Math.max(0, -ps.yM + 0.5);
     const hydroPressBar = 1.013 + (fluidDensity * CONST.g * depthM) / 1e5;
     const state =
       Math.abs(rhoEff - fluidDensity) < 12
@@ -254,7 +260,7 @@ export function createArchimedesRuntime(): ExperimentRuntime {
         : rhoEff < fluidDensity
           ? 'floating'
           : 'sinking';
-    return { mode, bodyDensity, fluidDensity, ballastPct, rhoEff, volM3, submergedFrac, fWeightKn, fBuoyKn, depthM, hydroPressBar, state } as const;
+    return { mode, bodyDensity, fluidDensity, ballastPct, rhoEff, volM3, submergedFrac, fWeightKn, fBuoyKn, depthM, hydroPressBar, state, ps } as const;
   };
 
   return {
@@ -262,16 +268,29 @@ export function createArchimedesRuntime(): ExperimentRuntime {
       t = 0;
       subDepthM = 12;
       subVy = 0;
+      planckSim.reset('block', 700, 1000);
     },
     step(dt, params) {
       t += dt;
       const c = calc(params);
+      planckSim.step(dt, c.mode, c.rhoEff, c.fluidDensity);
       if (c.mode === 'submarine') {
         const netAcc = ((c.rhoEff - c.fluidDensity) / c.rhoEff) * CONST.g;
         subVy = (subVy + netAcc * dt * 2.5) * Math.exp(-1.4 * dt);
         subDepthM = Math.max(0, Math.min(60, subDepthM + subVy * dt * 4));
         if (subDepthM === 0 || subDepthM === 60) subVy = 0;
       }
+    },
+    onPointer2D(ev, params) {
+      if (ev.type === 'down' || ev.dragging) {
+        const mode = str(params, 'mode', 'block') === 'submarine' ? 'submarine' : 'block';
+        planckSim.dragTo(ev.normX, ev.normY, ev.type === 'down');
+        if (mode === 'submarine') {
+          subDepthM = Math.max(0, Math.min(60, ((ev.normY - 0.34) / 0.54) * 60));
+          subVy = 0;
+        }
+      }
+      return undefined;
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
@@ -287,12 +306,13 @@ export function createArchimedesRuntime(): ExperimentRuntime {
         vectors: [],
         trails: [],
         cameraPresets: [{ id: 'overview', label: 'Tauchbecken 2D', position: [0, 5, 0.01], target: [0, 0, 0] }, { id: 'sub', label: 'U-Boot', position: [0, 4, 0.01], target: [0, 0, 0] }],
-        coordinateLegend: { xAxis: 'Wasserbecken', yAxis: 'Tiefe h [m] · p(h)' },
+        coordinateLegend: { xAxis: 'Wasserbecken (Box2D)', yAxis: 'Tiefe h [m] · p(h)' },
         defaultView: '2d',
         only2D: true,
+        interactive2DHint: 'Ziehen & Loslassen im Becken: Körper eintauchen, kippen oder fallen lassen (Box2D)',
         view2D: {
           kind: 'expansion2D',
-          title: c.mode === 'submarine' ? 'U-Boot-Ballasttanks: Statisches Tauchen & Hydrostatischer Druck' : 'Archimedisches Prinzip: Auftrieb, Eintauchtiefe & Dichte',
+          title: c.mode === 'submarine' ? 'U-Boot-Ballasttanks: Statisches Tauchen & Hydrostatischer Druck' : 'Archimedisches Prinzip: Box2D-Auftrieb, Eintauchtiefe & Metazentrum',
           variant: 'archimedes',
           archimedes: {
             mode: c.mode,
@@ -305,6 +325,11 @@ export function createArchimedesRuntime(): ExperimentRuntime {
             hydroPressBar: c.hydroPressBar,
             state: c.state,
             submergedFrac: c.submergedFrac,
+            tiltRad: c.mode === 'submarine' ? Math.max(-0.28, Math.min(0.28, subVy * 0.045 + c.ps.angleRad * 0.3)) : c.ps.angleRad,
+            xOffsetM: c.ps.xM,
+            ySurfaceM: c.ps.yM,
+            buoyancyOffsetX: c.ps.buoyancyOffsetX,
+            splashEnergy: c.ps.splashEnergy,
             time: t,
           },
         },

@@ -9,6 +9,7 @@ import './styles/theme.css';
 
 import {
   getAccentHex,
+  syncActiveAccentTheme,
   THEME_LABELS,
   THEME_ORDER,
   type ColormapId,
@@ -33,7 +34,7 @@ import { renderHomeView } from './ui/homeUI';
 import { ICONS } from './ui/icons';
 import { katexToHtml, renderRichMath } from './ui/katexHelper';
 import { closeLegalModal, isLegalModalOpen, mountLegalDialog, renderLegalFooterHtml } from './ui/legalUI';
-import { getMeasurementSessionData } from './ui/measurementLabUI';
+import { addMeasurementPoint, getMeasurementSessionData } from './ui/measurementLabUI';
 import {
   closeProtocolExportModal,
   isProtocolExportModalOpen,
@@ -57,16 +58,16 @@ import {
   updateLiveCausalHighlight,
 } from './ui/labModeUI';
 import { renderTeachRightPanel, updateLiveTeachMission } from './ui/teachModeUI';
-import { fourierAudio } from './ui/webAudioSynth';
-import { renderTopicsLibrary } from './ui/topicsLibraryUI';
+import { fourierAudio, ligoChirpAudio } from './ui/webAudioSynth';
 import { DerivativeCascadeCanvas } from './vis2d/derivativeCascadeCanvas';
 import { GraphCanvas } from './vis2d/graphCanvas';
-import { Stage2D } from './vis2d/stage2d';
+import type { Stage2D } from './vis2d/stage2d';
 
 type FormulaStudioMod = typeof import('./ui/formulaStudioUI');
 type MindmapMod = typeof import('./ui/mindmapUI');
 type SandboxUiMod = typeof import('./ui/sandboxUI');
 type AbiTrainerMod = typeof import('./ui/abiTrainerUI');
+type TopicsLibraryMod = typeof import('./ui/topicsLibraryUI');
 
 function createEmptySnapshot(experimentId: string): ExperimentSnapshot {
   return {
@@ -112,6 +113,7 @@ function bootstrap(): void {
 
   const initialState = store.get();
   document.documentElement.setAttribute('data-theme', initialState.theme);
+  syncActiveAccentTheme(initialState.theme);
 
   setSafeHtml(
     app,
@@ -386,19 +388,50 @@ function bootstrap(): void {
   const colormapCapsuleEl = document.getElementById('colormap-capsule')!;
   const stageScaleBarEl = document.getElementById('stage-scale-bar')!;
 
-  // Lazy 3D WebGL stage + eager lightweight 2D canvases (no WebGL context created until a 3D experiment opens!)
+  // Lazy 3D WebGL stage + lazy Stage2D + lightweight Graph canvases
   let stage: Stage3D | null = null;
   let renderer3d: SnapshotRenderer | null = null;
   let stage3dPromise: Promise<void> | null = null;
+  let stage2d: Stage2D | null = null;
+  let stage2dPromise: Promise<Stage2D> | null = null;
 
-  const stage2d = new Stage2D(stage2dCanvas, initialState.theme);
-  stage2d.setColormap(initialState.colormap);
+  const ensureStage2D = (): Promise<Stage2D> => {
+    if (stage2d) return Promise.resolve(stage2d);
+    if (!stage2dPromise) {
+      stage2dPromise = import('./vis2d/stage2d').then(({ Stage2D: Stage2DCtor }) => {
+        const s = store.get();
+        stage2d = new Stage2DCtor(stage2dCanvas, s.theme);
+        stage2d.setColormap(s.colormap);
+        return stage2d;
+      });
+    }
+    return stage2dPromise;
+  };
+
+  const renderStage2DSafe = (spec: ExperimentSnapshot['view2D']): void => {
+    if (!spec) return;
+    if (stage2d) {
+      stage2d.render(spec);
+      return;
+    }
+    void ensureStage2D().then((s2d) => {
+      if (latestSnapshot.view2D) s2d.render(latestSnapshot.view2D);
+    });
+  };
+
   const graph = new GraphCanvas(graphCanvasEl, initialState.theme);
   graph.setUnitSystem(initialState.unitSystem);
   const cascade = new DerivativeCascadeCanvas(cascadeCanvasEl, initialState.theme);
   const focusGraph = new GraphCanvas(focusGraphCanvasEl, initialState.theme);
   focusGraph.setUnitSystem(initialState.unitSystem);
   const focusCascade = new DerivativeCascadeCanvas(focusCascadeCanvasEl, initialState.theme);
+  const onOscSample = (x: number, y: number) => {
+    const expId = latestSnapshot.experimentId;
+    addMeasurementPoint(expId, x, y, latestSnapshot.plot.xLabel, latestSnapshot.plot.yLabel);
+    setStatusRich(`Messpunkt aus Oszilloskop übernommen: (${x.toFixed(2).replace('.', ',')} | ${y.toFixed(2).replace('.', ',')}) — siehe Reiter „Messreihe“.`);
+  };
+  graph.setOnSamplePoint(onOscSample);
+  focusGraph.setOnSamplePoint(onOscSample);
   let graphDisplayMode: 'plot' | 'cascade' = 'plot';
   let focusGraphOpen = true;
   let focusGraphExpanded = false;
@@ -413,6 +446,8 @@ function bootstrap(): void {
   let sandboxPromise: Promise<void> | null = null;
   let abiMod: AbiTrainerMod | null = null;
   let abiPromise: Promise<AbiTrainerMod> | null = null;
+  let topicsMod: TopicsLibraryMod | null = null;
+  let topicsPromise: Promise<TopicsLibraryMod> | null = null;
 
   let activeExpId = '';
   let loadingExpId = '';
@@ -422,9 +457,9 @@ function bootstrap(): void {
   let latestVectorLabels: ActiveVectorLabel[] = [];
   let sidebarSearch = '';
   let calloutSig = '';
-  let calloutEls = new Map<string, HTMLElement>();
+  const calloutEls = new Map<string, HTMLElement>();
   let vecLabelSig = '';
-  let vecLabelEls = new Map<string, HTMLElement>();
+  const vecLabelEls = new Map<string, HTMLElement>();
   let lastStatusRaw = '';
 
   const getActiveRuntimeAndSnap = (): ExperimentSnapshot => {
@@ -481,6 +516,8 @@ function bootstrap(): void {
       activeExpId = expId;
       activeRuntime = rt;
       activeRuntime.reset(store.getEffectiveParams());
+      graph.resetView();
+      focusGraph.resetView();
       graphDisplayMode = 'plot';
       calloutSig = '';
       vecLabelSig = '';
@@ -556,6 +593,25 @@ function bootstrap(): void {
     void mindmapPromise.then((m) => {
       if (store.get().mode === 'mindmap') {
         m.renderMindmapView(mindmapPanelEl);
+      }
+    });
+  };
+
+  const ensureTopicsLoaded = (): void => {
+    if (topicsMod) {
+      topicsMod.renderTopicsLibrary(topicsPanelEl);
+      return;
+    }
+    setSafeHtml(topicsPanelEl, '<div class="fref-empty" style="padding:24px;">Themenbibliothek wird geladen …</div>');
+    if (!topicsPromise) {
+      topicsPromise = import('./ui/topicsLibraryUI').then((m) => {
+        topicsMod = m;
+        return m;
+      });
+    }
+    void topicsPromise.then((m) => {
+      if (store.get().mode === 'topics') {
+        m.renderTopicsLibrary(topicsPanelEl);
       }
     });
   };
@@ -900,7 +956,7 @@ function bootstrap(): void {
       stage.markDirty();
     }
     if (s.stageView === '2d' && latestSnapshot.view2D) {
-      stage2d.render(latestSnapshot.view2D);
+      renderStage2DSafe(latestSnapshot.view2D);
     }
     if (s.rightTab === 'controls') {
       renderPrimaryGraphOrCascade();
@@ -934,10 +990,11 @@ function bootstrap(): void {
   const syncAllUI = () => {
     const s = store.get();
     document.documentElement.setAttribute('data-theme', s.theme);
+    syncActiveAccentTheme(s.theme);
     if (themeSelectEl.value !== s.theme) themeSelectEl.value = s.theme;
     stage?.setTheme(s.theme);
-    stage2d.setTheme(s.theme);
-    stage2d.setColormap(s.colormap);
+    stage2d?.setTheme(s.theme);
+    stage2d?.setColormap(s.colormap);
     graph.setTheme(s.theme);
     graph.setUnitSystem(s.unitSystem);
     cascade.setTheme(s.theme);
@@ -970,7 +1027,7 @@ function bootstrap(): void {
       b.classList.toggle('active', b.dataset.scaleMode === s.scaleMode);
     });
     const scaleSpec = scaleRelevant ? getScaleBarSpec(s.experimentId, store.getCurrentParams(), s.scaleMode) : null;
-    stage2d.setScaleBar(scaleSpec);
+    stage2d?.setScaleBar(scaleSpec);
     const show3dScaleBar = Boolean(scaleSpec) && s.stageView === '3d' && !latestSnapshot.only2D;
     stageScaleBarEl.classList.toggle('hidden', !show3dScaleBar);
     if (show3dScaleBar && scaleSpec) {
@@ -1047,7 +1104,7 @@ function bootstrap(): void {
     if (s.mode === 'home') {
       renderHomeView(homePanelEl);
     } else if (s.mode === 'topics') {
-      renderTopicsLibrary(topicsPanelEl);
+      ensureTopicsLoaded();
     } else if (s.mode === 'mindmap') {
       ensureMindmapLoaded();
     } else if (s.mode === 'formula') {
@@ -1165,7 +1222,7 @@ function bootstrap(): void {
         stage.markDirty();
       }
       if (effectiveView === '2d' && latestSnapshot.view2D) {
-        stage2d.render(latestSnapshot.view2D);
+        renderStage2DSafe(latestSnapshot.view2D);
       }
       requestAnimationFrame(() => {
         stage?.resize();
@@ -1532,7 +1589,7 @@ function bootstrap(): void {
       store.applyParams(patch);
     } else if (type !== 'move' || stage2dDragging) {
       latestSnapshot = getActiveRuntimeAndSnap();
-      if (latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
+      if (latestSnapshot.view2D) renderStage2DSafe(latestSnapshot.view2D);
       renderTelemetryStrip(telemetryEl, latestSnapshot);
       renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
     }
@@ -1599,7 +1656,7 @@ function bootstrap(): void {
         latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
         stage.markDirty();
       }
-      if (s.stageView === '2d' && latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
+      if (s.stageView === '2d' && latestSnapshot.view2D) renderStage2DSafe(latestSnapshot.view2D);
       if (s.rightTab === 'controls') renderPrimaryGraphOrCascade();
       setStatusRich(latestSnapshot.statusText);
       renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
@@ -1636,7 +1693,7 @@ function bootstrap(): void {
         latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
         stage.markDirty();
       }
-      if (s.stageView === '2d' && latestSnapshot.view2D) stage2d.render(latestSnapshot.view2D);
+      if (s.stageView === '2d' && latestSnapshot.view2D) renderStage2DSafe(latestSnapshot.view2D);
       if (s.rightTab === 'controls') renderPrimaryGraphOrCascade();
       setStatusRich(latestSnapshot.statusText);
       renderStageStatusHud(stageStatusBadgeEl, stageValidationBannerEl, latestSnapshot);
@@ -1674,10 +1731,11 @@ function bootstrap(): void {
     syncAllUI();
   });
 
-  // Immediately stop WebAudio synth whenever tab/app goes into background
+  // Immediately stop WebAudio synths whenever tab/app goes into background
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
       fourierAudio.stop();
+      ligoChirpAudio.stop();
     }
   });
 
@@ -1686,7 +1744,7 @@ function bootstrap(): void {
     const s = store.get();
     if (s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox') {
       if (s.stageView === '2d' && latestSnapshot.view2D) {
-        stage2d.render(latestSnapshot.view2D);
+        renderStage2DSafe(latestSnapshot.view2D);
       }
       if (s.rightTab === 'controls' && s.inspectorOpen) {
         renderPrimaryGraphOrCascade();
@@ -1704,7 +1762,7 @@ function bootstrap(): void {
     stage?.resize();
     const s = store.get();
     if (s.stageView === '2d' && latestSnapshot.view2D) {
-      stage2d.render(latestSnapshot.view2D);
+      renderStage2DSafe(latestSnapshot.view2D);
     }
     if (s.rightTab === 'controls' && s.inspectorOpen) {
       renderPrimaryGraphOrCascade();
@@ -1725,6 +1783,7 @@ function bootstrap(): void {
     requestAnimationFrame(tick);
     if (document.hidden) {
       fourierAudio.stop();
+      ligoChirpAudio.stop();
       prevTime = now;
       return;
     }
@@ -1736,6 +1795,7 @@ function bootstrap(): void {
     const isStageMode = s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox';
     if (!isStageMode) {
       fourierAudio.stop();
+      ligoChirpAudio.stop();
       return;
     }
     if (s.mode === 'sandbox' ? !sandboxRuntime : !activeRuntime) {
@@ -1763,11 +1823,22 @@ function bootstrap(): void {
     } else {
       fourierAudio.stop();
     }
+    if (
+      s.mode !== 'sandbox' &&
+      activeExpId === 'cap-ligo' &&
+      latestSnapshot.view2D?.kind === 'expansion2D' &&
+      latestSnapshot.view2D.capLigo
+    ) {
+      const lg = latestSnapshot.view2D.capLigo;
+      ligoChirpAudio.update(s.playing, lg.freqHz, lg.mergerFrac);
+    } else {
+      ligoChirpAudio.stop();
+    }
     const use2D = Boolean(latestSnapshot.view2D) && (Boolean(latestSnapshot.only2D) || s.stageView === '2d');
 
     if (use2D && latestSnapshot.view2D) {
       if (s.playing) {
-        stage2d.render(latestSnapshot.view2D);
+        renderStage2DSafe(latestSnapshot.view2D);
       }
       calloutLayer.classList.add('hidden');
       vectorLabelLayer.classList.add('hidden');

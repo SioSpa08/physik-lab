@@ -9,16 +9,36 @@ import { convertPlotUnitSystem, type UnitSystem } from '../physics/siUnits';
 import type { Plot2DConfig, PlotSeries2D } from '../physics/simulations/types';
 import { drawMathText, measureMathText } from './canvasMath';
 
+interface CursorSample {
+  x: number;
+  y: number;
+}
+
 /**
  * High-DPI 2D Precision Oscilloscope & Graph Canvas Renderer.
- * Renders real-time physics curves, optional Ghost reference overlays (A vs. B),
- * Okabe-Ito colorblind-safe dash styles, Beamer high-contrast scaling, and SI unit conversion.
+ * Features:
+ * - Real-time physics curves + Ghost reference overlays (A vs. B)
+ * - Okabe-Ito colorblind-safe dash patterns & Beamer high-contrast scaling
+ * - Interactive Tektronix-style Hover Crosshair, Dual-Cursor A/B (Δx, Δy, Δy/Δx, f = 1/Δx),
+ *   Mouse-Wheel Zoom, and Double-Click Reset.
  */
 export class GraphCanvas {
   private readonly canvas: HTMLCanvasElement;
   private readonly ctx: CanvasRenderingContext2D;
   private theme: ThemeId;
   private unitSystem: UnitSystem = 'domain';
+  private lastPlot: Plot2DConfig | null = null;
+  private lastRightInset = 0;
+  private lastGhost: PlotSeries2D[] | undefined;
+
+  // Interactive oscilloscope state
+  private hoverNorm: { x: number; y: number } | null = null;
+  private cursorA: number | null = null;
+  private cursorB: number | null = null;
+  private zoomFactor = 1;
+  private zoomCenterFrac = 0.5;
+  private lastPlotBox = { padL: 46, padT: 24, plotW: 200, plotH: 100, xMin: 0, xMax: 1, yMin: 0, yMax: 1 };
+  private onSamplePoint?: (x: number, y: number) => void;
 
   constructor(canvas: HTMLCanvasElement, initialTheme: ThemeId = 'obsidian') {
     this.canvas = canvas;
@@ -28,6 +48,11 @@ export class GraphCanvas {
     }
     this.ctx = ctx;
     this.theme = initialTheme;
+    this.bindInteractions();
+  }
+
+  public setOnSamplePoint(cb: (x: number, y: number) => void): void {
+    this.onSamplePoint = cb;
   }
 
   public setTheme(theme: ThemeId): void {
@@ -38,7 +63,133 @@ export class GraphCanvas {
     this.unitSystem = system;
   }
 
+  public resetView(): void {
+    this.zoomFactor = 1;
+    this.zoomCenterFrac = 0.5;
+    this.cursorA = null;
+    this.cursorB = null;
+    if (this.lastPlot) this.render(this.lastPlot, this.lastRightInset, this.lastGhost);
+  }
+
+  private bindInteractions(): void {
+    this.canvas.style.cursor = 'crosshair';
+
+    const getRel = (e: PointerEvent | WheelEvent): { x: number; y: number } | null => {
+      const r = this.canvas.getBoundingClientRect();
+      if (r.width < 10 || r.height < 10) return null;
+      return { x: e.clientX - r.left, y: e.clientY - r.top };
+    };
+
+    const pixelToDataX = (px: number): number | null => {
+      const b = this.lastPlotBox;
+      if (px < b.padL || px > b.padL + b.plotW) return null;
+      const frac = (px - b.padL) / Math.max(1, b.plotW);
+      return b.xMin + frac * (b.xMax - b.xMin);
+    };
+
+    this.canvas.addEventListener('pointermove', (e) => {
+      const p = getRel(e);
+      if (!p) return;
+      const b = this.lastPlotBox;
+      if (p.x >= b.padL && p.x <= b.padL + b.plotW && p.y >= b.padT && p.y <= b.padT + b.plotH) {
+        this.hoverNorm = { x: p.x, y: p.y };
+      } else {
+        this.hoverNorm = null;
+      }
+      if (this.lastPlot) this.render(this.lastPlot, this.lastRightInset, this.lastGhost);
+    });
+
+    this.canvas.addEventListener('pointerleave', () => {
+      if (this.hoverNorm) {
+        this.hoverNorm = null;
+        if (this.lastPlot) this.render(this.lastPlot, this.lastRightInset, this.lastGhost);
+      }
+    });
+
+    this.canvas.addEventListener('click', (e) => {
+      if (!this.lastPlot || this.lastPlot.series.length === 0) return;
+      const r = this.canvas.getBoundingClientRect();
+      const px = e.clientX - r.left;
+      const xData = pixelToDataX(px);
+      if (xData === null) return;
+
+      if (e.shiftKey && this.onSamplePoint) {
+        const pt = this.samplePrimaryAt(this.lastPlot, xData);
+        if (pt) this.onSamplePoint(pt.x, pt.y);
+        return;
+      }
+
+      // Tektronix Dual-Cursor cycle: A -> B -> Clear
+      if (this.cursorA === null) {
+        this.cursorA = xData;
+      } else if (this.cursorB === null) {
+        this.cursorB = xData;
+      } else {
+        this.cursorA = null;
+        this.cursorB = null;
+      }
+      this.render(this.lastPlot, this.lastRightInset, this.lastGhost);
+    });
+
+    this.canvas.addEventListener('dblclick', () => {
+      this.resetView();
+    });
+
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.lastPlot || this.lastPlot.series.length === 0) return;
+        const p = getRel(e);
+        if (!p) return;
+        const b = this.lastPlotBox;
+        if (p.x < b.padL || p.x > b.padL + b.plotW) return;
+        e.preventDefault();
+        const factor = e.deltaY < 0 ? 1.25 : 0.8;
+        const nextZoom = Math.max(1, Math.min(12, this.zoomFactor * factor));
+        const frac = (p.x - b.padL) / Math.max(1, b.plotW);
+        this.zoomCenterFrac = Math.max(0, Math.min(1, this.zoomCenterFrac + (frac - 0.5) * (1 / this.zoomFactor - 1 / nextZoom)));
+        this.zoomFactor = nextZoom;
+        if (this.zoomFactor <= 1.02) {
+          this.zoomFactor = 1;
+          this.zoomCenterFrac = 0.5;
+        }
+        this.render(this.lastPlot, this.lastRightInset, this.lastGhost);
+      },
+      { passive: false }
+    );
+  }
+
+  private samplePrimaryAt(plot: Plot2DConfig, xVal: number): CursorSample | null {
+    const primary = plot.series[0];
+    if (!primary || primary.points.length === 0) return null;
+    const pts = primary.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if ((a[0] <= xVal && b[0] >= xVal) || (a[0] >= xVal && b[0] <= xVal)) {
+        const span = b[0] - a[0];
+        const f = Math.abs(span) > 1e-12 ? (xVal - a[0]) / span : 0;
+        return { x: xVal, y: a[1] + f * (b[1] - a[1]) };
+      }
+    }
+    // Nearest point fallback
+    let best = pts[0];
+    let bestD = Infinity;
+    for (const p of pts) {
+      const d = Math.abs(p[0] - xVal);
+      if (d < bestD) {
+        bestD = d;
+        best = p;
+      }
+    }
+    return { x: best[0], y: best[1] };
+  }
+
   public render(rawPlot: Plot2DConfig, rightTitleInset = 0, ghostSeries?: PlotSeries2D[]): void {
+    this.lastPlot = rawPlot;
+    this.lastRightInset = rightTitleInset;
+    this.lastGhost = ghostSeries;
+
     const plot = convertPlotUnitSystem(rawPlot, this.unitSystem);
     const metrics = getThemeCanvasMetrics(this.theme);
     const rect = this.canvas.getBoundingClientRect();
@@ -69,6 +220,31 @@ export class GraphCanvas {
     const plotW = Math.max(40, cssW - padL - padR);
     const plotH = Math.max(40, cssH - padT - padB);
 
+    // Effective zoomed X-window
+    const rawSpanX = Math.max(1e-6, plot.xMax - plot.xMin);
+    const visSpanX = rawSpanX / this.zoomFactor;
+    const centerX = plot.xMin + this.zoomCenterFrac * rawSpanX;
+    let xMinVis = centerX - visSpanX * 0.5;
+    let xMaxVis = centerX + visSpanX * 0.5;
+    if (xMinVis < plot.xMin) {
+      xMinVis = plot.xMin;
+      xMaxVis = Math.min(plot.xMax, xMinVis + visSpanX);
+    }
+    if (xMaxVis > plot.xMax) {
+      xMaxVis = plot.xMax;
+      xMinVis = Math.max(plot.xMin, xMaxVis - visSpanX);
+    }
+    this.lastPlotBox = {
+      padL,
+      padT,
+      plotW,
+      plotH,
+      xMin: xMinVis,
+      xMax: xMaxVis,
+      yMin: plot.yMin,
+      yMax: plot.yMax,
+    };
+
     // Row 1: Graph title with proper mathematical subscripts (cleanly clipped to full canvas width)
     const titlePx = Math.round(11 * metrics.fontScale);
     const legPx = Math.round(9.5 * metrics.fontScale);
@@ -78,7 +254,7 @@ export class GraphCanvas {
     ctx.textBaseline = 'top';
     ctx.textAlign = 'left';
     const maxTitleW = Math.max(60, cssW - padL - padR - rightTitleInset);
-    let titleText = plot.title;
+    let titleText = this.zoomFactor > 1.05 ? `${plot.title} (${this.zoomFactor.toFixed(1).replace('.', ',')}×)` : plot.title;
     if (measureMathText(ctx, titleText, titleFont, titlePx) > maxTitleW) {
       while (titleText.length > 6 && measureMathText(ctx, `${titleText}…`, titleFont, titlePx) > maxTitleW) {
         titleText = titleText.slice(0, -1);
@@ -154,7 +330,7 @@ export class GraphCanvas {
       ctx.lineTo(Math.round(x) + 0.5, padT + plotH);
       ctx.stroke();
 
-      const xVal = plot.xMin + (i / 4) * (plot.xMax - plot.xMin);
+      const xVal = xMinVis + (i / 4) * (xMaxVis - xMinVis);
       ctx.fillStyle = t.textMuted;
       ctx.font = `400 ${tickPx}px "JetBrains Mono", monospace`;
       ctx.textAlign = 'center';
@@ -164,9 +340,9 @@ export class GraphCanvas {
 
     ctx.textAlign = 'left';
 
-    const xSpan = Math.max(1e-6, plot.xMax - plot.xMin);
+    const xSpan = Math.max(1e-6, xMaxVis - xMinVis);
     const ySpan = Math.max(1e-6, plot.yMax - plot.yMin);
-    const mapX = (x: number) => padL + ((x - plot.xMin) / xSpan) * plotW;
+    const mapX = (x: number) => padL + ((x - xMinVis) / xSpan) * plotW;
     const mapY = (y: number) => padT + (1 - (y - plot.yMin) / ySpan) * plotH;
 
     // Zero baseline if visible
@@ -185,7 +361,7 @@ export class GraphCanvas {
     ctx.rect(padL, padT, plotW, plotH);
     ctx.clip();
 
-    // Optional vertical cursor marker
+    // Optional vertical simulation cursor marker
     if (typeof plot.cursorX === 'number' && Number.isFinite(plot.cursorX)) {
       const cx = mapX(plot.cursorX);
       ctx.strokeStyle = getAccentHex('electric', this.theme);
@@ -238,7 +414,6 @@ export class GraphCanvas {
       ctx.stroke();
       ctx.setLineDash([]);
 
-      // Highlight live point at cursorX (interpolated) or rightmost sample point
       let markerPt: [number, number] | null = null;
       if (typeof plot.cursorX === 'number' && Number.isFinite(plot.cursorX)) {
         const cx = plot.cursorX;
@@ -269,7 +444,94 @@ export class GraphCanvas {
       }
     }
 
+    // Tektronix Dual-Cursor A & B markers
+    const drawProbeCursor = (xVal: number, tag: string, col: string) => {
+      const px = mapX(xVal);
+      const pt = this.samplePrimaryAt(plot, xVal);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.25;
+      ctx.setLineDash([3, 2]);
+      ctx.beginPath();
+      ctx.moveTo(px, padT);
+      ctx.lineTo(px, padT + plotH);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      if (pt) {
+        const py = mapY(pt.y);
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(px, py, 3.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = col;
+      ctx.font = '600 9px "JetBrains Mono", monospace';
+      ctx.textBaseline = 'top';
+      ctx.textAlign = 'center';
+      ctx.fillText(tag, px, padT + 2);
+    };
+
+    const sampleA = this.cursorA !== null ? this.samplePrimaryAt(plot, this.cursorA) : null;
+    const sampleB = this.cursorB !== null ? this.samplePrimaryAt(plot, this.cursorB) : null;
+    if (this.cursorA !== null) drawProbeCursor(this.cursorA, 'A', getAccentHex('electric', this.theme));
+    if (this.cursorB !== null) drawProbeCursor(this.cursorB, 'B', getAccentHex('magnetic', this.theme));
+
+    // Live hover crosshair + snapped point dot
+    let hoverSample: CursorSample | null = null;
+    if (this.hoverNorm && plot.series.length > 0) {
+      const xHover = xMinVis + ((this.hoverNorm.x - padL) / Math.max(1, plotW)) * xSpan;
+      hoverSample = this.samplePrimaryAt(plot, xHover);
+      ctx.strokeStyle = t.textMuted;
+      ctx.globalAlpha = 0.55;
+      ctx.lineWidth = 1;
+      ctx.setLineDash([2, 2]);
+      ctx.beginPath();
+      ctx.moveTo(this.hoverNorm.x, padT);
+      ctx.lineTo(this.hoverNorm.x, padT + plotH);
+      if (hoverSample) {
+        const hy = mapY(hoverSample.y);
+        ctx.moveTo(padL, hy);
+        ctx.lineTo(padL + plotW, hy);
+      }
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.globalAlpha = 1;
+      if (hoverSample) {
+        ctx.fillStyle = t.textPrimary;
+        ctx.beginPath();
+        ctx.arc(mapX(hoverSample.x), mapY(hoverSample.y), 3.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
     ctx.restore();
+
+    // Instrument Measurement Overlay Strip (Dual-Cursor Δx/Δy/m OR Hover Readout)
+    let readoutBadge = '';
+    if (sampleA && sampleB) {
+      const dx = sampleB.x - sampleA.x;
+      const dy = sampleB.y - sampleA.y;
+      const slope = Math.abs(dx) > 1e-9 ? dy / dx : 0;
+      const isTimeSec = /\[s\]/i.test(plot.xLabel);
+      const freqStr = isTimeSec && Math.abs(dx) > 1e-4 ? ` · f=${this.fmtAxis(1 / Math.abs(dx))}Hz` : '';
+      readoutBadge = `Δx=${this.fmtAxis(dx)} · Δy=${this.fmtAxis(dy)} · m=${this.fmtAxis(slope)}${freqStr}`;
+    } else if (hoverSample) {
+      readoutBadge = `x=${this.fmtAxis(hoverSample.x)} · y=${this.fmtAxis(hoverSample.y)}`;
+    }
+    if (readoutBadge) {
+      ctx.font = '500 9px "JetBrains Mono", monospace';
+      const tw = ctx.measureText(readoutBadge).width;
+      const bx = Math.max(padL + 2, padL + plotW - tw - 12);
+      const by = padT + 3;
+      ctx.fillStyle = t.bgElevated;
+      ctx.fillRect(bx, by, tw + 10, 15);
+      ctx.strokeStyle = t.borderStrong;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx + 0.5, by + 0.5, tw + 9, 14);
+      ctx.fillStyle = t.textPrimary;
+      ctx.textBaseline = 'middle';
+      ctx.textAlign = 'left';
+      ctx.fillText(readoutBadge, bx + 5, by + 8);
+    }
 
     // Axis labels (with real typographic subscripts)
     ctx.fillStyle = t.textMuted;
@@ -344,9 +606,9 @@ export class GraphCanvas {
 
   private fmtAxis(val: number): string {
     if (Math.abs(val) >= 1000) return `${(val / 1000).toFixed(1).replace('.', ',')}k`;
-    if (Math.abs(val) >= 10) return val.toFixed(0);
-    if (Math.abs(val) >= 1) return val.toFixed(1).replace('.', ',');
+    if (Math.abs(val) >= 10) return val.toFixed(1).replace('.', ',');
+    if (Math.abs(val) >= 1) return val.toFixed(2).replace('.', ',');
     if (Math.abs(val) < 1e-4) return '0';
-    return val.toFixed(2).replace('.', ',');
+    return val.toFixed(3).replace('.', ',');
   }
 }

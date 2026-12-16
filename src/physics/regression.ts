@@ -323,7 +323,7 @@ export interface CodataCheckResult {
  * Compares the fitted slope of supported precision experiments against CODATA reference constants.
  */
 export function evaluateCodataCheck(expId: string, fit: RegressionResult | null): CodataCheckResult | null {
-  if (!fit || fit.model !== 'linear' || !Number.isFinite(fit.slope) || Math.abs(fit.slope) < 1e-20) {
+  if (fit?.model !== 'linear' || !Number.isFinite(fit.slope) || Math.abs(fit.slope) < 1e-20) {
     return null;
   }
   switch (expId) {

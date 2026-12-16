@@ -2,6 +2,21 @@ import { ACCENTS, planckKelvinToHex, sampleColormapHex, type THEMES, wavelengthT
 import type { View2DSpec } from '../physics/simulations/types';
 import { drawMathText } from './canvasMath';
 
+type GpuFluidMod = typeof import('./gpuFluid2d');
+let gpuFluidMod: GpuFluidMod | null = null;
+let gpuFluidLoading = false;
+
+function getGpuFluidMod(): GpuFluidMod | null {
+  if (gpuFluidMod) return gpuFluidMod;
+  if (!gpuFluidLoading) {
+    gpuFluidLoading = true;
+    void import('./gpuFluid2d').then((m) => {
+      gpuFluidMod = m;
+    });
+  }
+  return null;
+}
+
 type ThemePalette = (typeof THEMES)['obsidian'];
 
 function drawArrow(
@@ -1870,7 +1885,7 @@ export function renderScience2D(
     return;
   }
 
-  // 9.1 TRUE NACA 4-DIGIT AIRFOIL WIND TUNNEL (FLAPS, C_p PRESSURE VECTORS, STALL & MOUSE DRAG!)
+  // 9.1 TRUE NACA 4-DIGIT AIRFOIL WIND TUNNEL (WebGL2 GPU NAVIER-STOKES CFD + C_p + STALL + MOUSE DRAG!)
   if (spec.variant === 'airfoil' && spec.airfoil) {
     const d = spec.airfoil;
     const cx = w * 0.44;
@@ -1879,15 +1894,50 @@ export function renderScience2D(
     const alphaRad = (d.alphaDeg * Math.PI) / 180;
     const windRad = (d.windDirDeg * Math.PI) / 180;
 
-    // Animated Compressible Wind-Tunnel Streamlines tilted accurately along windDirDeg!
-    const nLines = 11;
+    // Live WebGL2 GPU 2D Navier-Stokes Wind Tunnel (smoke ribbons, suction low-pressure zone & stall vortex shedding!)
+    const tunX = 28;
+    const tunY = 82;
+    const tunW = w - 56;
+    const tunH = h - 114;
+    const gf = getGpuFluidMod();
+    const lightTheme = t.bgCanvas !== '#090A0C';
+    const gpuCanvas = gf
+      ? gf.renderGpuFluid2D({
+          obstacle: {
+            kind: 'airfoil',
+            cxNorm: (cx - tunX) / Math.max(1, tunW),
+            cyNorm: (cy - tunY) / Math.max(1, tunH),
+            chordNorm: chord / Math.max(1, tunW),
+            alphaRad,
+            camber: d.camber,
+            windRad,
+          },
+          flowSpeed: Math.max(0.45, Math.min(1.9, d.vMs / 65)),
+          vorticity: d.stalled ? 18.0 : 5.5,
+          lightTheme,
+          simKey: 'aero-airfoil',
+        })
+      : null;
+
+    if (gpuCanvas) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.drawImage(gpuCanvas, tunX, tunY, tunW, tunH);
+      ctx.strokeStyle = t.borderHairline;
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tunX, tunY, tunW, tunH);
+      ctx.restore();
+    }
+
+    // Animated Compressible Wind-Tunnel Streamlines (subtle overlay over GPU CFD, full opacity in fallback)
+    const nLines = gpuCanvas ? 7 : 11;
     const phase = (d.time * Math.min(4.5, d.vMs / 36)) % 1;
     for (let i = 0; i < nLines; i++) {
       const yOff = ((i - (nLines - 1) / 2) / ((nLines - 1) / 2)) * (h * 0.34);
       const isUpperWake = d.stalled && yOff <= 16 && yOff >= -58;
       ctx.strokeStyle = isUpperWake ? ACCENTS.lorentz.hex : d.mach >= 0.85 ? ACCENTS.electric.hex : ACCENTS.magnetic.hex;
-      ctx.globalAlpha = isUpperWake ? 0.78 : 0.52;
-      ctx.lineWidth = isUpperWake ? 1.6 : 1.25;
+      ctx.globalAlpha = gpuCanvas ? (isUpperWake ? 0.36 : 0.22) : isUpperWake ? 0.78 : 0.52;
+      ctx.lineWidth = isUpperWake ? 1.5 : 1.15;
       ctx.beginPath();
       for (let s = 0; s <= 52; s++) {
         const u = s / 52;

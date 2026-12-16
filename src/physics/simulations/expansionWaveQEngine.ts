@@ -214,6 +214,7 @@ export function createFiberOpticsRuntime(): ExperimentRuntime {
             bounces: c.bounces,
             modalDispNsKm: c.modalDispNsKm,
             numericalAperture: c.numericalAperture,
+            time: t,
           },
         },
         statusBadge: c.isTir
@@ -601,6 +602,9 @@ export function createBrewsterRuntime(): ExperimentRuntime {
 /** 4.1 Nebelkammer & Teilchenspuren im B-Feld (2D-Top-Down + anlegbares Kreisbogen-Messlineal!) */
 export function createCloudChamberRuntime(): ExperimentRuntime {
   let t = 0;
+  let caliperXCm = -8;
+  let caliperYCm = 5.2;
+  let dragMode: 'move' | 'resize' = 'resize';
 
   const buildTrack = (startX: number, startY: number, rCm: number, charge: number, lossRate: number, lenSteps = 44): Array<[number, number]> => {
     const pts: Array<[number, number]> = [];
@@ -677,17 +681,34 @@ export function createCloudChamberRuntime(): ExperimentRuntime {
   };
 
   return {
-    reset() {
+    reset(params) {
       t = 0;
+      const r0 = Math.max(1.5, Math.min(18.0, num(params, 'rulerRadiusCm', 5.2)));
+      caliperXCm = -8;
+      caliperYCm = r0;
     },
     step(dt) {
       t += dt;
     },
     onPointer2D(ev, params) {
-      if (ev.type === 'down' || ev.dragging) {
-        const rCm = Math.round(Math.max(1.5, Math.min(18.0, ev.normX * 20)) * 10) / 10;
-        return { ...params, rulerRadiusCm: rCm };
+      // Map normalized 2D stage coords to chamber coordinates [-14..14] cm
+      const xCm = (ev.normX - 0.5) * 32;
+      const yCm = (0.52 - ev.normY) * 28;
+      const rCur = Math.max(1.5, Math.min(18.0, num(params, 'rulerRadiusCm', 5.2)));
+      if (ev.type === 'down') {
+        const distCenter = Math.hypot(xCm - caliperXCm, yCm - caliperYCm);
+        dragMode = distCenter < Math.max(2.2, rCur * 0.45) ? 'move' : 'resize';
       }
+      if (ev.type === 'down' || ev.dragging) {
+        if (dragMode === 'move') {
+          caliperXCm = Math.max(-13, Math.min(13, xCm));
+          caliperYCm = Math.max(-12, Math.min(12, yCm));
+          return undefined;
+        }
+        const newR = Math.round(Math.max(1.5, Math.min(18.0, Math.hypot(xCm - caliperXCm, yCm - caliperYCm))) * 10) / 10;
+        return { ...params, rulerRadiusCm: newR };
+      }
+      return undefined;
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
@@ -709,7 +730,7 @@ export function createCloudChamberRuntime(): ExperimentRuntime {
         coordinateLegend: { xAxis: '+x [cm] (B ⊗ in Ebene)', yAxis: '+y [cm]' },
         defaultView: '2d',
         only2D: true,
-        interactive2DHint: 'Ziehen (horizontal): Krümmungs-Messkreis r an Spur anlegen',
+        interactive2DHint: 'Zentrum ziehen: Messzirkel verschieben · Rand ziehen: Radius r anpassen',
         view2D: {
           kind: 'expansion2D',
           title: 'Nebelkammer im homogenen B-Feld (Spurenauswertung & Paarbildung)',
@@ -718,6 +739,8 @@ export function createCloudChamberRuntime(): ExperimentRuntime {
             bTesla: c.bTesla,
             eventKind: c.eventKind,
             rulerRadiusCm: c.rulerRadiusCm,
+            caliperXCm,
+            caliperYCm,
             tracks: c.tracks,
             measuredPMeVc: c.measuredPMeVc,
           },

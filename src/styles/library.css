@@ -2124,6 +2124,28 @@ math-field {
   letter-spacing: 0.04em;
 }
 
+.iso-label {
+  fill: var(--anatomy-mid);
+  font-family: var(--anatomy-mono);
+  letter-spacing: 0.02em;
+}
+
+.iso-label[data-tone='lit'] {
+  fill: var(--accent-forceEl);
+}
+
+.iso-label[data-tone='blue'] {
+  fill: var(--accent-magnetic);
+}
+
+.iso-label[data-tone='red'] {
+  fill: var(--accent-lorentz);
+}
+
+.iso-solid-top {
+  fill: var(--bg-elevated);
+}
+
 .iso-hero-spot {
   fill: var(--accent-forceEl);
   stroke: var(--anatomy-lit);
@@ -2243,6 +2265,108 @@ math-field {
   font-size: 10.5px;
   color: var(--anatomy-strong);
   font-variant-numeric: tabular-nums;
+}
+
+/* Precision Showcase Carousel (Startseite Hero Right Column — pure tokens, zero gradients/blur) */
+.home-showcase-carousel {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  background: var(--anatomy-card);
+}
+
+.home-showcase-carousel .home-hero-plate {
+  flex: 1;
+  border: none;
+  border-radius: 0;
+}
+
+.home-carousel-stage {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.carousel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  border-top: 1px solid var(--border-hairline);
+  background: var(--bg-surface);
+}
+
+.carousel-tabs {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.carousel-index-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  padding: 3px 7px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.carousel-index-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-recessed);
+}
+
+.carousel-index-btn.active {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  border-bottom: 2px solid var(--accent-forceEl);
+}
+
+.carousel-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.carousel-nav-btn {
+  appearance: none;
+  border: 1px solid var(--border-hairline);
+  background: var(--bg-recessed);
+  color: var(--text-secondary);
+  width: 24px;
+  height: 22px;
+  border-radius: var(--radius-xs);
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 11px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: color 120ms ease, border-color 120ms ease, background 120ms ease;
+}
+
+.carousel-nav-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+  background: var(--bg-elevated);
+}
+
+.carousel-open-btn {
+  margin-left: 6px;
+  font-size: 11px;
+  white-space: nowrap;
 }
 
 /* Domain Cards Anatomy Bench Stage */
@@ -2591,7 +2715,7 @@ math-field {
   width: 210px;
   height: 210px;
   padding: 10px;
-  background: #ffffff;
+  background: var(--qr-paper);
   border: 1px solid var(--border-strong);
 }
 

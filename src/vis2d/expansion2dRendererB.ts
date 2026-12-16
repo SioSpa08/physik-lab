@@ -3,6 +3,21 @@ import type { Expansion2DSpec } from '../physics/simulations/expansionTypes';
 import { drawMathText } from './canvasMath';
 import { renderExpansion2DA } from './expansion2dRendererA';
 import { renderExpansion2DC } from './expansion2dRendererC';
+
+type GpuFluidMod = typeof import('./gpuFluid2d');
+let gpuFluidB: GpuFluidMod | null = null;
+let gpuFluidBLoading = false;
+
+function getGpuFluidB(): GpuFluidMod | null {
+  if (gpuFluidB) return gpuFluidB;
+  if (!gpuFluidBLoading) {
+    gpuFluidBLoading = true;
+    void import('./gpuFluid2d').then((m) => {
+      gpuFluidB = m;
+    });
+  }
+  return null;
+}
 import {
   drawEnergySankeyPanel,
   drawFlowStreamlines,
@@ -417,9 +432,30 @@ export function renderExpansion2D(
       const midX = (px0 + px1) * 0.5;
       const neckHalf = iw * 0.14;
 
+      // Live WebGL2 GPU Navier-Stokes Venturi flow + pressure field
+      const gfVent = getGpuFluidB();
+      const gpuVent = gfVent
+        ? gfVent.renderGpuFluid2D({
+            obstacle: {
+              kind: 'venturi',
+              r1Norm: 0.44,
+              r2Norm: Math.max(0.12, 0.44 * (d.d2Cm / d.d1Cm)),
+            },
+            flowSpeed: Math.max(0.45, Math.min(1.8, d.v2Ms * 0.25)),
+            vorticity: d.cavitation ? 14 : 4.5,
+            lightTheme: t.bgCanvas !== '#090A0C',
+            simKey: 'fluid-venturi',
+          })
+        : null;
+      if (gpuVent) {
+        ctx.save();
+        ctx.drawImage(gpuVent, px0, pipeCy - r1, px1 - px0, r1 * 2);
+        ctx.restore();
+      }
+
       // Animated water streamlines squeezing through the Venturi throat (Instrument 4!)
       drawFlowStreamlines(ctx, px0, pipeCy - r1, px1 - px0, r1 * 2, {
-        rows: 7,
+        rows: gpuVent ? 5 : 7,
         time: d.time,
         speedScale: Math.min(4, d.v2Ms * 0.55),
         color: ACCENTS.magnetic.hex,
@@ -467,18 +503,40 @@ export function renderExpansion2D(
       drawSwissCard(ctx, x0, y0, iw, ih, t, d.turbulent ? ACCENTS.lorentz.hex : ACCENTS.motion.hex);
       const cx = x0 + iw * 0.36;
       const cy = y0 + ih * 0.52;
-      drawFlowStreamlines(ctx, x0 + 10, y0 + 26, iw - 20, ih - 34, {
-        rows: 11,
-        time: d.time,
-        speedScale: Math.min(4.5, 0.5 + d.vMs * 0.12),
-        color: d.turbulent ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex,
-        deflectY: (u, rowNorm) => {
-          const near = Math.exp(-Math.pow((u - 0.36) * 6.5, 2));
-          const mag = d.shape === 'airfoil' ? 14 : d.shape === 'plate' ? 40 : 28;
-          return Math.sign(rowNorm || 1) * near * mag * (1 - Math.abs(rowNorm) * 0.5);
-        },
-        turbulence: d.turbulent ? (d.shape === 'airfoil' ? 0.18 : d.shape === 'plate' ? 0.95 : 0.62) : 0,
-      });
+      const gfRey = getGpuFluidB();
+      const gpuRey = gfRey
+        ? gfRey.renderGpuFluid2D({
+            obstacle: {
+              kind: 'cylinder',
+              cxNorm: 0.36,
+              cyNorm: 0.5,
+              radiusNorm: 0.08,
+              shape: d.shape === 'plate' ? 'plate' : d.shape === 'airfoil' ? 'airfoil' : 'cylinder',
+            },
+            flowSpeed: Math.max(0.45, Math.min(1.85, 0.5 + d.vMs * 0.06)),
+            vorticity: d.turbulent ? (d.shape === 'plate' ? 24 : 18) : 3.0,
+            lightTheme: t.bgCanvas !== '#090A0C',
+            simKey: `fluid-reynolds-${d.shape}`,
+          })
+        : null;
+      if (gpuRey) {
+        ctx.save();
+        ctx.drawImage(gpuRey, x0 + 8, y0 + 26, iw - 16, ih - 32);
+        ctx.restore();
+      } else {
+        drawFlowStreamlines(ctx, x0 + 10, y0 + 26, iw - 20, ih - 34, {
+          rows: 11,
+          time: d.time,
+          speedScale: Math.min(4.5, 0.5 + d.vMs * 0.12),
+          color: d.turbulent ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex,
+          deflectY: (u, rowNorm) => {
+            const near = Math.exp(-Math.pow((u - 0.36) * 6.5, 2));
+            const mag = d.shape === 'airfoil' ? 14 : d.shape === 'plate' ? 40 : 28;
+            return Math.sign(rowNorm || 1) * near * mag * (1 - Math.abs(rowNorm) * 0.5);
+          },
+          turbulence: d.turbulent ? (d.shape === 'airfoil' ? 0.18 : d.shape === 'plate' ? 0.95 : 0.62) : 0,
+        });
+      }
 
       // Draw Obstacle Shape
       ctx.fillStyle = t.textPrimary;
@@ -520,15 +578,24 @@ export function renderExpansion2D(
       ctx.beginPath();
       ctx.moveTo(tankX, tankBot);
       ctx.lineTo(tankX, waterY);
-      const waveSteps = 44;
+      const splashAmp = 1 + Math.min(2.6, (d.splashEnergy ?? 0) * 2.2);
+      const waveSteps = 48;
+      const cxBase = x0 + iw * 0.44;
+      const bodyCx = cxBase + Math.max(-iw * 0.28, Math.min(iw * 0.28, (d.xOffsetM ?? 0) * (tankW / 8.8)));
+      const waveYAt = (wx: number, u: number) => {
+        const distFromBody = Math.abs(wx - bodyCx) / Math.max(40, tankW * 0.32);
+        const ripple = (d.splashEnergy ?? 0) * 6.5 * Math.cos(distFromBody * 10 - d.time * 7.5) * Math.exp(-distFromBody * 1.4);
+        return (
+          waterY +
+          Math.sin(u * 14 + d.time * 2.6) * (2.8 * Math.min(1.5, splashAmp)) +
+          Math.cos(u * 23 - d.time * 1.9) * 1.6 +
+          ripple
+        );
+      };
       for (let i = 0; i <= waveSteps; i++) {
         const u = i / waveSteps;
         const wx = tankX + u * tankW;
-        const wy =
-          waterY +
-          Math.sin(u * 14 + d.time * 2.6) * 3.4 +
-          Math.cos(u * 23 - d.time * 1.9) * 1.8;
-        ctx.lineTo(wx, wy);
+        ctx.lineTo(wx, waveYAt(wx, u));
       }
       ctx.lineTo(tankX + tankW, tankBot);
       ctx.closePath();
@@ -573,11 +640,13 @@ export function renderExpansion2D(
       ctx.setLineDash([]);
 
       // Rising ambient bubbles & ballast exhaust bubbles
-      const cx = x0 + iw * 0.44;
+      const cx = bodyCx;
+      const pxPerM = Math.max(46, Math.min(72, waterH / 3.4));
       const bodyY =
         d.mode === 'submarine'
           ? waterY + 26 + (d.depthM / 60) * (waterH - 54)
-          : waterY + (d.submergedFrac - 0.5) * 60;
+          : Math.max(y0 + 38, Math.min(tankBot - 32, waterY - (d.ySurfaceM ?? -(d.submergedFrac - 0.5)) * pxPerM));
+      const tiltRad = d.tiltRad ?? 0;
       const bubbleCount = d.mode === 'submarine' && d.ballastPct < 45 ? 16 : 9;
       for (let b = 0; b < bubbleCount; b++) {
         const phase = (d.time * (0.28 + (b % 4) * 0.07) + b * 0.19) % 1;
@@ -607,34 +676,32 @@ export function renderExpansion2D(
       for (let i = 0; i <= waveSteps; i++) {
         const u = i / waveSteps;
         const wx = tankX + u * tankW;
-        const wy =
-          waterY +
-          Math.sin(u * 14 + d.time * 2.6) * 3.4 +
-          Math.cos(u * 23 - d.time * 1.9) * 1.8;
+        const wy = waveYAt(wx, u);
         if (i === 0) ctx.moveTo(wx, wy);
         else ctx.lineTo(wx, wy);
       }
       ctx.stroke();
 
-      // Detailed Submarine OR Graduated Floating Block
+      // Detailed Submarine OR Graduated Floating Block (rotated by live Box2D angle!)
+      ctx.save();
+      ctx.translate(cx, bodyY);
+      ctx.rotate(-tiltRad);
       if (d.mode === 'submarine') {
-        const bob = Math.sin(d.time * 2.1) * 2.2;
-        const sy = bodyY + bob;
         // Aft tail stabilizer & spinning propeller blades
         ctx.fillStyle = '#364152';
         ctx.beginPath();
-        ctx.moveTo(cx - 72, sy);
-        ctx.lineTo(cx - 92, sy - 16);
-        ctx.lineTo(cx - 82, sy);
-        ctx.lineTo(cx - 92, sy + 16);
+        ctx.moveTo(-72, 0);
+        ctx.lineTo(-92, -16);
+        ctx.lineTo(-82, 0);
+        ctx.lineTo(-92, 16);
         ctx.closePath();
         ctx.fill();
         const propH = 5 + Math.abs(Math.sin(d.time * 14)) * 12;
         ctx.strokeStyle = ACCENTS.electric.hex;
         ctx.lineWidth = 3;
         ctx.beginPath();
-        ctx.moveTo(cx - 95, sy - propH);
-        ctx.lineTo(cx - 95, sy + propH);
+        ctx.moveTo(-95, -propH);
+        ctx.lineTo(-95, propH);
         ctx.stroke();
 
         // Conning tower (Turm) & periscope
@@ -642,20 +709,19 @@ export function renderExpansion2D(
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.roundRect(cx - 10, sy - 42, 32, 24, [6, 6, 0, 0]);
+        ctx.roundRect(-10, -42, 32, 24, [6, 6, 0, 0]);
         ctx.fill();
         ctx.stroke();
-        // Periscope mast
         ctx.strokeStyle = '#cbd5e1';
         ctx.lineWidth = 2.2;
         ctx.beginPath();
-        ctx.moveTo(cx + 8, sy - 42);
-        ctx.lineTo(cx + 8, sy - 54);
-        ctx.lineTo(cx + 16, sy - 54);
+        ctx.moveTo(8, -42);
+        ctx.lineTo(8, -54);
+        ctx.lineTo(16, -54);
         ctx.stroke();
 
-        // Main pressure hull with metallic gradient
-        const hullG = ctx.createLinearGradient(cx, sy - 24, cx, sy + 24);
+        // Main pressure hull
+        const hullG = ctx.createLinearGradient(0, -24, 0, 24);
         hullG.addColorStop(0, '#64748b');
         hullG.addColorStop(0.45, '#475569');
         hullG.addColorStop(1, '#1e293b');
@@ -663,13 +729,13 @@ export function renderExpansion2D(
         ctx.strokeStyle = '#94a3b8';
         ctx.lineWidth = 1.6;
         ctx.beginPath();
-        ctx.ellipse(cx, sy, 84, 24, 0, 0, Math.PI * 2);
+        ctx.ellipse(0, 0, 84, 24, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
 
-        // Transparent cutaway ballast tanks (flooded water level matches ballastPct!)
-        const btX = cx - 44;
-        const btY = sy - 11;
+        // Cutaway ballast tanks
+        const btX = -44;
+        const btY = -11;
         const btW = 88;
         const btH = 22;
         ctx.fillStyle = 'rgba(12, 20, 32, 0.72)';
@@ -681,43 +747,66 @@ export function renderExpansion2D(
         ctx.lineWidth = 1;
         ctx.strokeRect(btX, btY, btW, btH);
         ctx.fillStyle = '#ffffff';
-        drawMathText(ctx, `Ballast ${d.ballastPct.toFixed(0)} %`, cx, sy + 4, MONO_XS, 8.5, 'center');
+        drawMathText(ctx, `Ballast ${d.ballastPct.toFixed(0)} %`, 0, 4, MONO_XS, 8.5, 'center');
 
-        // Illuminated bow portholes
         for (const pxOff of [54, 66]) {
           ctx.fillStyle = ACCENTS.electric.hex;
           ctx.beginPath();
-          ctx.arc(cx + pxOff, sy - 3, 3.6, 0, Math.PI * 2);
+          ctx.arc(pxOff, -3, 3.6, 0, Math.PI * 2);
           ctx.fill();
         }
       } else {
-        const bob = Math.sin(d.time * 2.4) * 2.5;
-        const by = bodyY + bob;
-        const blkG = ctx.createLinearGradient(cx - 38, by - 30, cx + 38, by + 30);
+        const blkW = pxPerM * 1.2;
+        const blkH = pxPerM * 1.0;
+        const blkG = ctx.createLinearGradient(-blkW * 0.5, -blkH * 0.5, blkW * 0.5, blkH * 0.5);
         blkG.addColorStop(0, '#f0b84c');
         blkG.addColorStop(1, '#b87414');
         ctx.fillStyle = blkG;
         ctx.strokeStyle = '#fff1d0';
         ctx.lineWidth = 1.5;
         ctx.beginPath();
-        ctx.roundRect(cx - 38, by - 30, 76, 60, 4);
+        ctx.roundRect(-blkW * 0.5, -blkH * 0.5, blkW, blkH, 4);
         ctx.fill();
         ctx.stroke();
+        // Draft graduation ticks on block side
+        ctx.strokeStyle = 'rgba(17, 20, 24, 0.45)';
+        ctx.lineWidth = 1;
+        for (let tick = 1; tick <= 3; tick++) {
+          const ty = -blkH * 0.5 + (tick / 4) * blkH;
+          ctx.beginPath();
+          ctx.moveTo(-blkW * 0.5, ty);
+          ctx.lineTo(-blkW * 0.5 + 8, ty);
+          ctx.stroke();
+        }
         ctx.fillStyle = '#111418';
-        drawMathText(ctx, `${d.bodyDensity.toFixed(0)} kg/m³`, cx, by + 4, MONO_XS, 9, 'center');
+        drawMathText(ctx, `${d.bodyDensity.toFixed(0)} kg/m³`, 0, 4, MONO_XS, 9, 'center');
       }
+      ctx.restore();
 
-      // F_Buoyancy (up) & F_Weight (down) vectors!
+      // Center of gravity G & live shifted Center of Buoyancy B + vertical force vectors
+      const bShiftPx = (d.buoyancyOffsetX ?? 0) * pxPerM;
+      const bx = cx + bShiftPx;
       const vScale = Math.min(64, 18 + (d.fBuoyKn / Math.max(1, d.fWeightKn)) * 34);
-      drawVecArrow(ctx, cx - 22, bodyY, cx - 22, bodyY - vScale, ACCENTS.magnetic.hex, 2.6);
-      drawVecArrow(ctx, cx + 22, bodyY, cx + 22, bodyY + 48, ACCENTS.lorentz.hex, 2.6);
-      ctx.fillStyle = ACCENTS.magnetic.hex;
-      drawMathText(ctx, `F_A = ${d.fBuoyKn.toFixed(1).replace('.', ',')} kN`, cx - 30, bodyY - vScale - 6, MONO_XS, 9.5, 'right');
+      drawVecArrow(ctx, bx - 16, bodyY + 6, bx - 16, bodyY + 6 - vScale, ACCENTS.magnetic.hex, 2.6);
+      drawVecArrow(ctx, cx + 16, bodyY, cx + 16, bodyY + 48, ACCENTS.lorentz.hex, 2.6);
+      // G & B center markers
       ctx.fillStyle = ACCENTS.lorentz.hex;
-      drawMathText(ctx, `F_G = ${d.fWeightKn.toFixed(1).replace('.', ',')} kN`, cx + 30, bodyY + 52, MONO_XS, 9.5, 'left');
+      ctx.beginPath();
+      ctx.arc(cx, bodyY, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      if (d.submergedFrac > 0.04) {
+        ctx.fillStyle = ACCENTS.magnetic.hex;
+        ctx.beginPath();
+        ctx.arc(bx, bodyY + 8, 3.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      drawMathText(ctx, `F_A = ${d.fBuoyKn.toFixed(1).replace('.', ',')} kN`, bx - 24, bodyY - vScale, MONO_XS, 9.5, 'right');
+      ctx.fillStyle = ACCENTS.lorentz.hex;
+      drawMathText(ctx, `F_G = ${d.fWeightKn.toFixed(1).replace('.', ',')} kN`, cx + 24, bodyY + 52, MONO_XS, 9.5, 'left');
 
       ctx.fillStyle = t.textPrimary;
-      drawMathText(ctx, `Tiefe h = ${d.depthM.toFixed(1).replace('.', ',')} m → p = ${d.hydroPressBar.toFixed(2).replace('.', ',')} bar · ρ_Fl = ${d.fluidDensity} kg/m³`, x0 + 14, y0 + 20, MONO_SM, 10, 'left');
+      drawMathText(ctx, `Tiefe h = ${d.depthM.toFixed(1).replace('.', ',')} m · Neigung ${((tiltRad * 180) / Math.PI).toFixed(1).replace('.', ',')}° → p = ${d.hydroPressBar.toFixed(2).replace('.', ',')} bar`, x0 + 14, y0 + 20, MONO_SM, 10, 'left');
       return;
     }
 

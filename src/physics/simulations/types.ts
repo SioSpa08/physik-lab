@@ -887,5 +887,5 @@ export interface ExperimentRuntime {
   step(dt: number, params: ParamValues): void;
   snapshot(params: ParamValues): ExperimentSnapshot;
   /** Optional pure-math 2D canvas pointer handler for direct manual manipulation (drag airfoil, move probe, click switch). */
-  onPointer2D?: (ev: Pointer2DEvent, params: ParamValues) => ParamValues | void;
+  onPointer2D?: (ev: Pointer2DEvent, params: ParamValues) => ParamValues | undefined;
 }

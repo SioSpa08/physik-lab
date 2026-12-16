@@ -228,7 +228,7 @@ export function mountHomeHeroAnimation(plateEl: HTMLElement): () => void {
   let inView = true;
   let rafId = 0;
   let lastDrawMs = 0;
-  let startMs = performance.now();
+  const startMs = performance.now();
 
   const applyU = (u: number) => {
     if (Math.abs(u - lastPaintedU) < 0.0025) return;

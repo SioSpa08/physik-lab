@@ -166,7 +166,7 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
     'm³/(kg·s²)': '\\frac{\\text{m}^3}{\\text{kg}\\cdot\\text{s}^2}',
   };
   s = s.replace(
-    /(^|[\s(\[,=])(kWh\/100\s*km|m³\/\(kg·s²\)|W\/\(m²·K\)|W\/\(m·K\)|J\/\(kg·K\)|g\/\(kN·s\)|N\/\(A·m\)|s²\/AE³|rad\/s²|rad\/s|kg\/m³|kW\/m²|GeV\/c|MeV\/c|ft\/min|g\/kNs|m\/s³|m\/s²|km\/h|km\/s|cm\/s|mm\/s|µm\/s|kg\/m|kg\/s|W\/m²|kV\/m|C\/kg|AE\/s|m\/s|N\/m|V\/m|T\/m)(?=$|[\s.,;:)\]·!?])/g,
+    /(^|[\s([,=])(kWh\/100\s*km|m³\/\(kg·s²\)|W\/\(m²·K\)|W\/\(m·K\)|J\/\(kg·K\)|g\/\(kN·s\)|N\/\(A·m\)|s²\/AE³|rad\/s²|rad\/s|kg\/m³|kW\/m²|GeV\/c|MeV\/c|ft\/min|g\/kNs|m\/s³|m\/s²|km\/h|km\/s|cm\/s|mm\/s|µm\/s|kg\/m|kg\/s|W\/m²|kV\/m|C\/kg|AE\/s|m\/s|N\/m|V\/m|T\/m)(?=$|[\s.,;:)\]·!?])/g,
     (_m, lead: string, rawUnit: string) => {
       const norm = rawUnit.replace(/\s+/g, ' ');
       const tex = INLINE_UNIT_TEX[norm];
@@ -177,7 +177,7 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
   // 5. Unicode-subscripted physics variables like v₀, h₀, m₁, m₂, V₁, V₂, R₁, R₂, L₀, t₀ -> KaTeX
   const subDigitMap: Record<string, string> = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4' };
   s = s.replace(
-    /(^|[\s(\[,=·−+\-])([A-Za-zαβγλμρτωΦΩ])([₀₁₂₃₄]+)(?=$|[\s.,;:)\]·=<>+\-−×/!?])/g,
+    /(^|[\s([,=·−+-])([A-Za-zαβγλμρτωΦΩ])([₀₁₂₃₄]+)(?=$|[\s.,;:)\]·=<>+\-−×/!?])/g,
     (_m, lead: string, sym: string, digits: string) => {
       const greekMap: Record<string, string> = {
         α: '\\alpha', β: '\\beta', γ: '\\gamma', λ: '\\lambda', μ: '\\mu',
@@ -191,7 +191,7 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
 
   // 6. Standalone Delta physics quantities (Δt, ΔE, ΔL, Δs, Δv, Δx, Δp, ΔT, ΔU, Δα, Δz, ΔF) -> KaTeX
   s = s.replace(
-    /(^|[\s(\[,=·−+\-])Δ([A-Za-zαβγλΦφθ])(?=$|[\s.,;:)\]·=<>+\-−×/!?])/g,
+    /(^|[\s([,=·−+-])Δ([A-Za-zαβγλΦφθ])(?=$|[\s.,;:)\]·=<>+\-−×/!?])/g,
     (_m, lead: string, sym: string) => {
       const greekMap: Record<string, string> = {
         α: '\\alpha', β: '\\beta', γ: '\\gamma', λ: '\\lambda', Φ: '\\Phi', φ: '\\varphi', θ: '\\theta',
@@ -202,7 +202,7 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
 
   // 7. Standalone negative/squared unit powers like min⁻¹, nm⁻¹, s⁻¹ -> KaTeX
   s = s.replace(
-    /(^|[\s(\[,])(min|nm|cm|mm|m|s|K)([⁻]?[¹²³])(?=$|[\s.,;:)\]·!?])/g,
+    /(^|[\s([,])(min|nm|cm|mm|m|s|K)([⁻]?[¹²³])(?=$|[\s.,;:)\]·!?])/g,
     (_m, lead: string, u: string, sup: string) => {
       const mSup: Record<string, string> = { '⁻': '-', '¹': '1', '²': '2', '³': '3' };
       const exp = [...sup].map((c) => mSup[c] ?? c).join('');

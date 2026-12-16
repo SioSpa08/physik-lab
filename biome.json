@@ -1,38 +1,38 @@
 {
-  "$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
-  "files": {
-    "includes": ["src/**/*.ts", "tests/**/*.ts"]
-  },
-  "assist": {
-    "enabled": false
-  },
-  "formatter": {
-    "enabled": false
-  },
-  "linter": {
-    "enabled": true,
-    "rules": {
-      "recommended": true,
-      "style": {
-        "noNonNullAssertion": "off",
-        "useConst": "warn",
-        "useTemplate": "off",
-        "noUselessElse": "off",
-        "useExponentiationOperator": "off",
-        "useNumberNamespace": "off"
-      },
-      "complexity": {
-        "noForEach": "off",
-        "useLiteralKeys": "off"
-      },
-      "suspicious": {
-        "noExplicitAny": "off",
-        "noAssignInExpressions": "off",
-        "noArrayIndexKey": "off"
-      },
-      "performance": {
-        "noAccumulatingSpread": "off"
-      }
-    }
-  }
+	"$schema": "https://biomejs.dev/schemas/2.6.11/schema.json",
+	"files": {
+		"includes": ["src/**/*.ts", "tests/**/*.ts"]
+	},
+	"assist": {
+		"enabled": false
+	},
+	"formatter": {
+		"enabled": false
+	},
+	"linter": {
+		"enabled": true,
+		"rules": {
+			"preset": "recommended",
+			"style": {
+				"noNonNullAssertion": "off",
+				"useConst": "warn",
+				"useTemplate": "off",
+				"noUselessElse": "off",
+				"useExponentiationOperator": "off",
+				"useNumberNamespace": "off"
+			},
+			"complexity": {
+				"noForEach": "off",
+				"useLiteralKeys": "off"
+			},
+			"suspicious": {
+				"noExplicitAny": "off",
+				"noAssignInExpressions": "off",
+				"noArrayIndexKey": "off"
+			},
+			"performance": {
+				"noAccumulatingSpread": "off"
+			}
+		}
+	}
 }

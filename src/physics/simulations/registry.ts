@@ -247,7 +247,7 @@ export const SIMULATION_LOADERS: Record<string, EngineLoader> = Object.fromEntri
 );
 
 export function hasExperimentRuntime(experimentId: string): boolean {
-  return Object.prototype.hasOwnProperty.call(REGISTRY, experimentId);
+  return  Object.hasOwn(REGISTRY, experimentId);
 }
 
 /**

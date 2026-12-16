@@ -79,6 +79,16 @@
   --anatomy-blue: #4ca8e0;
   --anatomy-weight: 0.65px;
   --anatomy-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+
+  /* Print-PDF (DIN A4) & Offline QR paper tokens */
+  --qr-paper: #ffffff;
+  --print-paper: #ffffff;
+  --print-ink: #111317;
+  --print-muted: #495057;
+  --print-border: #adb5bd;
+  --print-border-strong: #868e96;
+  --print-border-subtle: #ced4da;
+  --print-surface: #f1f3f5;
 }
 
 [data-theme='daylight'] {

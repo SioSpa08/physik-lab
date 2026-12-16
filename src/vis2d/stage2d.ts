@@ -1,6 +1,8 @@
+import { contours } from 'd3-contour';
 import {
   ACCENTS,
   sampleColormapRgb,
+  syncActiveAccentTheme,
   THEMES,
   wavelengthToHex,
   type ColormapId,
@@ -9,8 +11,53 @@ import {
 import type { ScaleBarSpec } from '../physics/siUnits';
 import type { View2DSpec } from '../physics/simulations/types';
 import { drawMathText } from './canvasMath';
-import { renderFoundation2D, renderIceBrake2D, renderScience2D } from './science2dRenderer';
-import { renderExpansion2D } from './expansion2dRendererB';
+
+type Science2DMod = typeof import('./science2dRenderer');
+type Expansion2DMod = typeof import('./expansion2dRendererB');
+type GpuWaveMod = typeof import('./gpuWave2d');
+
+let scienceMod: Science2DMod | null = null;
+let sciencePromise: Promise<Science2DMod> | null = null;
+let expansionMod: Expansion2DMod | null = null;
+let expansionPromise: Promise<Expansion2DMod> | null = null;
+let gpuWaveMod: GpuWaveMod | null = null;
+let gpuWavePromise: Promise<GpuWaveMod> | null = null;
+
+function loadGpuWaveMod(onReady: () => void): GpuWaveMod | null {
+  if (gpuWaveMod) return gpuWaveMod;
+  if (!gpuWavePromise) {
+    gpuWavePromise = import('./gpuWave2d').then((m) => {
+      gpuWaveMod = m;
+      return m;
+    });
+  }
+  void gpuWavePromise.then(() => onReady());
+  return null;
+}
+
+function loadScienceMod(onReady: () => void): Science2DMod | null {
+  if (scienceMod) return scienceMod;
+  if (!sciencePromise) {
+    sciencePromise = import('./science2dRenderer').then((m) => {
+      scienceMod = m;
+      return m;
+    });
+  }
+  void sciencePromise.then(() => onReady());
+  return null;
+}
+
+function loadExpansionMod(onReady: () => void): Expansion2DMod | null {
+  if (expansionMod) return expansionMod;
+  if (!expansionPromise) {
+    expansionPromise = import('./expansion2dRendererB').then((m) => {
+      expansionMod = m;
+      return m;
+    });
+  }
+  void expansionPromise.then(() => onReady());
+  return null;
+}
 
 /**
  * Native 2D Precision Stage Renderer.
@@ -24,6 +71,9 @@ export class Stage2D {
   private theme: ThemeId;
   private colormap: ColormapId = 'rdbu';
   private scaleBar: ScaleBarSpec | null = null;
+  private lastSpec: View2DSpec | null = null;
+  private waveBufferCanvas: HTMLCanvasElement | null = null;
+  private waveImageData: ImageData | null = null;
 
   constructor(canvas: HTMLCanvasElement, initialTheme: ThemeId = 'obsidian') {
     this.canvas = canvas;
@@ -31,10 +81,12 @@ export class Stage2D {
     if (!ctx) throw new Error('Could not acquire Stage2D context');
     this.ctx = ctx;
     this.theme = initialTheme;
+    syncActiveAccentTheme(initialTheme);
   }
 
   public setTheme(theme: ThemeId): void {
     this.theme = theme;
+    syncActiveAccentTheme(theme);
   }
 
   public setColormap(map: ColormapId): void {
@@ -46,6 +98,7 @@ export class Stage2D {
   }
 
   public render(spec: View2DSpec): void {
+    this.lastSpec = spec;
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(240, Math.floor(rect.width));
     const h = Math.max(180, Math.floor(rect.height));
@@ -61,7 +114,12 @@ export class Stage2D {
     ctx.scale(dpr, dpr);
 
     const t = THEMES[this.theme];
+    syncActiveAccentTheme(this.theme);
     this.renderDraftingBackdrop(ctx, w, h, spec, t);
+
+    const rerenderLast = () => {
+      if (this.lastSpec) this.render(this.lastSpec);
+    };
 
     if (spec.kind === 'termScheme') this.renderTermScheme(ctx, w, h, spec, t);
     else if (spec.kind === 'nuclide') this.renderNuclideChart(ctx, w, h, spec, t);
@@ -77,9 +135,16 @@ export class Stage2D {
     else if (spec.kind === 'quantumWave') this.renderQuantumWave(ctx, w, h, spec, t);
     else if (spec.kind === 'beamCrossSection') this.renderBeamCrossSection(ctx, w, h, spec, t);
     else if (spec.kind === 'application2D') this.renderApplication2D(ctx, w, h, spec, t);
-    else if (spec.kind === 'foundation2D') renderFoundation2D(ctx, w, h, spec, t);
-    else if (spec.kind === 'science2D') renderScience2D(ctx, w, h, spec, t);
-    else if (spec.kind === 'expansion2D') renderExpansion2D(ctx, w, h, spec, t);
+    else if (spec.kind === 'foundation2D') {
+      const m = loadScienceMod(rerenderLast);
+      if (m) m.renderFoundation2D(ctx, w, h, spec, t);
+    } else if (spec.kind === 'science2D') {
+      const m = loadScienceMod(rerenderLast);
+      if (m) m.renderScience2D(ctx, w, h, spec, t);
+    } else if (spec.kind === 'expansion2D') {
+      const m = loadExpansionMod(rerenderLast);
+      if (m) m.renderExpansion2D(ctx, w, h, spec, t);
+    }
 
     if (this.scaleBar) {
       this.renderScaleBarOverlay(ctx, w, h, this.scaleBar, t);
@@ -557,16 +622,60 @@ export class Stage2D {
     const padY = 92;
     const sizeW = w - padX * 2;
     const sizeH = h - padY - 38;
-    const cw = sizeW / spec.gridX;
-    const ch = sizeH / spec.gridZ;
+    const gx = Math.max(2, spec.gridX);
+    const gz = Math.max(2, spec.gridZ);
 
-    for (let iz = 0; iz < spec.gridZ; iz++) {
-      for (let ix = 0; ix < spec.gridX; ix++) {
-        const val = spec.heights[iz * spec.gridX + ix] ?? 0;
-        const norm = Math.max(-1, Math.min(1, val / 0.34));
-        const rgb = sampleColormapRgb(this.colormap, norm * 0.5 + 0.5);
-        ctx.fillStyle = `rgb(${rgb.r},${rgb.g},${rgb.b})`;
-        ctx.fillRect(padX + ix * cw, padY + iz * ch, cw + 0.8, ch + 0.8);
+    // Primary path: Real-time WebGL2 GPU FDTD 2D Wave Equation (240×180 + optical caustics)
+    const gwMod = loadGpuWaveMod(() => {
+      if (this.lastSpec) this.render(this.lastSpec);
+    });
+    const gpuCanvas = gwMod
+      ? gwMod.renderGpuWave2D({
+          modeLabel: spec.modeLabel,
+          wavelength: spec.wavelength,
+          hasRefractionStep: Boolean(spec.hasRefractionStep),
+          colormap: this.colormap,
+          time: performance.now() * 0.001,
+        })
+      : null;
+
+    if (gpuCanvas) {
+      ctx.save();
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(gpuCanvas, padX, padY, sizeW, sizeH);
+      ctx.restore();
+    } else {
+      // Automatic zero-GC ImageData software fallback while GPU chunk loads or if WebGL2 float FBOs are unsupported
+      if (!this.waveBufferCanvas || this.waveBufferCanvas.width !== gx || this.waveBufferCanvas.height !== gz) {
+        this.waveBufferCanvas = document.createElement('canvas');
+        this.waveBufferCanvas.width = gx;
+        this.waveBufferCanvas.height = gz;
+        const bctx = this.waveBufferCanvas.getContext('2d');
+        this.waveImageData = bctx ? bctx.createImageData(gx, gz) : null;
+      }
+      const bctx = this.waveBufferCanvas.getContext('2d');
+      if (bctx && this.waveImageData) {
+        const data = this.waveImageData.data;
+        let p = 0;
+        for (let iz = 0; iz < gz; iz++) {
+          const rowOff = iz * gx;
+          for (let ix = 0; ix < gx; ix++) {
+            const val = spec.heights[rowOff + ix] ?? 0;
+            const norm = Math.max(-1, Math.min(1, val / 0.34));
+            const rgb = sampleColormapRgb(this.colormap, norm * 0.5 + 0.5);
+            data[p++] = rgb.r;
+            data[p++] = rgb.g;
+            data[p++] = rgb.b;
+            data[p++] = 255;
+          }
+        }
+        bctx.putImageData(this.waveImageData, 0, 0);
+        ctx.save();
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
+        ctx.drawImage(this.waveBufferCanvas, padX, padY, sizeW, sizeH);
+        ctx.restore();
       }
     }
 
@@ -702,58 +811,96 @@ export class Stage2D {
       return phi;
     };
 
-    // 1) Continuous marching-squares equipotential curves (dashed green/emerald hairlines)
-    const gCols = 52;
-    const gRows = 34;
+    // 1) Smooth d3-contour Marching-Squares equipotential iso-contours + subtle potential shading
+    const gCols = 64;
+    const gRows = 42;
     const x0 = 36;
     const y0 = 58;
     const gw = w - 72;
     const gh = h - 94;
-    const phiGrid: number[][] = [];
-    for (let r = 0; r <= gRows; r++) {
-      const row: number[] = [];
-      const py = y0 + (r / gRows) * gh;
+    const flatPhi = new Float64Array(gCols * gRows);
+    for (let r = 0; r < gRows; r++) {
+      const py = y0 + ((r + 0.5) / gRows) * gh;
       const wy = (py - cy) / scale;
-      for (let c = 0; c <= gCols; c++) {
-        const px = x0 + (c / gCols) * gw;
+      const rowOff = r * gCols;
+      for (let c = 0; c < gCols; c++) {
+        const px = x0 + ((c + 0.5) / gCols) * gw;
         const wx = (px - cx) / scale;
-        row.push(evalPhi(wx, wy));
+        flatPhi[rowOff + c] = evalPhi(wx, wy);
       }
-      phiGrid.push(row);
     }
 
-    const isoLevels = [-4.5, -2.8, -1.6, -0.8, 0, 0.8, 1.6, 2.8, 4.5];
-    ctx.strokeStyle = ACCENTS.forceEl.hex;
-    ctx.lineWidth = 1.05;
-    ctx.globalAlpha = 0.52;
-    ctx.setLineDash([4, 3]);
-    for (const lvl of isoLevels) {
+    const isoLevels = [-5.5, -3.5, -2.0, -1.0, -0.35, 0.35, 1.0, 2.0, 3.5, 5.5];
+    const gen = contours().size([gCols, gRows]).smooth(true).thresholds(isoLevels);
+    const sx = gw / gCols;
+    const sy = gh / gRows;
+
+    ctx.save();
+    for (const mp of gen(Array.from(flatPhi))) {
+      const isPos = mp.value > 0;
       ctx.beginPath();
-      for (let r = 0; r < gRows; r++) {
-        const py0 = y0 + (r / gRows) * gh;
-        const py1 = y0 + ((r + 1) / gRows) * gh;
-        for (let c = 0; c < gCols; c++) {
-          const px0 = x0 + (c / gCols) * gw;
-          const px1 = x0 + ((c + 1) / gCols) * gw;
-          const v00 = phiGrid[r][c] - lvl;
-          const v10 = phiGrid[r][c + 1] - lvl;
-          const v11 = phiGrid[r + 1][c + 1] - lvl;
-          const v01 = phiGrid[r + 1][c] - lvl;
-          const pts: Array<[number, number]> = [];
-          const interp = (a: number, b: number) => a / (a - b);
-          if ((v00 < 0) !== (v10 < 0)) pts.push([px0 + interp(v00, v10) * (px1 - px0), py0]);
-          if ((v10 < 0) !== (v11 < 0)) pts.push([px1, py0 + interp(v10, v11) * (py1 - py0)]);
-          if ((v01 < 0) !== (v11 < 0)) pts.push([px0 + interp(v01, v11) * (px1 - px0), py1]);
-          if ((v00 < 0) !== (v01 < 0)) pts.push([px0, py0 + interp(v00, v01) * (py1 - py0)]);
-          if (pts.length >= 2) {
-            ctx.moveTo(pts[0][0], pts[0][1]);
-            ctx.lineTo(pts[1][0], pts[1][1]);
+      for (const poly of mp.coordinates) {
+        for (const ring of poly) {
+          for (let i = 0; i < ring.length; i++) {
+            const px = x0 + ring[i][0] * sx;
+            const py = y0 + ring[i][1] * sy;
+            if (i === 0) ctx.moveTo(px, py);
+            else ctx.lineTo(px, py);
           }
         }
       }
+      ctx.fillStyle = isPos ? ACCENTS.positive.hex : ACCENTS.electron.hex;
+      ctx.globalAlpha = 0.045;
+      ctx.fill();
+      ctx.strokeStyle = ACCENTS.forceEl.hex;
+      ctx.lineWidth = Math.abs(mp.value) < 0.5 ? 1.35 : 0.95;
+      ctx.globalAlpha = 0.58;
+      ctx.setLineDash([4, 3]);
       ctx.stroke();
     }
     ctx.setLineDash([]);
+    ctx.restore();
+
+    // 1b) Continuous RK2 electric field streamlines radiating cleanly from each positive/negative pole
+    ctx.save();
+    ctx.strokeStyle = ACCENTS.electric.hex;
+    ctx.lineWidth = 1.1;
+    ctx.globalAlpha = 0.42;
+    for (const src of charges) {
+      const dirSign = src.q >= 0 ? 1 : -1;
+      const nRays = 10;
+      for (let k = 0; k < nRays; k++) {
+        const ang = (k / nRays) * Math.PI * 2 + 0.15;
+        let wx = src.x + Math.cos(ang) * 0.28;
+        let wy = src.y + Math.sin(ang) * 0.28;
+        ctx.beginPath();
+        ctx.moveTo(cx + wx * scale, cy + wy * scale);
+        for (let step = 0; step < 56; step++) {
+          let ex = 0;
+          let ey = 0;
+          let hitPole = false;
+          for (const ch of charges) {
+            const dx = wx - ch.x;
+            const dy = wy - ch.y;
+            const d2 = dx * dx + dy * dy + 0.04;
+            if (step > 3 && d2 < 0.09) hitPole = true;
+            const d3 = d2 * Math.sqrt(d2);
+            ex += (ch.q * dx) / d3;
+            ey += (ch.q * dy) / d3;
+          }
+          const mag = Math.hypot(ex, ey);
+          if (hitPole || mag < 1e-4) break;
+          wx += (dirSign * ex * 0.11) / mag;
+          wy += (dirSign * ey * 0.11) / mag;
+          const px = cx + wx * scale;
+          const py = cy + wy * scale;
+          if (px < x0 || px > x0 + gw || py < y0 || py > y0 + gh) break;
+          ctx.lineTo(px, py);
+        }
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
 
     // 2) Crisp directional E-field vector arrows with arrowheads!
     const cols = 18;
@@ -3119,7 +3266,10 @@ export class Stage2D {
 
     // 3) Induction Cooktop & Split Dynamic ICE-3 Eddy-Current Brake
     if (spec.variant === 'iceBrake' && spec.iceBrake) {
-      renderIceBrake2D(ctx, w, h, spec.iceBrake, t);
+      const m = loadScienceMod(() => {
+        if (this.lastSpec) this.render(this.lastSpec);
+      });
+      if (m) m.renderIceBrake2D(ctx, w, h, spec.iceBrake, t);
       return;
     }
     if (spec.variant === 'inductionCooktop' && spec.inductionCooktop) {

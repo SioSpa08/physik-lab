@@ -85,6 +85,7 @@ export function createMagnetLabRuntime(): ExperimentRuntime {
         probeNormY = Math.max(0.14, Math.min(0.88, ev.normY));
         probeActive = true;
       }
+      return undefined;
     },
     snapshot(params): ExperimentSnapshot {
       const setup = str(params, 'setup', 'bar') as 'bar' | 'horseshoe' | 'attract' | 'repel';
@@ -458,7 +459,7 @@ export function createOpticsLensRuntime(): ExperimentRuntime {
     step(dt) {
       t += dt;
     },
-    onPointer2D(ev, params): ParamValues | void {
+    onPointer2D(ev, params): ParamValues | undefined {
       if (ev.type !== 'down' && !(ev.type === 'move' && ev.dragging)) return;
       const lensKind = str(params, 'lensKind', 'convex');
       if (lensKind === 'prism') {
