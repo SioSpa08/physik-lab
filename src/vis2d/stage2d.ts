@@ -2,6 +2,7 @@ import { ACCENTS, THEMES, wavelengthToHex, type ThemeId } from '../design/tokens
 import type { View2DSpec } from '../physics/simulations/types';
 import { drawMathText } from './canvasMath';
 import { renderFoundation2D, renderIceBrake2D, renderScience2D } from './science2dRenderer';
+import { renderExpansion2D } from './expansion2dRendererB';
 
 /**
  * Native 2D Precision Stage Renderer.
@@ -60,6 +61,7 @@ export class Stage2D {
     else if (spec.kind === 'application2D') this.renderApplication2D(ctx, w, h, spec, t);
     else if (spec.kind === 'foundation2D') renderFoundation2D(ctx, w, h, spec, t);
     else if (spec.kind === 'science2D') renderScience2D(ctx, w, h, spec, t);
+    else if (spec.kind === 'expansion2D') renderExpansion2D(ctx, w, h, spec, t);
 
     ctx.restore();
   }

@@ -4,6 +4,7 @@ import {
   inferGradeFromDomain,
   isAbiturRelevant,
   isApplication,
+  isCapstone,
   isCareer,
   isFoundation,
   type DomainId,
@@ -101,6 +102,7 @@ let homeSearchQuery = '';
 export function renderHomeView(container: HTMLElement): void {
   const q = homeSearchQuery.trim().toLowerCase();
   const appCount = EXPERIMENTS.filter(isApplication).length;
+  const capstoneCount = EXPERIMENTS.filter(isCapstone).length;
 
   const quickMatches = q
     ? EXPERIMENTS.filter((exp) => {
@@ -117,8 +119,8 @@ export function renderHomeView(container: HTMLElement): void {
         <section class="home-hero-phi home-hero-wide">
           <div class="home-hero-major">
             <div class="home-hero-copy">
-              <h1>Physik-Lab</h1>
-              <p class="home-lead">Interaktive Experimente, Grundprinzipien und Zusammenhänge</p>
+              <h1>Physik Lab</h1>
+              <p class="home-lead">Interaktive Experimente, Grundprinzipien und Komplettsimulationen</p>
             </div>
             <div class="home-hero-bottom">
               <div class="home-quick-actions">
@@ -201,7 +203,7 @@ export function renderHomeView(container: HTMLElement): void {
                   </div>
                   <div class="domain-card-calm-main">
                     <h3 class="domain-card-calm-title">${dom.title}</h3>
-                    <span class="domain-panel-code">${coreCnt} Versuche${appCnt > 0 ? ` · ${appCnt} ${appCnt === 1 ? 'Anwendung' : 'Anwendungen'}` : ''}</span>
+                    <span class="domain-panel-code">${coreCnt} ${coreCnt === 1 ? 'Versuch' : 'Versuche'}${appCnt > 0 ? ` · ${appCnt} ${appCnt === 1 ? 'Anwendung' : 'Anwendungen'}` : ''}</span>
                   </div>
                 </div>
                 <div class="domain-card-calm-foot">
@@ -219,6 +221,12 @@ export function renderHomeView(container: HTMLElement): void {
               ${DOMAINS.length} Fachbereiche · ${PHYSICS_CONNECTORS.length} physikalische Verbindungen
             </span>
             <button class="text-link-btn" id="home-all-mindmap">Mindmap öffnen →</button>
+          </div>
+          <div class="home-mindmap-strip">
+            <span class="home-mindmap-strip-text">
+              <span class="capstone-dot"></span> ${capstoneCount} Komplettsimulationen (Gesamtsysteme aus mehreren Fachbereichen)
+            </span>
+            <button class="text-link-btn" id="home-open-capstones">Komplettsimulationen →</button>
           </div>
           <div class="home-mindmap-strip">
             <span class="home-mindmap-strip-text">
@@ -276,6 +284,16 @@ export function renderHomeView(container: HTMLElement): void {
   });
   container.querySelector('#home-all-mindmap')?.addEventListener('click', () => {
     store.update({ mode: 'mindmap' });
+  });
+  container.querySelector('#home-open-capstones')?.addEventListener('click', () => {
+    store.update({
+      mode: 'topics',
+      domainFilter: 'all',
+      subtopicFilter: 'all',
+      gradeFilter: 'all',
+      relevanceFilter: 'capstone',
+      librarySearch: '',
+    });
   });
   container.querySelector('#home-open-apps')?.addEventListener('click', () => {
     store.update({

@@ -650,9 +650,9 @@ export function getDidacticJourney(expId: string): DidacticJourney {
         whatsNew: spec.understand.keyInsight,
       },
       aero: {
-        knownTitle: 'Vorwissen aus der Mechanik (Beruf / Praxis): Kräfte, Reibung & Energie',
+        knownTitle: 'Vorwissen aus der Mechanik: Druck, Kräfte, Reibung & Energieerhaltung',
         explanation:
-          'Newtonsche Axiome, Haftreibung $F_{\\text{R}} = \\mu F_{\\text{N}}$ und Strömungskräfte bestimmen Start, Flug und Bremsung von Flugzeugen.',
+          'Newtonsche Axiome, Bernoulli-Energieerhaltung, Haftreibung $F_{\\text{R}} = \\mu F_{\\text{N}}$ und Strömungskräfte bestimmen Flüssigkeiten, Windkanäle und Flugzeuge.',
         whatsNew: spec.understand.keyInsight,
       },
     };

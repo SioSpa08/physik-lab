@@ -1,7 +1,7 @@
 import { ACCENTS } from '../design/tokens';
 import { NATURAL_CONSTANTS } from '../physics/constants';
 import { DOMAINS, EXPERIMENT_BY_ID, EXPERIMENTS } from '../physics/curriculum/catalog';
-import { cleanTopicGroupLabel, isAbiturRelevant, isApplication, type DomainId } from '../physics/curriculum/catalogTypes';
+import { cleanTopicGroupLabel, isAbiturRelevant, isApplication, isCapstone, type DomainId } from '../physics/curriculum/catalogTypes';
 import { getConnectorsForExperiment } from '../physics/curriculum/connectors';
 import { getDidacticJourney } from '../physics/curriculum/teachCurriculum';
 import {
@@ -51,6 +51,21 @@ const PROMINENT_MODE_KEYS = new Set([
   'target',
   'aircraft',
   'surface',
+  'mode',
+  'reaction',
+  'eventKind',
+  'wingType',
+  'plant',
+  'substance',
+  'filterMode',
+  'particle',
+  'shape',
+  'body',
+  'element',
+  'appMode',
+  'evModel',
+  'driveAction',
+  'scenario',
 ]);
 
 /**
@@ -60,7 +75,7 @@ const PROMINENT_MODE_KEYS = new Set([
 /** Escapes plain text and upgrades physics subscript notation (e.g. `F_A`, `λ_max`, `V_R`) into crisp HTML `<sub>`. */
 function formatBadgeHtml(raw: string): string {
   const esc = escapeAttr(raw);
-  return esc.replace(/([A-Za-zΔαβγλμρΦ])_([A-Za-z0-9ÄÖÜäöüß,]+)/g, '$1<sub>$2</sub>');
+  return esc.replace(/([A-Za-zΔαβγλμρΦΩχθη])_([A-Za-z0-9ÄÖÜäöüß,☉⊕∞]+)/g, '$1<sub>$2</sub>');
 }
 
 export function renderStageModeBar(
@@ -76,18 +91,30 @@ export function renderStageModeBar(
   const modeParam = spec?.params.find(
     (p) => p.kind === 'select' && PROMINENT_MODE_KEYS.has(p.key) && (p.options?.length ?? 0) >= 2 && (p.options?.length ?? 0) <= 5
   );
-  if (!modeParam || !modeParam.options) {
+  const capstone = spec ? isCapstone(spec) : false;
+  if ((!modeParam || !modeParam.options) && !capstone) {
     container.classList.add('hidden');
     return;
   }
   container.classList.remove('hidden');
   const params = store.getCurrentParams();
-  const curVal = String(params[modeParam.key] ?? modeParam.defaultValue);
+  const curVal = modeParam ? String(params[modeParam.key] ?? modeParam.defaultValue) : '';
+  const linkedPills =
+    capstone && spec?.linkedDomains?.length
+      ? `<span class="capstone-domain-pills">${spec.linkedDomains
+          .map((did) => `<span class="capstone-domain-chip">${escapeAttr(DOMAINS.find((d) => d.id === did)?.code ?? did)}</span>`)
+          .join('')}</span>`
+      : '';
+  const capstoneJump = capstone
+    ? `<button class="stage-mode-btn" data-capstone-mindmap="${escapeAttr(spec!.id)}" title="Verknüpfte Fachbereiche in der Mindmap zeigen">Knoten-Pfad</button>`
+    : '';
 
   setSafeHtml(
     container,
     `
-    <span class="stage-mode-label">${renderRichMath(modeParam.label)}</span>
+    ${
+      modeParam && modeParam.options
+        ? `<span class="stage-mode-label">${renderRichMath(modeParam.label)}</span>
     <div class="stage-mode-pills">
       ${modeParam.options
         .map(
@@ -95,18 +122,28 @@ export function renderStageModeBar(
             `<button class="stage-mode-btn ${curVal === o.value ? 'active' : ''}" data-stage-mode-val="${escapeAttr(o.value)}">${formatBadgeHtml(o.label)}</button>`
         )
         .join('')}
-    </div>
+    </div>`
+        : `<span class="stage-mode-label">Komplettsimulation</span>`
+    }
+    ${linkedPills}
+    ${capstoneJump}
   `
   );
 
   container.querySelectorAll<HTMLButtonElement>('[data-stage-mode-val]').forEach((btn) => {
     btn.addEventListener('click', () => {
+      if (!modeParam) return;
       const nextVal = btn.dataset.stageModeVal ?? '';
       if (nextVal && nextVal !== curVal) {
         store.setParam(modeParam.key, nextVal);
         onAfterChange();
       }
     });
+  });
+
+  container.querySelector<HTMLButtonElement>('[data-capstone-mindmap]')?.addEventListener('click', () => {
+    if (!spec) return;
+    store.update({ mode: 'mindmap', mindmapSelectedId: spec.id, mindmapPathway: 'all' });
   });
 }
 
@@ -470,7 +507,7 @@ export function renderLabControls(
   const spec = EXPERIMENT_BY_ID[s.experimentId];
   const params = store.getCurrentParams();
 
-  const speeds = [0.1, 0.5, 1.0, 2.0];
+  const speeds = [0.1, 0.25, 0.5, 1.0, 2.0, 5.0, 10.0];
   const presets = spec.presets ?? [];
 
   setSafeHtml(

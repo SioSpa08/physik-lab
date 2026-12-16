@@ -1,6 +1,6 @@
 import { ACCENTS, THEMES } from '../design/tokens';
 import { DOMAINS, EXPERIMENT_BY_ID, EXPERIMENTS } from '../physics/curriculum/catalog';
-import { cleanTopicGroupLabel, isAbiturRelevant, isApplication, isCareer, isFoundation } from '../physics/curriculum/catalogTypes';
+import { cleanTopicGroupLabel, isAbiturRelevant, isApplication, isCapstone, isCareer, isFoundation } from '../physics/curriculum/catalogTypes';
 import {
   DOMAIN_ACCENTS,
   getConnectorsForExperiment,
@@ -33,13 +33,13 @@ const NODE_H = 48;
 const DOMAIN_CLUSTERS = [
   { id: 'ef' as const, x: 46, w: 204, title: 'Mechanik' },
   { id: 'rel' as const, x: 316, w: 204, title: 'Relativitätstheorie' },
-  { id: 'if1' as const, x: 616, w: 434, title: 'Elektrizität & Magnetismus' },
-  { id: 'if2' as const, x: 1136, w: 434, title: 'Schwingungen & Wellen' },
+  { id: 'if1' as const, x: 616, w: 434, title: 'Elektrizität & Elektronik' },
+  { id: 'if2' as const, x: 1136, w: 434, title: 'Wellen & Signale' },
   { id: 'if3' as const, x: 1656, w: 204, title: 'Quantenphysik' },
   { id: 'if4' as const, x: 1926, w: 204, title: 'Atom- & Kernphysik' },
   { id: 'thermo' as const, x: 2196, w: 204, title: 'Thermodynamik' },
   { id: 'astro' as const, x: 2466, w: 204, title: 'Astrophysik' },
-  { id: 'aero' as const, x: 2736, w: 204, title: 'Flugphysik' },
+  { id: 'aero' as const, x: 2736, w: 204, title: 'Strömung & Flugphysik' },
 ];
 
 /** Converts brief LaTeX relation string into clean readable Unicode SVG text (zero raw backslashes). */
@@ -170,7 +170,7 @@ export function renderMindmapView(container: HTMLElement): void {
       const next = DOMAIN_CLUSTERS[idx + 1];
       const bridge = next
         ? `<line x1="${col.x + col.w}" y1="54" x2="${next.x - 6}" y2="54" stroke="${theme.borderStrong}" stroke-dasharray="3 3" stroke-width="1" marker-end="url(#mm-arr-muted)" />
-           <line x1="${Math.round((col.x + col.w + next.x) * 0.5)}" y1="74" x2="${Math.round((col.x + col.w + next.x) * 0.5)}" y2="1038" stroke="${theme.borderHairline}" stroke-opacity="0.55" stroke-width="1" />`
+           <line x1="${Math.round((col.x + col.w + next.x) * 0.5)}" y1="74" x2="${Math.round((col.x + col.w + next.x) * 0.5)}" y2="1172" stroke="${theme.borderHairline}" stroke-opacity="0.55" stroke-width="1" />`
         : '';
       return `
         <g>
@@ -249,6 +249,7 @@ export function renderMindmapView(container: HTMLElement): void {
     const matchesSearch = !searchMatches || searchMatches.has(exp.id);
     const acc = ACCENTS[DOMAIN_ACCENTS[exp.domain]].hex;
     const app = isApplication(exp);
+    const capstone = isCapstone(exp);
     const abi = isAbiturRelevant(exp);
 
     let opacity = 1;
@@ -276,14 +277,16 @@ export function renderMindmapView(container: HTMLElement): void {
           ${escapeAttr(subText)}
         </text>
         ${
-          app
-            ? `<g transform="translate(${NODE_W - 64}, 31)">
-                 <polygon points="3,0 6,3 3,6 0,3" fill="${ACCENTS.motion.hex}" />
-                 <text x="9" y="5.5" fill="${theme.textSecondary}" font-family="'JetBrains Mono', monospace" font-size="8.5">Anwendung</text>
-               </g>`
-            : abi
-              ? `<circle cx="${NODE_W - 13}" cy="34" r="3" fill="${ACCENTS.electric.hex}" />`
-              : `<text x="${NODE_W - 11}" y="37" text-anchor="end" fill="${theme.textMuted}" font-family="'JetBrains Mono', monospace" font-size="8.5">Vertiefung</text>`
+          capstone
+            ? `<text x="${NODE_W - 11}" y="37" text-anchor="end" fill="${ACCENTS.electric.hex}" font-family="'JetBrains Mono', monospace" font-size="8.5">Komplett</text>`
+            : app
+              ? `<g transform="translate(${NODE_W - 64}, 31)">
+                   <polygon points="3,0 6,3 3,6 0,3" fill="${ACCENTS.motion.hex}" />
+                   <text x="9" y="5.5" fill="${theme.textSecondary}" font-family="'JetBrains Mono', monospace" font-size="8.5">Anwendung</text>
+                 </g>`
+              : abi
+                ? `<circle cx="${NODE_W - 13}" cy="34" r="3" fill="${ACCENTS.electric.hex}" />`
+                : `<text x="${NODE_W - 11}" y="37" text-anchor="end" fill="${theme.textMuted}" font-family="'JetBrains Mono', monospace" font-size="8.5">Vertiefung</text>`
         }
       </g>
     `;
@@ -310,9 +313,9 @@ export function renderMindmapView(container: HTMLElement): void {
       </div>
 
       <div class="mindmap-canvas-wrap" id="mm-canvas-wrap">
-        <svg class="mindmap-svg" id="mm-svg" viewBox="20 12 2960 1060" preserveAspectRatio="xMidYMin meet">
+        <svg class="mindmap-svg" id="mm-svg" viewBox="20 12 2960 1220" preserveAspectRatio="xMidYMin meet">
           ${defsSvg}
-          <rect x="0" y="0" width="3020" height="1120" fill="url(#mm-dotgrid)" />
+          <rect x="0" y="0" width="3020" height="1260" fill="url(#mm-dotgrid)" />
           <g id="mm-viewport-g" transform="translate(${pz.tx}, ${pz.ty}) scale(${pz.scale})">
             ${clusterHeadersSvg}
             ${bgEdges.join('')}
@@ -330,8 +333,10 @@ export function renderMindmapView(container: HTMLElement): void {
           <span class="badge">${DOMAINS.find((d) => d.id === selExp.domain)?.title ?? ''}</span>
           <span class="badge">${cleanTopicGroupLabel(selExp.topicGroup)}</span>
           ${
-            isCareer(selExp)
-              ? '<span class="badge badge-career">Beruf / Praxis</span>'
+            isCapstone(selExp)
+              ? '<span class="badge badge-capstone">Komplettsimulation</span>'
+              : isCareer(selExp)
+                ? '<span class="badge badge-career">Beruf / Praxis</span>'
               : isFoundation(selExp)
                 ? '<span class="badge badge-found">Grundprinzip</span>'
                 : isApplication(selExp)

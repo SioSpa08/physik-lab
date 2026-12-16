@@ -1,4 +1,5 @@
 import type { AccentToken, MaterialToken } from '../../design/tokens';
+import type { Expansion2DSpec } from './expansionTypes';
 
 export type Vec3 = [number, number, number];
 
@@ -693,9 +694,20 @@ export type View2DSpec =
         time: number;
       };
       airfoil?: {
+        appMode: 'lab' | 'glider' | 'airliner' | 'jet';
         alphaDeg: number;
+        windDirDeg: number;
+        alphaEffDeg: number;
         alphaCrit: number;
         vMs: number;
+        chordM: number;
+        spanM: number;
+        wingAreaM2: number;
+        aspectRatio: number;
+        altitudeKm: number;
+        mach: number;
+        compressionRatio: number;
+        stagnationTempC: number;
         flapsDeg: number;
         cL: number;
         cD: number;
@@ -712,7 +724,9 @@ export type View2DSpec =
       aircraftRto?: {
         flightMode: 'takeoff' | 'rto' | 'landing';
         phase: 'roll' | 'rotate' | 'climb' | 'abort' | 'approach' | 'flare' | 'rollout' | 'stopped' | 'overrun';
-        aircraft: 'a320' | 'a350';
+        aircraft: 'c172' | 'a320' | 'b737' | 'a350' | 'b747';
+        aircraftLabel: string;
+        headwindKts: number;
         surface: 'dry' | 'wet' | 'ice';
         flapsDeg: number;
         throttlePct: number;
@@ -721,6 +735,7 @@ export type View2DSpec =
         vRKts: number;
         v2Kts: number;
         vNowKts: number;
+        vGroundKts: number;
         altM: number;
         pitchDeg: number;
         climbFpm: number;
@@ -737,7 +752,8 @@ export type View2DSpec =
         stopped: boolean;
         time: number;
       };
-    };
+    }
+  | Expansion2DSpec;
 
 export interface StatusBadgeSpec {
   label: string;

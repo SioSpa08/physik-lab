@@ -629,7 +629,7 @@ export function createHohmannRuntime(): ExperimentRuntime {
 // 09 AERODYNAMIK & FLUGPHYSIK (PURE INTERACTIVE 2D-ONLY — ZERO TOY 3D BOXES!)
 // ============================================================================
 
-/** 9.1 Tragfläche im 2D-Windkanal (NACA 4-Digit, Klappen, C_p-Druckverteilung, Stall & Maus-Steuerung!) */
+/** 9.1 Vollständiger kompressibler 2D-Windkanal & Flügelgeometrie-Labor (Windrichtung, Kompression, Mach & Anwendungsmodi!) */
 export function createAirfoilRuntime(): ExperimentRuntime {
   let t = 0;
 
@@ -640,54 +640,86 @@ export function createAirfoilRuntime(): ExperimentRuntime {
     step(dt) {
       t += dt;
     },
-    onPointer2D(ev) {
+    onPointer2D(ev, params) {
       if (ev.type === 'down' || (ev.type === 'move' && ev.dragging)) {
-        // Drag vertically across wind tunnel to pitch airfoil alpha smoothly from -6° to +24°!
-        const nextAlpha = Math.round((24 - ((ev.normY - 0.14) / 0.72) * 30) * 2) / 2;
-        return { alphaDeg: Math.max(-6, Math.min(24, nextAlpha)) };
+        // Drag left side: tilt incoming wind direction θ_Wind; drag center/right: pitch wing α!
+        if (ev.normX < 0.25) {
+          const nextWind = Math.round(((0.5 - ev.normY) / 0.36) * 20);
+          return { ...params, windDirDeg: Math.max(-20, Math.min(20, nextWind)) };
+        }
+        const nextAlpha = Math.round((24 - ((ev.normY - 0.14) / 0.72) * 32) * 2) / 2;
+        return { ...params, alphaDeg: Math.max(-8, Math.min(24, nextAlpha)) };
       }
     },
     snapshot(params): ExperimentSnapshot {
+      const rawApp = str(params, 'appMode', 'lab');
+      const appMode: 'lab' | 'glider' | 'airliner' | 'jet' =
+        rawApp === 'glider' || rawApp === 'airliner' || rawApp === 'jet' ? rawApp : 'lab';
       const alphaDeg = num(params, 'alphaDeg', 6);
-      const vMs = num(params, 'vMs', 70);
-      const camber = num(params, 'camber', 0.04);
+      const windDirDeg = Math.max(-20, Math.min(20, num(params, 'windDirDeg', 0)));
+      const vMs = Math.max(10, Math.min(420, num(params, 'vMs', 70)));
+      const camber = num(params, 'camber', appMode === 'jet' ? 0.015 : appMode === 'glider' ? 0.055 : 0.04);
       const flapsDeg = num(params, 'flapsDeg', 0);
-      const rho = 1.225;
-      const wingAreaM2 = 122; // A320 reference wing area
+      const chordM = Math.max(0.8, Math.min(6.0, num(params, 'chordM', appMode === 'glider' ? 0.9 : appMode === 'airliner' ? 3.6 : appMode === 'jet' ? 4.2 : 2.8)));
+      const spanM = Math.max(4, Math.min(65, num(params, 'spanM', appMode === 'glider' ? 20 : appMode === 'airliner' ? 35.8 : appMode === 'jet' ? 11.5 : 18)));
+      const altitudeKm = Math.max(0, Math.min(14, num(params, 'altitudeKm', 0)));
+
+      // ISA Standard Atmosphere density ρ(h) & speed of sound a(h)!
+      const tempK = Math.max(216.65, 288.15 - 6.5 * altitudeKm);
+      const rho = 1.225 * Math.exp(-altitudeKm / 8.5);
+      const aSound = Math.sqrt(1.4 * 287.05 * tempK);
+      const mach = vMs / aSound;
+
+      // Exact Effective Angle of Attack: wing pitch MINUS incoming wind angle!
+      // Positive windDirDeg = updraft coming from below (+α_eff increases!)
+      // Wait: if wind blows UP at +θ (from bottom-left to top-right), air hits underside → α_eff = α_Flügel + θ_Wind!
+      const alphaEffDeg = alphaDeg + windDirDeg;
+
+      const wingAreaM2 = chordM * spanM;
+      const aspectRatio = spanM / chordM;
+
+      // Compressibility: Prandtl-Glauert lift boost below M~0.85, transonic shock dip near M~1, Ackeret supersonic slope above M>1.15!
+      const pgFactor = mach < 0.85 ? 1 / Math.sqrt(Math.max(0.24, 1 - mach * mach)) : mach < 1.15 ? 1.55 : 1 / Math.sqrt(mach * mach - 1 + 0.35);
+      const compressionRatio = Math.pow(1 + 0.2 * mach * mach, 2.5); // Exact isentropic ρ_stau / ρ_0 (γ = 1.4)!
+      const stagnationTempC = tempK * (1 + 0.2 * mach * mach) - 273.15;
 
       const flapBoost = (flapsDeg / 35) * 0.95;
-      const alphaCrit = 15.2 + camber * 42 - (flapsDeg / 35) * 1.8; // Flaps raise c_L_max while slightly lowering alpha_crit!
-      const stalled = alphaDeg > alphaCrit;
+      const alphaCrit = 15.2 + camber * 42 - (flapsDeg / 35) * 1.8 - Math.max(0, mach - 0.65) * 4;
+      const stalled = alphaEffDeg > alphaCrit;
+
+      // Finite-wing 3D lift-curve slope a_3D = a_2D / (1 + a_2D / (pi * e * AR))
+      const arCorrection = aspectRatio / (aspectRatio + 2.0);
 
       const evalCL = (a: number): number => {
         const a0 = -camber * 90 - (flapsDeg / 35) * 6.5;
-        const linear = 0.106 * (a - a0) + flapBoost * 0.25;
-        if (a <= alphaCrit) return Math.max(-0.8, linear);
+        const linear = 0.106 * arCorrection * Math.min(1.65, pgFactor) * (a - a0) + flapBoost * 0.25;
+        if (a <= alphaCrit) return Math.max(-0.9, Math.min(3.1, linear));
         const over = a - alphaCrit;
-        const peak = 0.106 * (alphaCrit - a0) + flapBoost * 0.25;
-        return Math.max(0.35, peak * Math.exp(-over * 0.15) - over * 0.032);
+        const peak = Math.min(3.1, 0.106 * arCorrection * Math.min(1.65, pgFactor) * (alphaCrit - a0) + flapBoost * 0.25);
+        return Math.max(0.32, peak * Math.exp(-over * 0.15) - over * 0.032);
       };
       const evalCD = (a: number): number => {
         const cl = evalCL(a);
         const flapDrag = (flapsDeg / 35) * 0.055;
-        const base = 0.017 + flapDrag + 0.046 * cl * cl;
+        const induced = (cl * cl) / (Math.PI * 0.85 * Math.max(2, aspectRatio));
+        const waveDrag = mach > 0.78 ? 0.075 * Math.exp(-Math.pow((mach - 1.04) / 0.18, 2)) + (mach > 1.0 ? 0.025 / Math.sqrt(mach * mach - 0.85) : 0) : 0;
+        const base = 0.014 + flapDrag + induced + waveDrag;
         return a > alphaCrit ? base + 0.044 * (a - alphaCrit) : base;
       };
 
-      const cL = evalCL(alphaDeg);
-      const cD = evalCD(alphaDeg);
+      const cL = evalCL(alphaEffDeg);
+      const cD = evalCD(alphaEffDeg);
       const qDyn = 0.5 * rho * vMs * vMs;
       const liftKn = (qDyn * wingAreaM2 * cL) / 1000;
       const dragKn = (qDyn * wingAreaM2 * cD) / 1000;
       const glideRatio = liftKn / Math.max(0.1, dragKn);
 
-      // Bernoulli speed estimate over upper suction peak vs lower pressure side
-      const deltaPPa = (liftKn * 1000) / wingAreaM2;
+      const deltaPPa = (liftKn * 1000) / Math.max(0.1, wingAreaM2);
       const vUpperMs = Math.sqrt(Math.max(1, vMs * vMs + (1.35 * Math.max(0, deltaPPa)) / rho));
       const vLowerMs = Math.sqrt(Math.max(1, vMs * vMs - (0.65 * Math.max(0, deltaPPa)) / rho));
 
       const clCurve: Array<[number, number]> = [];
-      for (let a = -6; a <= 24; a += 0.5) {
+      for (let a = -8; a <= 24; a += 0.5) {
         clCurve.push([a, evalCL(a)]);
       }
 
@@ -699,20 +731,31 @@ export function createAirfoilRuntime(): ExperimentRuntime {
         trails: [],
         cameraPresets: [
           { id: 'overview', label: 'Windkanal', position: [0, 5, 0.01], target: [0, 0, 0] },
-          { id: 'profile', label: 'Profil', position: [0, 3, 0.01], target: [0, 0, 0] },
+          { id: 'profile', label: 'Kompression & Profil', position: [0, 3, 0.01], target: [0, 0, 0] },
         ],
-        coordinateLegend: { xAxis: '+x: Anströmung v', yAxis: '+y: Auftrieb F_A' },
+        coordinateLegend: { xAxis: '+x: Windvektor v_Wind', yAxis: '+y: Auftrieb F_A' },
         defaultView: '2d',
         only2D: true,
-        interactive2DHint: 'Ziehen (hoch/runter): Anstellwinkel α steuern',
+        interactive2DHint: 'Links ziehen: Windrichtung θ · Mitte ziehen: Flügelwinkel α',
         view2D: {
           kind: 'science2D',
-          title: '2D-Windkanal: NACA-Profil, C_p-Druckverteilung, Klappen & Stall',
+          title: `Kompressibler 2D-Windkanal: Windrichtung, Luftkompression (M = ${mach.toFixed(2).replace('.', ',')}) & Flügelgeometrie`,
           variant: 'airfoil',
           airfoil: {
+            appMode,
             alphaDeg,
+            windDirDeg,
+            alphaEffDeg,
             alphaCrit,
             vMs,
+            chordM,
+            spanM,
+            wingAreaM2,
+            aspectRatio,
+            altitudeKm,
+            mach,
+            compressionRatio,
+            stagnationTempC,
             flapsDeg,
             cL,
             cD,
@@ -728,32 +771,32 @@ export function createAirfoilRuntime(): ExperimentRuntime {
           },
         },
         statusBadge: stalled
-          ? { label: `STRÖMUNGSABRISS (STALL · α > ${alphaCrit.toFixed(1).replace('.', ',')}°)!`, detail: 'Grenzschicht abgelöst · Wirbelschleppe!', tone: 'alert' }
-          : alphaDeg > alphaCrit - 2.5
-            ? { label: `Nahe Stall-Grenze (α_krit ≈ ${alphaCrit.toFixed(1).replace('.', ',')}°)`, detail: `c_A = ${cL.toFixed(2).replace('.', ',')} · Klappen ${flapsDeg}°`, tone: 'warn' }
-            : { label: `Laminare Strömung (Gleitzahl ${glideRatio.toFixed(1).replace('.', ',')})`, detail: `F_A = ${liftKn.toFixed(0)} kN · Δp = ${(deltaPPa / 1000).toFixed(2).replace('.', ',')} kPa`, tone: 'ok' },
+          ? { label: `STRÖMUNGSABRISS (STALL · α_eff = ${alphaEffDeg.toFixed(1).replace('.', ',')}° > ${alphaCrit.toFixed(1).replace('.', ',')}°)!`, detail: 'Grenzschicht abgelöst · Wirbelschleppe!', tone: 'alert' }
+          : mach >= 0.8
+            ? { label: `${mach >= 1 ? 'Überschall-Stoßfront' : 'Transsonische Kompression'} (M = ${mach.toFixed(2).replace('.', ',')})`, detail: `Staupunkt-Dichte ρ_Stau/ρ₀ = ${compressionRatio.toFixed(2).replace('.', ',')}× · T_Stau = ${stagnationTempC.toFixed(0)} °C`, tone: 'warn' }
+            : { label: `Laminar (Gleitzahl ${glideRatio.toFixed(1).replace('.', ',')} · Λ = ${aspectRatio.toFixed(1).replace('.', ',')})`, detail: `A = ${wingAreaM2.toFixed(1).replace('.', ',')} m² · F_A = ${liftKn.toFixed(0)} kN · M = ${mach.toFixed(2).replace('.', ',')}`, tone: 'ok' },
         plot: {
-          title: `Auftriebspolare c_A(α) (Klappen ${flapsDeg}° · Stall bei ${alphaCrit.toFixed(1).replace('.', ',')}°)`,
-          xLabel: 'Anstellwinkel α [°]',
+          title: `Auftriebspolare c_A(α_eff) (Λ = ${aspectRatio.toFixed(1).replace('.', ',')} · M = ${mach.toFixed(2).replace('.', ',')})`,
+          xLabel: 'Effektiver Anstellwinkel α_eff [°]',
           yLabel: 'Auftriebsbeiwert c_A',
-          xMin: -6,
+          xMin: -8,
           xMax: 24,
-          yMin: -0.6,
-          yMax: 2.8,
-          cursorX: alphaDeg,
-          series: [{ id: 'cl-alpha', label: 'c_A(α)', accent: stalled ? 'lorentz' : 'motion', points: clCurve }],
+          yMin: -0.9,
+          yMax: 3.1,
+          cursorX: alphaEffDeg,
+          series: [{ id: 'cl-alpha', label: 'c_A(α_eff)', accent: stalled ? 'lorentz' : 'motion', points: clCurve }],
         },
         readouts: [
           { label: 'Auftrieb $F_{\\text{A}}$', value: liftKn.toFixed(0), unit: 'kN', accent: stalled ? 'lorentz' : 'motion' },
           { label: 'Widerstand $F_{\\text{W}}$', value: dragKn.toFixed(1).replace('.', ','), unit: 'kN', accent: 'lorentz' },
-          { label: 'Beiwerte $c_{\\text{A}} / c_{\\text{W}}$', value: `${cL.toFixed(2).replace('.', ',')} / ${cD.toFixed(3).replace('.', ',')}`, unit: '', accent: 'electric' },
-          { label: 'Sog / Druck $\\Delta p$', value: (deltaPPa / 1000).toFixed(2).replace('.', ','), unit: 'kPa', accent: 'magnetic' },
+          { label: 'Mach / Kompr.', value: `${mach.toFixed(2).replace('.', ',')} / ${compressionRatio.toFixed(2).replace('.', ',')}×`, unit: '', accent: 'electric' },
+          { label: 'Fläche $A$ ($\\Lambda$)', value: `${wingAreaM2.toFixed(1).replace('.', ',')} (${aspectRatio.toFixed(1).replace('.', ',')})`, unit: 'm²', accent: 'magnetic' },
         ],
-        causalStepIndex: stalled ? 3 : 1,
+        causalStepIndex: stalled ? 3 : mach > 0.78 ? 2 : 1,
         statusText: stalled
-          ? `Kritischer Winkel $\\alpha_{\\text{krit}} = ${alphaCrit.toFixed(1).replace('.', ',')}^\\circ$ überschritten: Strömungsabriss (Stall)! Ziehe im 2D-Windkanal nach unten, um den Flügel wieder anzulegen.`
-          : `NACA-Profil ($\\alpha = ${alphaDeg.toFixed(1).replace('.', ',')}^\\circ$, Klappen $${flapsDeg}^\\circ$): $v_{\\text{oben}} \\approx ${vUpperMs.toFixed(0)}\\,\\text{m/s} > v_{\\text{unten}} \\approx ${vLowerMs.toFixed(0)}\\,\\text{m/s}$ → $F_{\\text{A}} = ${liftKn.toFixed(0)}\\,\\text{kN}$.`,
-        metrics: { cL, cD, liftKn, dragKn, stalled: stalled ? 1 : 0 },
+          ? `Kritischer Winkel $\\alpha_{\\text{eff}} = ${alphaEffDeg.toFixed(1).replace('.', ',')}^\\circ$ überschritten: Strömungsabriss!`
+          : `Wind ${vMs} m/s ($\\theta = ${windDirDeg >= 0 ? '+' : ''}${windDirDeg}^\\circ$, $M = ${mach.toFixed(2).replace('.', ',')}$) · Kompression $\\rho_{\\text{Stau}}/\\rho_0 = ${compressionRatio.toFixed(2).replace('.', ',')}\\times$ · Flügel ${chordM.toFixed(1).replace('.', ',')}×${spanM.toFixed(0)} m → $F_{\\text{A}} = ${liftKn.toFixed(0)}\\,\\text{kN}$.`,
+        metrics: { cL, cD, liftKn, dragKn, mach, compressionRatio, alphaEffDeg, wingAreaM2, stalled: stalled ? 1 : 0 },
       };
     },
   };
@@ -776,36 +819,49 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
   let histV: Array<[number, number]> = [[0, 0]];
   let histA: Array<[number, number]> = [[0, 0]];
 
+  const FLEET = {
+    c172: { label: 'Cessna 172', massKg: 1150, wingArea: 16.2, maxThrustN: 2600, carbonMassKg: 12 },
+    a320: { label: 'Airbus A320neo', massKg: 75000, wingArea: 122, maxThrustN: 240000, carbonMassKg: 210 },
+    b737: { label: 'Boeing 737-800', massKg: 79000, wingArea: 125, maxThrustN: 242000, carbonMassKg: 225 },
+    a350: { label: 'Airbus A350-900', massKg: 255000, wingArea: 442, maxThrustN: 740000, carbonMassKg: 540 },
+    b747: { label: 'Boeing 747-8', massKg: 440000, wingArea: 554, maxThrustN: 1180000, carbonMassKg: 890 },
+  } as const;
+
   const getCfg = (params: ParamValues) => {
     const flightMode = str(params, 'flightMode', 'rto') as 'takeoff' | 'rto' | 'landing';
-    const aircraft = str(params, 'aircraft', 'a320') as 'a320' | 'a350';
+    const rawAc = str(params, 'aircraft', 'a320');
+    const aircraft: keyof typeof FLEET =
+      rawAc === 'c172' || rawAc === 'b737' || rawAc === 'a350' || rawAc === 'b747' ? rawAc : 'a320';
+    const acSpec = FLEET[aircraft];
+    const headwindKts = Math.max(-20, Math.min(35, num(params, 'headwindKts', 0)));
+    const headwindMs = headwindKts * 0.514444;
     const surface = str(params, 'surface', 'dry') as 'dry' | 'wet' | 'ice';
     const flapsDeg = num(params, 'flapsDeg', flightMode === 'landing' ? 35 : 15);
     const throttlePct = num(params, 'throttlePct', 100);
     const runwayM = num(params, 'runwayM', 2400);
-    const reverserOn = bool(params, 'reverserOn', true);
-    const spoilersOn = bool(params, 'spoilersOn', true);
+    const reverserOn = bool(params, 'reverserOn', aircraft !== 'c172');
+    const spoilersOn = bool(params, 'spoilersOn', aircraft !== 'c172');
 
-    const massKg = aircraft === 'a350' ? 255000 : 75000;
-    const wingArea = aircraft === 'a350' ? 442 : 122;
-    const maxThrustN = aircraft === 'a350' ? 740000 : 240000;
-    const carbonMassKg = aircraft === 'a350' ? 540 : 210;
+    const { massKg, wingArea, maxThrustN, carbonMassKg } = acSpec;
     const mu = surface === 'dry' ? 0.52 : surface === 'wet' ? 0.28 : 0.11;
 
-    // Physically computed aerodynamic V-speeds from W = 0.5 * rho * v^2 * A * cL_max (slatted airliner wing!)
-    const cLMax = 1.65 + (flapsDeg / 35) * 1.45; // clean ~1.65, TO 15° ~2.27 (V_Stall ~123 kt), LDG 35° ~3.10 (~105 kt)
+    // Physically computed aerodynamic V-speeds from W = 0.5 * rho * v_IAS^2 * A * cL_max!
+    const cLMax = (aircraft === 'c172' ? 1.45 : 1.65) + (flapsDeg / 35) * (aircraft === 'c172' ? 0.75 : 1.45);
     const vStallMs = Math.sqrt((2 * massKg * CONST.g) / (1.225 * wingArea * cLMax));
     const vStallKts = vStallMs / 0.514444;
     const vRKts = Math.round(vStallKts * 1.22);
-    const v2Kts = Math.round(vStallKts * 1.30);
+    const v2Kts = Math.round(vStallKts * 1.3);
     const v1KtsParam = num(params, 'v1Kts', Math.round(vRKts - 10));
-    const v1Kts = Math.min(vRKts - 4, Math.max(Math.round(vStallKts + 8), v1KtsParam));
-    const v1Ms = v1Kts * 0.514444;
+    const v1Kts = Math.min(vRKts - 3, Math.max(Math.round(vStallKts + 5), v1KtsParam));
+    const v1Ms = Math.max(5, (v1Kts - headwindKts) * 0.514444);
     const startDistM = Math.min(runwayM * 0.65, (v1Ms * v1Ms) / (2 * 2.5));
 
     return {
       flightMode,
       aircraft,
+      aircraftLabel: acSpec.label,
+      headwindKts,
+      headwindMs,
       surface,
       flapsDeg,
       throttlePct,
@@ -869,8 +925,9 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
       let aShow = 0;
 
       for (let i = 0; i < sub; i++) {
-        const vKts = vMs / 0.514444;
-        const qDyn = 0.5 * 1.225 * vMs * vMs;
+        const vAirMs = Math.max(0, vMs + cfg.headwindMs); // True airspeed = Groundspeed + Headwind!
+        const vKts = vAirMs / 0.514444;
+        const qDyn = 0.5 * 1.225 * vAirMs * vAirMs;
 
         if (cfg.flightMode === 'takeoff') {
           const thrustN = cfg.maxThrustN * (cfg.throttlePct / 100);
@@ -961,11 +1018,13 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
     },
     snapshot(params): ExperimentSnapshot {
       const cfg = getCfg(params);
-      const vNowKts = vMs / 0.514444;
+      const vAirMs = Math.max(0, vMs + cfg.headwindMs);
+      const vNowKts = vAirMs / 0.514444;
+      const vGroundKts = vMs / 0.514444;
       const stopped = phase === 'stopped' || (cfg.flightMode !== 'takeoff' && vMs <= 0.1 && altM <= 0);
       const overrun = usedM > cfg.runwayM && altM < 0.5;
       const remM = cfg.runwayM - usedM;
-      const qDyn = 0.5 * 1.225 * vMs * vMs;
+      const qDyn = 0.5 * 1.225 * vAirMs * vAirMs;
       const fLiftKn =
         altM > 0 || phase === 'rotate'
           ? (qDyn * cfg.wingArea * Math.min(cfg.cLMax, 0.25 + (cfg.flapsDeg / 35) * 0.55 + pitchDeg * 0.095)) / 1000
@@ -1005,12 +1064,14 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
           cfg.flightMode === 'takeoff' ? 'Startlauf auslösen' : cfg.flightMode === 'landing' ? 'Landeanflug starten' : 'Startabbruch (RTO) auslösen',
         view2D: {
           kind: 'science2D',
-          title: `2D-Flugsimulation (${cfg.aircraft.toUpperCase()}): ${cfg.flightMode === 'takeoff' ? 'Startlauf (V₁ / Vᵣ / V₂)' : cfg.flightMode === 'landing' ? 'Landeanflug & Bremsung' : 'Startabbruch (RTO) & Karbonbremsen'}`,
+          title: `Flugsimulation (${cfg.aircraftLabel}): ${cfg.flightMode === 'takeoff' ? 'Startlauf (V₁ / Vᵣ / V₂)' : cfg.flightMode === 'landing' ? 'Landeanflug & Bremsung' : 'Startabbruch (RTO) & Karbonbremsen'}`,
           variant: 'aircraftRto',
           aircraftRto: {
             flightMode: cfg.flightMode,
             phase,
             aircraft: cfg.aircraft,
+            aircraftLabel: cfg.aircraftLabel,
+            headwindKts: cfg.headwindKts,
             surface: cfg.surface,
             flapsDeg: cfg.flapsDeg,
             throttlePct: cfg.throttlePct,
@@ -1019,6 +1080,7 @@ export function createAircraftRtoRuntime(): ExperimentRuntime {
             vRKts: cfg.vRKts,
             v2Kts: cfg.v2Kts,
             vNowKts,
+            vGroundKts,
             altM,
             pitchDeg,
             climbFpm,

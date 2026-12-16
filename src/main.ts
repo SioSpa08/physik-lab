@@ -38,6 +38,7 @@ import {
   updateLiveSandboxMeters,
 } from './ui/sandboxUI';
 import { renderTeachRightPanel, updateLiveTeachMission } from './ui/teachModeUI';
+import { fourierAudio } from './ui/webAudioSynth';
 import { renderTopicsLibrary } from './ui/topicsLibraryUI';
 import { DerivativeCascadeCanvas } from './vis2d/derivativeCascadeCanvas';
 import { GraphCanvas } from './vis2d/graphCanvas';
@@ -77,7 +78,7 @@ function bootstrap(): void {
       <div class="brand-group">
         <button class="brand-home-btn" id="btn-brand-home" title="Startseite">
           <div class="brand-mark">Φ</div>
-          <span class="brand-title">Physik-Lab</span>
+          <span class="brand-title">Physik Lab</span>
         </button>
       </div>
 
@@ -131,6 +132,7 @@ function bootstrap(): void {
               <div class="tool-segment" aria-label="Wiedergabe">
                 <button class="seg-btn seg-btn-run hidden" id="btn-stage-run" title="Versuch mit aktuellen Werten starten">Starten</button>
                 <button class="seg-btn" id="btn-stage-play" title="Start / Pause">Pause</button>
+                <button class="seg-btn" id="btn-stage-speed" title="Simulationsgeschwindigkeit umschalten (0,1× bis 10×)">1×</button>
                 <button class="seg-btn" id="btn-stage-reset" title="Zurücksetzen">Reset</button>
               </div>
               <div class="tool-segment hidden" id="view-switch-capsule">
@@ -262,6 +264,7 @@ function bootstrap(): void {
   const rightCockpitControlsEl = document.getElementById('right-cockpit-controls')!;
   const controlsDockEl = document.getElementById('controls-dock')!;
   const stagePlayBtn = document.getElementById('btn-stage-play')!;
+  const stageSpeedBtn = document.getElementById('btn-stage-speed')!;
   const stageResetBtn = document.getElementById('btn-stage-reset')!;
   const rightTabBarEl = document.getElementById('right-tab-bar')!;
   const rightBodyEl = document.getElementById('right-body')!;
@@ -602,6 +605,7 @@ function bootstrap(): void {
       inspectorBtn.classList.toggle('active-subtle', !s.inspectorOpen && isStageMode);
       inspectorBtn.textContent = s.inspectorOpen ? 'Fokus' : 'Cockpit';
       stagePlayBtn.textContent = s.playing ? 'Pause' : 'Start';
+      stageSpeedBtn.textContent = `${String(s.timeScale).replace('.', ',')}×`;
     }
 
     syncSidebar();
@@ -755,6 +759,14 @@ function bootstrap(): void {
     if (latestSnapshot.validationError) return;
     resetActiveSim();
     store.update({ playing: true });
+  });
+
+  const STAGE_SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
+  stageSpeedBtn.addEventListener('click', () => {
+    const cur = store.get().timeScale;
+    const idx = STAGE_SPEEDS.findIndex((sp) => Math.abs(sp - cur) < 0.02);
+    const next = STAGE_SPEEDS[(idx + 1) % STAGE_SPEEDS.length];
+    store.update({ timeScale: next });
   });
 
   stagePlayBtn.addEventListener('click', () => {
@@ -1070,7 +1082,10 @@ function bootstrap(): void {
 
     const s = store.get();
     const isStageMode = s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox';
-    if (!isStageMode) return;
+    if (!isStageMode) {
+      fourierAudio.stop();
+      return;
+    }
 
     if (s.playing) {
       const dtSim = dtReal * s.timeScale;
@@ -1082,6 +1097,17 @@ function bootstrap(): void {
     }
 
     latestSnapshot = getActiveRuntimeAndSnap();
+    if (
+      s.mode !== 'sandbox' &&
+      activeExpId === 'wave-fourier' &&
+      latestSnapshot.view2D?.kind === 'expansion2D' &&
+      latestSnapshot.view2D.fourier
+    ) {
+      const f = latestSnapshot.view2D.fourier;
+      fourierAudio.update(s.playing && f.audioOn, f.f0Hz, f.harmonics);
+    } else {
+      fourierAudio.stop();
+    }
     const use2D = Boolean(latestSnapshot.view2D) && (Boolean(latestSnapshot.only2D) || s.stageView === '2d');
 
     if (use2D && latestSnapshot.view2D) {

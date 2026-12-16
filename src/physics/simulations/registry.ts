@@ -92,6 +92,57 @@ import {
   createRedshiftRuntime,
   createRocketLaunchRuntime,
 } from './aeroAstroEngine';
+import {
+  createBldcMotorRuntime,
+  createElectronMicroscopeRuntime,
+  createGravPotentialRuntime,
+  createGyroscopeRuntime,
+  createKirchhoffRuntime,
+  createLoopingRuntime,
+  createRlcAcRuntime,
+  createRotationRuntime,
+  createSuperconductorRuntime,
+} from './expansionMechEmEngine';
+import {
+  createBb84Runtime,
+  createBrewsterRuntime,
+  createCloudChamberRuntime,
+  createFiberOpticsRuntime,
+  createFourierRuntime,
+  createOpticalInstrumentsRuntime,
+  createSpectroscopyRuntime,
+  createStandardModelRuntime,
+  createStmRuntime,
+} from './expansionWaveQEngine';
+import {
+  createEntropyRuntime,
+  createExoplanetRuntime,
+  createFlightStabilityRuntime,
+  createGroundEffectRuntime,
+  createHeatTransferRuntime,
+  createPhaseDiagramRuntime,
+  createSupersonicRuntime,
+  createSwingbyLagrangeRuntime,
+  createTidesRocheRuntime,
+  createTurbofanRuntime,
+} from './expansionThermoAstroAeroEngine';
+import {
+  createArchimedesRuntime,
+  createCapAuroraRuntime,
+  createCapCarHighwayRuntime,
+  createCapCernRuntime,
+  createCapEvPowertrainRuntime,
+  createCapLigoRuntime,
+  createCapReentryRuntime,
+  createCapTrainRuntime,
+  createMagnusRuntime,
+  createNyquistRuntime,
+  createPidLoopRuntime,
+  createPnDiodeRuntime,
+  createReynoldsRuntime,
+  createTransistorRuntime,
+  createVenturiRuntime,
+} from './expansionFluidElecCapstoneEngine';
 
 export const SIMULATION_FACTORIES: Record<string, () => ExperimentRuntime> = {
   // 0. EF Fundament
@@ -191,9 +242,60 @@ export const SIMULATION_FACTORIES: Record<string, () => ExperimentRuntime> = {
   'ast-redshift': createRedshiftRuntime,
   'ast-blackhole': createBlackHoleRuntime,
 
-  // 09 Aerodynamik & Flugphysik (Beruf / Praxis — 2D-only)
+  // 09 Aerodynamik & Flugphysik (Beruf / Praxis)
   'aero-airfoil': createAirfoilRuntime,
   'aero-rto-brake': createAircraftRtoRuntime,
+  'aero-ground-effect': createGroundEffectRuntime,
+  'aero-supersonic': createSupersonicRuntime,
+  'aero-flight-stability': createFlightStabilityRuntime,
+  'aero-turbofan': createTurbofanRuntime,
+
+  // Gezielte Ergänzungen in bestehenden Fachbereichen (+24)
+  'ef-rotation': createRotationRuntime,
+  'ef-gyroscope': createGyroscopeRuntime,
+  'ef-looping': createLoopingRuntime,
+  'ef-grav-potential': createGravPotentialRuntime,
+  'em-kirchhoff': createKirchhoffRuntime,
+  'em-rlc-ac': createRlcAcRuntime,
+  'em-bldc-motor': createBldcMotorRuntime,
+  'em-electron-microscope': createElectronMicroscopeRuntime,
+  'em-superconductor': createSuperconductorRuntime,
+  'wave-fourier': createFourierRuntime,
+  'wave-fiber-optics': createFiberOpticsRuntime,
+  'wave-optical-instruments': createOpticalInstrumentsRuntime,
+  'wave-brewster': createBrewsterRuntime,
+  'nuc-cloud-chamber': createCloudChamberRuntime,
+  'nuc-standard-model': createStandardModelRuntime,
+  'q-stm': createStmRuntime,
+  'q-bb84': createBb84Runtime,
+  'nuc-spectroscopy': createSpectroscopyRuntime,
+  'th-entropy': createEntropyRuntime,
+  'th-phase-diagram': createPhaseDiagramRuntime,
+  'th-heat-transfer': createHeatTransferRuntime,
+  'ast-exoplanet': createExoplanetRuntime,
+  'ast-swingby-lagrange': createSwingbyLagrangeRuntime,
+  'ast-tides-roche': createTidesRocheRuntime,
+
+  // Strömungsmechanik & Hydrodynamik (integriert in Strömungsmechanik & Flugphysik)
+  'fluid-venturi': createVenturiRuntime,
+  'fluid-reynolds': createReynoldsRuntime,
+  'fluid-archimedes': createArchimedesRuntime,
+  'fluid-magnus': createMagnusRuntime,
+
+  // Halbleiter, Elektronik & Signale (integriert in E-Lehre & Schwingungen/Signale)
+  'elec-pn-diode': createPnDiodeRuntime,
+  'elec-transistor': createTransistorRuntime,
+  'elec-nyquist': createNyquistRuntime,
+  'elec-pid': createPidLoopRuntime,
+
+  // Komplettsimulationen (7 fächerübergreifende System-Simulationen)
+  'cap-ligo': createCapLigoRuntime,
+  'cap-aurora': createCapAuroraRuntime,
+  'cap-reentry': createCapReentryRuntime,
+  'cap-cern-detector': createCapCernRuntime,
+  'cap-ev-powertrain': createCapEvPowertrainRuntime,
+  'cap-highspeed-train': createCapTrainRuntime,
+  'cap-car-highway': createCapCarHighwayRuntime,
 };
 
 export function createExperimentRuntime(experimentId: string): ExperimentRuntime {

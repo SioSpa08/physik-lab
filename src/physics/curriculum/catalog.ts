@@ -1,6 +1,8 @@
 import type { DomainId, DomainMeta, ExperimentSpec, FormulaEntry } from './catalogTypes';
 import { EXPERIMENTS_APPLICATIONS } from './catalogApplications';
 import { EXPERIMENTS_EF_EM } from './catalogEF_EM';
+import { EXPERIMENTS_EXPANSION_CORE } from './catalogExpansionCore';
+import { EXPERIMENTS_EXPANSION_NEW } from './catalogExpansionNew';
 import { EXPERIMENTS_EXTENDED } from './catalogExtended';
 import { EXPERIMENTS_NEW_DOMAINS } from './catalogNewDomains';
 import { EXPERIMENTS_WAVE_QN } from './catalogWave_QN';
@@ -23,14 +25,14 @@ export const DOMAINS: DomainMeta[] = [
   {
     id: 'if1',
     code: 'Elektrodynamik',
-    title: 'Elektrizität & Magnetismus',
-    subtitle: 'Elektrische & magnetische Felder, Teilchenbahnen, Induktion',
+    title: 'Elektrizität, Magnetismus & Elektronik',
+    subtitle: 'Felder, Schaltkreise, Halbleiter (Diode & MOSFET), Induktion, Motoren',
   },
   {
     id: 'if2',
-    code: 'Wellen & Optik',
-    title: 'Schwingungen & Wellen',
-    subtitle: 'Pendel, Resonanz, Schwingkreis, Wellenwanne, Optik, Interferometrie',
+    code: 'Wellen & Signale',
+    title: 'Schwingungen, Wellen & Signale',
+    subtitle: 'Pendel, Resonanz, Optik, Fourier-Akustik, Abtasttheorem & PID-Regelung',
   },
   {
     id: 'if3',
@@ -58,9 +60,9 @@ export const DOMAINS: DomainMeta[] = [
   },
   {
     id: 'aero',
-    code: 'Flugphysik',
-    title: 'Aerodynamik & Flugphysik',
-    subtitle: 'Beruf / Praxis · Tragfläche & Stall, Flugzeug-Startabbruch (RTO)',
+    code: 'Strömung & Flug',
+    title: 'Strömungsmechanik & Flugphysik',
+    subtitle: 'Bernoulli, Reynolds, Archimedes, Magnus, Windkanal, Flugzeuge & Überschall',
   },
 ];
 
@@ -82,6 +84,8 @@ export const EXPERIMENTS: ExperimentSpec[] = [
   ...EXPERIMENTS_EXTENDED,
   ...EXPERIMENTS_APPLICATIONS,
   ...EXPERIMENTS_NEW_DOMAINS,
+  ...EXPERIMENTS_EXPANSION_CORE,
+  ...EXPERIMENTS_EXPANSION_NEW,
 ].sort((a, b) => DOMAIN_ORDER[a.domain] - DOMAIN_ORDER[b.domain]);
 
 export const EXPERIMENT_BY_ID: Record<string, ExperimentSpec> = Object.fromEntries(

@@ -1834,44 +1834,93 @@ export function renderScience2D(
   // 9.1 TRUE NACA 4-DIGIT AIRFOIL WIND TUNNEL (FLAPS, C_p PRESSURE VECTORS, STALL & MOUSE DRAG!)
   if (spec.variant === 'airfoil' && spec.airfoil) {
     const d = spec.airfoil;
-    const cx = w * 0.47;
+    const cx = w * 0.44;
     const cy = h * 0.56;
-    const chord = Math.min(280, w * 0.40);
+    const chord = Math.min(w * 0.34, Math.max(130, 120 + d.chordM * 32));
     const alphaRad = (d.alphaDeg * Math.PI) / 180;
+    const windRad = (d.windDirDeg * Math.PI) / 180;
 
-    // Animated streamlines + tracer particles
-    const nLines = 10;
-    const phase = (d.time * (d.vMs / 26)) % 1;
+    // Animated Compressible Wind-Tunnel Streamlines tilted accurately along windDirDeg!
+    const nLines = 11;
+    const phase = (d.time * Math.min(4.5, d.vMs / 36)) % 1;
     for (let i = 0; i < nLines; i++) {
-      const yOff = (i - (nLines - 1) / 2) * 24;
-      const isUpperWake = d.stalled && yOff <= 12 && yOff >= -62;
-      ctx.strokeStyle = isUpperWake ? ACCENTS.lorentz.hex : ACCENTS.magnetic.hex;
-      ctx.globalAlpha = isUpperWake ? 0.78 : 0.58;
+      const yOff = ((i - (nLines - 1) / 2) / ((nLines - 1) / 2)) * (h * 0.34);
+      const isUpperWake = d.stalled && yOff <= 16 && yOff >= -58;
+      ctx.strokeStyle = isUpperWake ? ACCENTS.lorentz.hex : d.mach >= 0.85 ? ACCENTS.electric.hex : ACCENTS.magnetic.hex;
+      ctx.globalAlpha = isUpperWake ? 0.78 : 0.52;
       ctx.lineWidth = isUpperWake ? 1.6 : 1.25;
       ctx.beginPath();
-      for (let s = 0; s <= 48; s++) {
-        const u = s / 48;
+      for (let s = 0; s <= 52; s++) {
+        const u = s / 52;
         const x = 30 + u * (w - 60);
-        const dx = (x - cx) / (chord * 0.62);
+        const dxPx = x - cx;
+        const dx = dxPx / (chord * 0.62);
         const env = Math.exp(-dx * dx);
-        const downwash = dx > 0 ? Math.min(1, dx * 0.62) * d.cL * 19 : 0;
-        const split = yOff <= 0 ? -env * (24 + Math.max(0, d.alphaDeg) * 1.15) : env * 14;
+        const windTiltY = dxPx < 0 ? -dxPx * Math.tan(windRad) * 0.55 : -dxPx * Math.tan(windRad) * 0.22;
+        const downwash = dx > 0 ? Math.min(1, dx * 0.65) * d.cL * 19 : 0;
+        const split = yOff <= 0 ? -env * (22 + Math.max(0, d.alphaEffDeg) * 1.15) : env * 14;
         const turb = isUpperWake && x > cx - chord * 0.08 ? Math.sin(x * 0.11 - d.time * 13 + i * 2.1) * 15 : 0;
-        const y = cy + yOff + split + downwash + turb;
+        const y = cy + yOff + windTiltY + split + downwash + turb;
         if (s === 0) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
 
       if (!isUpperWake) {
-        const tx = 30 + ((phase + i * 0.17) % 1) * (w - 60);
+        const uDot = (phase + i * 0.17) % 1;
+        const tx = 30 + uDot * (w - 60);
+        const dxPx = tx - cx;
+        const windTiltY = dxPx < 0 ? -dxPx * Math.tan(windRad) * 0.55 : -dxPx * Math.tan(windRad) * 0.22;
         ctx.fillStyle = ACCENTS.electric.hex;
         ctx.beginPath();
-        ctx.arc(tx, cy + yOff, 2.2, 0, Math.PI * 2);
+        ctx.arc(tx, cy + yOff + windTiltY, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
     }
     ctx.globalAlpha = 1;
+
+    // Incoming Wind Vector Indicator on left side (shows exact wind speed & angle!)
+    const wx0 = 42;
+    const wy0 = cy + 68;
+    const wLen = Math.min(72, 26 + (d.vMs / 420) * 46);
+    drawArrow(ctx, wx0, wy0, wx0 + Math.cos(windRad) * wLen, wy0 - Math.sin(windRad) * wLen, ACCENTS.electric.hex, 2.4, 7);
+    ctx.fillStyle = ACCENTS.electric.hex;
+    drawMathText(ctx, `v_Wind = ${d.vMs} m/s (${d.windDirDeg >= 0 ? '+' : ''}${d.windDirDeg}°)`, wx0, wy0 + 18, monoSm, 9.5, 'left');
+
+    // Air Compression Halo at Stagnation Point + Transonic/Supersonic Shock Wave when M > 0.35!
+    const leX = cx - Math.cos(alphaRad) * 0.35 * chord;
+    const leY = cy - Math.sin(alphaRad) * 0.35 * chord;
+    if (d.mach > 0.35) {
+      const compAlpha = Math.min(0.55, (d.compressionRatio - 1) * 0.55);
+      const gradC = ctx.createRadialGradient(leX - 4, leY, 4, leX - 4, leY, 34 + d.mach * 28);
+      gradC.addColorStop(0, `rgba(229, 160, 36, ${compAlpha.toFixed(2)})`);
+      gradC.addColorStop(1, 'rgba(229, 160, 36, 0)');
+      ctx.fillStyle = gradC;
+      ctx.beginPath();
+      ctx.arc(leX - 4, leY, 34 + d.mach * 28, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (d.mach >= 0.8) {
+      ctx.save();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = d.mach >= 1.0 ? 2.4 : 1.8;
+      if (d.mach >= 1.0) {
+        const mu = Math.asin(1 / d.mach);
+        const coneL = w * 0.38;
+        ctx.beginPath();
+        ctx.moveTo(leX - 4, leY);
+        ctx.lineTo(leX - 4 + Math.cos(mu) * coneL, leY - Math.sin(mu) * coneL);
+        ctx.moveTo(leX - 4, leY);
+        ctx.lineTo(leX - 4 + Math.cos(mu) * coneL, leY + Math.sin(mu) * coneL);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(cx + chord * 0.08, cy - chord * 0.12);
+        ctx.lineTo(cx + chord * 0.14, cy - chord * 0.55);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Mathematical NACA 4-digit airfoil geometry (m = camber, p = 0.4, t = 0.14)
     const mC = d.camber;
@@ -1953,27 +2002,29 @@ export function renderScience2D(
     ctx.restore();
 
     // Lift & Drag resultant vectors at aerodynamic quarter-chord center
-    const liftPx = Math.max(-75, Math.min(98, d.cL * 42));
-    const dragPx = Math.min(85, d.cD * 135);
+    const liftPx = d.cL >= 0 ? Math.max(46, Math.min(108, d.cL * 48)) : Math.max(-85, Math.min(-38, d.cL * 48));
+    const dragPx = Math.min(85, Math.max(26, d.cD * 135));
     drawArrow(ctx, cx, cy, cx, cy - liftPx, d.stalled ? ACCENTS.lorentz.hex : ACCENTS.motion.hex, 2.6);
     drawArrow(ctx, cx, cy, cx + dragPx, cy, ACCENTS.lorentz.hex, 2.4);
     ctx.fillStyle = d.stalled ? ACCENTS.lorentz.hex : ACCENTS.motion.hex;
-    drawMathText(ctx, `F_A = ${d.liftKn.toFixed(0)} kN`, cx + 10, cy - liftPx - 4, monoSm, 10, 'left');
+    drawMathText(ctx, `F_A = ${d.liftKn.toFixed(0)} kN`, cx + 10, cy - liftPx - (liftPx >= 0 ? 10 : -14), monoSm, 10, 'left');
     ctx.fillStyle = ACCENTS.lorentz.hex;
     drawMathText(ctx, `F_W = ${d.dragKn.toFixed(1).replace('.', ',')} kN`, cx + dragPx + 8, cy + 4, monoSm, 10, 'left');
 
-    // Bernoulli Speed Readout Card top-right
-    const bx = w - 205;
-    drawCard(ctx, bx, 64, 180, 74, t, ACCENTS.magnetic.hex);
+    // Bernoulli & Compression Readout Card top-right
+    const bx = w - 230;
+    drawCard(ctx, bx, 64, 206, 94, t, d.mach >= 0.8 ? ACCENTS.electric.hex : ACCENTS.magnetic.hex);
     ctx.fillStyle = ACCENTS.magnetic.hex;
-    drawMathText(ctx, `Oben (Sog): ${d.vUpperMs.toFixed(0)} m/s`, bx + 10, 86, monoSm, 10, 'left');
+    drawMathText(ctx, `Oben: ${d.vUpperMs.toFixed(0)} · Unten: ${d.vLowerMs.toFixed(0)} m/s`, bx + 10, 84, monoSm, 9.5, 'left');
     ctx.fillStyle = ACCENTS.electric.hex;
-    drawMathText(ctx, `Unten: ${d.vLowerMs.toFixed(0)} m/s`, bx + 10, 106, monoSm, 10, 'left');
+    drawMathText(ctx, `Mach ${d.mach.toFixed(2).replace('.', ',')} · ρ_Stau/ρ₀ = ${d.compressionRatio.toFixed(2).replace('.', ',')}×`, bx + 10, 104, monoSm, 9.5, 'left');
     ctx.fillStyle = t.textPrimary;
-    drawMathText(ctx, `Δp = ${(d.deltaPPa / 1000).toFixed(2).replace('.', ',')} kPa · Klappen ${d.flapsDeg}°`, bx + 10, 126, monoSm, 9.5, 'left');
+    drawMathText(ctx, `Flügel: ${d.chordM.toFixed(1).replace('.', ',')}×${d.spanM.toFixed(0)} m (A=${d.wingAreaM2.toFixed(0)} m²)`, bx + 10, 124, monoSm, 9.5, 'left');
+    ctx.fillStyle = t.textMuted;
+    drawMathText(ctx, `Höhe ${d.altitudeKm} km · α_eff = ${d.alphaEffDeg.toFixed(1).replace('.', ',')}°`, bx + 10, 144, monoSm, 9.5, 'left');
 
     ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, `Ziehe im Windkanal hoch/runter für α (${d.alphaDeg.toFixed(1).replace('.', ',')}°) · Blaue Pfeile = Unterdruck-Sog · α_krit = ${d.alphaCrit.toFixed(1).replace('.', ',')}°`, w / 2, h - 18, monoSm, 10, 'center');
+    drawMathText(ctx, `Links ziehen: Windrichtung θ (${d.windDirDeg >= 0 ? '+' : ''}${d.windDirDeg}°) · Mitte: Flügelwinkel α (${d.alphaDeg.toFixed(1).replace('.', ',')}°) · α_krit = ${d.alphaCrit.toFixed(1).replace('.', ',')}°`, w / 2, h - 18, monoSm, 10, 'center');
     return;
   }
 
@@ -2099,23 +2150,49 @@ export function renderScience2D(
       ctx.setLineDash([]);
     }
 
-    // Detailed Side-Profile Commercial Jet (A320 / A350) positioned along runway & altitude!
+    // Headwind / Tailwind visual indicator strip above runway when wind != 0!
+    if (Math.abs(d.headwindKts) >= 1) {
+      const windDir = d.headwindKts > 0 ? -1 : 1;
+      const wy = 114;
+      const wxMid = sx + rwySpan * 0.42;
+      drawArrow(ctx, wxMid - windDir * 24, wy, wxMid + windDir * 24, wy, ACCENTS.magnetic.hex, 2, 6);
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      drawMathText(
+        ctx,
+        `${d.headwindKts > 0 ? 'Gegenwind' : 'Rückenwind'} ${Math.abs(d.headwindKts)} kt (GS ${d.vGroundKts.toFixed(0)} kt)`,
+        wxMid,
+        wy - 9,
+        monoSm,
+        9.5,
+        'center'
+      );
+    }
+
+    // Detailed Side-Profile Aircraft (5 distinct silhouettes: C172, A320, B737, A350, B747!)
     const normX = Math.max(0.04, Math.min(1.12, (d.usedM + (d.flightMode === 'landing' ? 350 : 0)) / Math.max(100, d.runwayM)));
     const acX = sx + normX * rwySpan;
     const acY = groundY - 12 - Math.min(130, d.altM) * pxPerAltM;
 
     ctx.save();
     ctx.translate(acX, acY);
-    ctx.rotate(-(d.pitchDeg * Math.PI) / 180); // nose-up pitch rotates counter-clockwise!
+    ctx.rotate(-(d.pitchDeg * Math.PI) / 180);
 
-    // Fuselage tube + tapered nose + swept vertical tail fin
+    const sc = d.aircraft === 'c172' ? 0.68 : d.aircraft === 'b747' ? 1.18 : d.aircraft === 'a350' ? 1.1 : 1.0;
+    ctx.scale(sc, sc);
+
     ctx.fillStyle = t.bgSurface;
     ctx.strokeStyle = t.textPrimary;
     ctx.lineWidth = 1.8;
     ctx.beginPath();
     ctx.moveTo(-42, -5);
-    ctx.lineTo(30, -5);
-    ctx.quadraticCurveTo(46, -4, 50, 2);
+    if (d.aircraft === 'b747') {
+      ctx.lineTo(8, -5);
+      ctx.quadraticCurveTo(16, -12, 34, -11);
+      ctx.quadraticCurveTo(46, -6, 52, 2);
+    } else {
+      ctx.lineTo(30, -5);
+      ctx.quadraticCurveTo(46, -4, 50, 2);
+    }
     ctx.quadraticCurveTo(46, 6, 30, 6);
     ctx.lineTo(-34, 6);
     ctx.lineTo(-46, 1);
@@ -2123,41 +2200,51 @@ export function renderScience2D(
     ctx.fill();
     ctx.stroke();
 
-    // Swept vertical tail fin
     ctx.beginPath();
     ctx.moveTo(-36, -5);
     ctx.lineTo(-46, -24);
     ctx.lineTo(-37, -24);
     ctx.lineTo(-22, -5);
     ctx.closePath();
-    ctx.fillStyle = ACCENTS.magnetic.hex;
+    ctx.fillStyle = d.aircraft === 'c172' ? ACCENTS.electric.hex : ACCENTS.magnetic.hex;
     ctx.fill();
     ctx.stroke();
 
-    // Cockpit window
     ctx.fillStyle = ACCENTS.magnetic.hex;
-    ctx.fillRect(34, -3, 7, 3);
+    ctx.fillRect(34, d.aircraft === 'b747' ? -9 : -3, 7, 3);
 
-    // Underwing turbofan engine nacelle + thrust/reverser plume
-    ctx.fillStyle = t.bgElevated;
-    ctx.fillRect(-4, 5, 16, 7);
-    ctx.strokeRect(-4, 5, 16, 7);
-    if (d.flightMode === 'takeoff' && d.throttlePct > 20) {
-      ctx.fillStyle = ACCENTS.electric.hex;
+    if (d.aircraft === 'c172') {
+      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
-      ctx.moveTo(-4, 6);
-      ctx.lineTo(-24 - (d.throttlePct / 100) * 14, 8.5);
-      ctx.lineTo(-4, 11);
-      ctx.closePath();
-      ctx.fill();
-    } else if ((d.phase === 'abort' || d.phase === 'rollout') && d.reverserOn && d.vNowKts > 15) {
-      ctx.fillStyle = ACCENTS.electric.hex;
-      ctx.beginPath();
-      ctx.moveTo(6, 5);
-      ctx.lineTo(20, -2);
-      ctx.lineTo(14, 6);
-      ctx.closePath();
-      ctx.fill();
+      ctx.moveTo(51, -11);
+      ctx.lineTo(51, 13);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = t.bgElevated;
+      ctx.fillRect(-4, 5, 16, 7);
+      ctx.strokeRect(-4, 5, 16, 7);
+      if (d.aircraft === 'b747') {
+        ctx.fillRect(-16, 6, 12, 6);
+        ctx.strokeRect(-16, 6, 12, 6);
+      }
+      if (d.flightMode === 'takeoff' && d.throttlePct > 20) {
+        ctx.fillStyle = ACCENTS.electric.hex;
+        ctx.beginPath();
+        ctx.moveTo(-4, 6);
+        ctx.lineTo(-24 - (d.throttlePct / 100) * 14, 8.5);
+        ctx.lineTo(-4, 11);
+        ctx.closePath();
+        ctx.fill();
+      } else if ((d.phase === 'abort' || d.phase === 'rollout') && d.reverserOn && d.vNowKts > 15) {
+        ctx.fillStyle = ACCENTS.electric.hex;
+        ctx.beginPath();
+        ctx.moveTo(6, 5);
+        ctx.lineTo(20, -2);
+        ctx.lineTo(14, 6);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
 
     // Deployed Ground Spoilers tilted up on wing during RTO / Rollout!
@@ -2196,17 +2283,17 @@ export function renderScience2D(
     if (liftLen > 4) drawArrow(ctx, acX, acY - 8, acX, acY - 8 - liftLen, ACCENTS.motion.hex, 2, 6);
     drawArrow(ctx, acX, acY + 8, acX, acY + 46, ACCENTS.neutral.hex, 1.8, 5);
 
-    // Compact Top-Right Flight Telemetry Strip (clear of status badge!)
-    const cw = Math.min(245, sw * 0.44);
-    drawCard(ctx, sx + sw - cw, 62, cw, 64, t, d.overrun ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
+    // Compact Top-Right Flight Telemetry Strip (generous width so V1/VR never clip!)
+    const cw = Math.min(316, sw * 0.56);
+    drawCard(ctx, sx + sw - cw, 62, cw, 66, t, d.overrun ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
     ctx.fillStyle = t.textPrimary;
     drawMathText(
       ctx,
-      `${d.aircraft.toUpperCase()} · Klappen ${d.flapsDeg}° · V₁ ${d.v1Kts} / V_R ${d.vRKts} kt`,
+      `${d.aircraftLabel} · V₁ ${d.v1Kts} / V_R ${d.vRKts} kt (Flaps ${d.flapsDeg}°)`,
       sx + sw - cw + 10,
-      82,
+      83,
       monoSm,
-      9.5,
+      9.4,
       'left'
     );
     ctx.fillStyle = d.brakeTempC > 850 ? ACCENTS.lorentz.hex : t.textSecondary;

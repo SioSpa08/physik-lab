@@ -5,6 +5,7 @@ import {
   inferGradeFromDomain,
   isAbiturRelevant,
   isApplication,
+  isCapstone,
   isCareer,
   isFoundation,
   type DomainId,
@@ -26,29 +27,43 @@ function renderExperimentCard(exp: ExperimentSpec): string {
   const app = isApplication(exp);
   const found = isFoundation(exp);
   const career = isCareer(exp);
+  const capstone = isCapstone(exp);
   const abi = isAbiturRelevant(exp);
+  const linkedPills =
+    capstone && exp.linkedDomains && exp.linkedDomains.length > 0
+      ? `<div class="capstone-domain-pills">${exp.linkedDomains
+          .map((dId) => {
+            const dMeta = DOMAINS.find((d) => d.id === dId);
+            const dAcc = ACCENTS[DOMAIN_ACCENTS[dId]].hex;
+            return `<span class="capstone-domain-chip" style="border-left-color:${dAcc};">${dMeta?.code ?? dId}</span>`;
+          })
+          .join('')}</div>`
+      : '';
 
   return `
-    <article class="sim-card ${app ? 'is-application' : abi ? '' : 'is-extension'}" data-open-exp="${exp.id}" style="--dom-accent:${acc};">
+    <article class="sim-card ${capstone ? 'is-capstone' : app ? 'is-application' : abi ? '' : 'is-extension'}" data-open-exp="${exp.id}" style="--dom-accent:${acc};">
       <div class="sim-card-thumb" style="border-top:2px solid ${acc};">
         ${renderExperimentThumbnailSvg(exp.id)}
         <div class="sim-card-thumb-badges">
           ${
-            career
-              ? '<span class="badge badge-career" title="Berufsspezifische Physik (Luft- & Raumfahrt)">Beruf / Praxis</span>'
-              : found
-                ? '<span class="badge badge-found" title="Intuitives Grundprinzip">Grundprinzip</span>'
-                : app
-                  ? '<span class="badge badge-app" title="Anwendungsbeispiel aus Technik & Alltag"><span class="app-dot"></span> Anwendung</span>'
-                  : abi
-                    ? '<span class="abi-dot-badge" title="Abiturrelevant"><span class="abi-dot"></span></span>'
-                    : '<span class="badge badge-ext" title="Vertiefung (nicht abiturrelevant)"><span class="ext-dot"></span> Vertiefung</span>'
+            capstone
+              ? '<span class="badge badge-capstone" title="Übergreifende Komplettsimulation">Komplettsimulation</span>'
+              : career
+                ? '<span class="badge badge-career" title="Berufsspezifische Physik (Luft- & Raumfahrt)">Beruf / Praxis</span>'
+                : found
+                  ? '<span class="badge badge-found" title="Intuitives Grundprinzip">Grundprinzip</span>'
+                  : app
+                    ? '<span class="badge badge-app" title="Anwendungsbeispiel aus Technik & Alltag"><span class="app-dot"></span> Anwendung</span>'
+                    : abi
+                      ? '<span class="abi-dot-badge" title="Abiturrelevant"><span class="abi-dot"></span></span>'
+                      : '<span class="badge badge-ext" title="Vertiefung (nicht abiturrelevant)"><span class="ext-dot"></span> Vertiefung</span>'
           }
           <span class="badge">${expGrade}</span>
         </div>
       </div>
       <div class="sim-card-body">
         <h3 class="sim-card-title">${renderRichMath(exp.shortTitle)}</h3>
+        ${linkedPills}
         <p class="sim-card-desc">${renderRichMath(exp.understand.summary)}</p>
         ${
           keyFormula
@@ -58,7 +73,11 @@ function renderExperimentCard(exp: ExperimentSpec): string {
       </div>
       <div class="sim-card-footer-clean">
         <button class="sim-card-action primary" data-launch-exp="${exp.id}" data-launch-tab="lab">Öffnen</button>
-        <button class="sim-card-action" data-launch-exp="${exp.id}" data-launch-tab="teach">Lehrmodus</button>
+        ${
+          capstone
+            ? `<button class="sim-card-action" data-launch-mindmap="${exp.id}">Knoten-Pfad</button>`
+            : `<button class="sim-card-action" data-launch-exp="${exp.id}" data-launch-tab="teach">Lehrmodus</button>`
+        }
       </div>
     </article>
   `;
@@ -121,12 +140,14 @@ export function renderTopicsLibrary(container: HTMLElement): void {
   const matchesFilter = (exp: ExperimentSpec): boolean => {
     const expGrade = exp.grade ?? inferGradeFromDomain(exp.domain);
     const app = isApplication(exp);
+    const capstone = isCapstone(exp);
     const abi = isAbiturRelevant(exp);
     if (grade !== 'all' && expGrade !== grade) return false;
     if (relFilter === 'abi' && !abi) return false;
-    if (relFilter === 'extension' && (abi || app)) return false;
+    if (relFilter === 'extension' && (abi || app || capstone)) return false;
     if (relFilter === 'application' && !app) return false;
-    if (domain !== 'all' && exp.domain !== domain) return false;
+    if (relFilter === 'capstone' && !capstone) return false;
+    if (domain !== 'all' && exp.domain !== domain && !(capstone && exp.linkedDomains?.includes(domain))) return false;
     if (subtopic !== 'all') {
       if (subtopic === '__applications__') {
         if (!app) return false;
@@ -135,14 +156,15 @@ export function renderTopicsLibrary(container: HTMLElement): void {
       }
     }
     if (!q) return true;
-    const hay = `${exp.title} ${exp.shortTitle} ${exp.topicGroup} ${app ? 'anwendung anwendungsbeispiel alltag technik' : ''} ${exp.understand.summary} ${exp.experimentsList.join(' ')} ${exp.formulas.map((f) => f.name).join(' ')}`.toLowerCase();
+    const hay = `${exp.title} ${exp.shortTitle} ${exp.topicGroup} ${capstone ? 'capstone kombi mission cross-domain' : ''} ${app ? 'anwendung anwendungsbeispiel alltag technik' : ''} ${exp.understand.summary} ${exp.experimentsList.join(' ')} ${exp.formulas.map((f) => f.name).join(' ')}`.toLowerCase();
     return hay.includes(q);
   };
 
   const filtered = EXPERIMENTS.filter(matchesFilter);
   const abiCount = EXPERIMENTS.filter((e) => isAbiturRelevant(e)).length;
   const appCount = EXPERIMENTS.filter((e) => isApplication(e)).length;
-  const extCount = EXPERIMENTS.length - abiCount - appCount;
+  const capstoneCount = EXPERIMENTS.filter((e) => isCapstone(e)).length;
+  const extCount = EXPERIMENTS.length - abiCount - appCount - capstoneCount;
 
   // Subtopic links only when a specific physics discipline is selected
   const activeDomainItems =
@@ -232,7 +254,7 @@ export function renderTopicsLibrary(container: HTMLElement): void {
               </div>
             </div>
             <div class="discipline-section-right">
-              <span class="mono library-subgroup-count">${coreExps.length} Versuche${appExps.length > 0 ? ` · ${appExps.length} ${appExps.length === 1 ? 'Anwendung' : 'Anwendungen'}` : ''}</span>
+              <span class="mono library-subgroup-count">${coreExps.length} ${coreExps.length === 1 ? 'Versuch' : 'Versuche'}${appExps.length > 0 ? ` · ${appExps.length} ${appExps.length === 1 ? 'Anwendung' : 'Anwendungen'}` : ''}</span>
               <button class="text-link-btn" data-lib-domain="${dom.id}">Nur diesen Bereich</button>
             </div>
           </div>
@@ -309,7 +331,11 @@ export function renderTopicsLibrary(container: HTMLElement): void {
               </button>
               <button class="legend-abi-btn ${relFilter === 'application' ? 'active' : ''}" data-lib-rel="application" title="Nur Anwendungsbeispiele aus Technik & Alltag anzeigen">
                 <span class="app-dot"></span>
-                <span>Anwendungsbeispiele (${appCount})</span>
+                <span>Anwendungen (${appCount})</span>
+              </button>
+              <button class="legend-abi-btn ${relFilter === 'capstone' ? 'active' : ''}" data-lib-rel="capstone" title="Übergreifende Komplettsimulationen aus mehreren Fachbereichen anzeigen">
+                <span class="capstone-dot"></span>
+                <span>Komplettsimulationen (${capstoneCount})</span>
               </button>
             </div>
 
@@ -416,9 +442,17 @@ export function renderTopicsLibrary(container: HTMLElement): void {
 
   container.querySelectorAll<HTMLElement>('[data-open-exp]').forEach((el) => {
     el.addEventListener('click', (e) => {
-      if ((e.target as HTMLElement).closest('[data-launch-tab]')) return;
+      if ((e.target as HTMLElement).closest('[data-launch-tab], [data-launch-mindmap]')) return;
       const id = el.dataset.openExp!;
       store.selectExperiment(id, undefined, 'lab');
+    });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-launch-mindmap]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = btn.dataset.launchMindmap!;
+      store.update({ mode: 'mindmap', mindmapSelectedId: id, mindmapPathway: 'all' });
     });
   });
 

@@ -66,9 +66,9 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
     return stash(`\\sqrt{${cleaned}}`);
   });
 
-  // 2. Legacy plain underscored physics variables (e.g., F_el, U_B, U_y, E_kin,max, y_ges, m_e, ε_r, λ_min, Δp_x, t_1/2)
+  // 2. Legacy plain underscored physics variables (e.g., F_el, U_B, Ω_P, χ_mag, h_Schwebe, M_☉, T_Brennkammer)
   s = s.replace(
-    /(Δ?[A-Za-zεμλρτωφΦαβγΔ])_(kin,max|el|mag|kin|pot|ind|ges|gesamt|Spann|Luft|Wien|Schweben|Sink|Steig|jetzt|max|min|eff|res|vor|nach|rel|Ph|Zyk|Spule|Feder|Faden|Öl|Kreis|Kr|Flucht|1\/2|∥|⊥|[A-Za-z0-9,]{1,5})/g,
+    /(Δ?[A-Za-zεμλρτωφΦαβγθχηΩΔ])_(kin,max|1\/2|☉|⊕|∞|∥|⊥|[A-Za-z0-9ÄÖÜäöüß,]{1,14})/g,
     (_m, rawBase: string, rawSub: string) => {
       const greekMap: Record<string, string> = {
         ε: '\\varepsilon',
@@ -82,6 +82,10 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
         α: '\\alpha',
         β: '\\beta',
         γ: '\\gamma',
+        θ: '\\theta',
+        χ: '\\chi',
+        η: '\\eta',
+        Ω: '\\Omega',
         Δ: '\\Delta ',
       };
       let base = rawBase;
@@ -93,6 +97,9 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
 
       if (rawSub === '∥') return stash(`${base}_{\\parallel}`);
       if (rawSub === '⊥') return stash(`${base}_{\\perp}`);
+      if (rawSub === '☉') return stash(`${base}_{\\odot}`);
+      if (rawSub === '⊕') return stash(`${base}_{\\oplus}`);
+      if (rawSub === '∞') return stash(`${base}_{\\infty}`);
       if (rawSub === '1/2') return stash(`${base}_{1/2}`);
       if (rawSub === 'kin,max') return stash(`${base}_{\\text{kin},\\max}`);
       if (rawSub === 'gesamt') return stash(`${base}_{\\text{ges}}`);

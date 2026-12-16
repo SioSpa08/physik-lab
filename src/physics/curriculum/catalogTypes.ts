@@ -11,8 +11,8 @@ export type DomainId =
   | 'astro'
   | 'aero';
 export type GradeLevel = 'EF' | 'Q1' | 'Q2';
-export type ExperimentCategory = 'foundation' | 'experiment' | 'application' | 'career';
-export type RelevanceFilter = 'all' | 'abi' | 'extension' | 'application';
+export type ExperimentCategory = 'foundation' | 'experiment' | 'application' | 'career' | 'capstone';
+export type RelevanceFilter = 'all' | 'abi' | 'extension' | 'application' | 'capstone';
 
 export function inferGradeFromDomain(domain: DomainId): GradeLevel {
   if (domain === 'ef' || domain === 'thermo') return 'EF';
@@ -40,12 +40,23 @@ export function isCareer(spec: Pick<ExperimentSpec, 'category'>): boolean {
   return spec.category === 'career';
 }
 
+export function isCapstone(spec: Pick<ExperimentSpec, 'category'>): boolean {
+  return spec.category === 'capstone';
+}
+
 export function isApplication(spec: Pick<ExperimentSpec, 'category'>): boolean {
   return spec.category === 'application' || spec.category === 'career';
 }
 
 export function isAbiturRelevant(spec: Pick<ExperimentSpec, 'id' | 'abiturRelevant' | 'category'>): boolean {
-  if (spec.category === 'application' || spec.category === 'career' || spec.category === 'foundation') return false;
+  if (
+    spec.category === 'application' ||
+    spec.category === 'career' ||
+    spec.category === 'foundation' ||
+    spec.category === 'capstone'
+  ) {
+    return false;
+  }
   if (typeof spec.abiturRelevant === 'boolean') return spec.abiturRelevant;
   return !NON_ABITUR_IDS.has(spec.id);
 }
@@ -112,8 +123,10 @@ export interface TeachLessonSpec {
 export interface ExperimentSpec {
   id: string;
   domain: DomainId;
-  /** Distinguishes classical curriculum lab experiments from real-world technical/everyday applications. */
+  /** Distinguishes classical curriculum lab experiments from real-world applications & cross-domain Capstones. */
   category?: ExperimentCategory;
+  /** Optional multi-domain links for Cross-Domain Capstone Missions (rendered as domain pills & Mindmap path). */
+  linkedDomains?: DomainId[];
   /** Optional explicit Oberstufe grade level (inferred from domain when omitted: ef->EF, if1/if2->Q1, if3/if4->Q2). */
   grade?: GradeLevel;
   /** True for mandatory Abitur topics; false for introductory/optional extensions. */

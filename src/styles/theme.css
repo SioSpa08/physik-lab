@@ -4150,6 +4150,39 @@ math-field {
   background: var(--bg-surface);
 }
 
+.badge-capstone {
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  border-left: 2.5px solid var(--accent-electric);
+}
+
+.capstone-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 1px;
+  transform: rotate(45deg);
+  background: var(--accent-electric);
+}
+
+.capstone-domain-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.capstone-domain-chip {
+  font-family: 'JetBrains Mono', monospace;
+  font-size: 9.5px;
+  padding: 2px 6px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-hairline);
+  border-left-width: 2.5px;
+  border-radius: var(--radius-sm);
+}
+
 @media (max-width: 620px) {
   .brand-title {
     display: none;
