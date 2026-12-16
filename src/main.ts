@@ -2045,6 +2045,13 @@ function bootstrap(): void {
     } else if (stage && renderer3d && stage.needsRender(s.playing)) {
       if (s.playing) {
         latestVectorLabels = renderer3d.sync(getRenderSnapshot3D(), s.layers, stage.camera.position, s.selectedVectorId);
+        const followPreset = latestSnapshot.cameraPresets?.find((pr) => pr.id === s.activeCameraPreset && pr.followBodyId);
+        if (followPreset?.followBodyId) {
+          const targetBody = latestSnapshot.bodies.find((b) => b.id === followPreset.followBodyId);
+          if (targetBody) {
+            stage.followPoint(targetBody.position, followPreset.followOffset ?? [1.8, 0.45, 2.4]);
+          }
+        }
       }
       stage.render(frameDeltaMs);
       updateProjectedCallouts(latestSnapshot);

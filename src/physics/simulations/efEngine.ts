@@ -174,7 +174,8 @@ export function createFreeFallRuntime(): ExperimentRuntime {
       const p = getPhys(params);
       const hasMedium = p.medKey !== 'vacuum';
       const floats = p.buoyancyRatio >= 1;
-      const tubeH = 4.6;
+      const tubeH = Math.max(2.6, Math.min(8.5, 2.2 + (p.h0 / 10) * 1.4));
+      const ballR = Math.max(0.11, Math.min(0.32, 0.09 + p.rSphere * 2.2));
       const scaleY = (val: number) => 0.32 + (val / Math.max(1, p.h0)) * (tubeH - 0.36);
       const ballY = scaleY(y);
       const featherY = 0.20 + (yF / Math.max(1, p.h0)) * (tubeH - 0.24);
@@ -227,9 +228,9 @@ export function createFreeFallRuntime(): ExperimentRuntime {
           layer: 'housing',
         },
         { id: 'top-cap', kind: 'cylinder', position: [0, 0.16 + tubeH + 0.07, 0], scale: [1.02, 0.14, 1.02], material: 'darkSteel', layer: 'apparatus' },
-        { id: 'gate-1', kind: 'hollowCylinder', position: [0, 3.2, 0], scale: [1.12, 0.1, 1.12], material: 'brushedAlu', geo: { innerRadius: 0.88 }, layer: 'measuring' },
-        { id: 'gate-2', kind: 'hollowCylinder', position: [0, 1.2, 0], scale: [1.12, 0.1, 1.12], material: 'brushedAlu', geo: { innerRadius: 0.88 }, layer: 'measuring' },
-        { id: 'steel-ball', kind: 'sphere', position: [-0.32, ballY, 0], scale: [0.16, 0.16, 0.16], material: p.bMat.mat, layer: 'apparatus' },
+        { id: 'gate-1', kind: 'hollowCylinder', position: [0, 0.16 + tubeH * 0.7, 0], scale: [1.12, 0.1, 1.12], material: 'brushedAlu', geo: { innerRadius: 0.88 }, layer: 'measuring' },
+        { id: 'gate-2', kind: 'hollowCylinder', position: [0, 0.16 + tubeH * 0.25, 0], scale: [1.12, 0.1, 1.12], material: 'brushedAlu', geo: { innerRadius: 0.88 }, layer: 'measuring' },
+        { id: 'steel-ball', kind: 'sphere', position: [-0.32, ballY, 0], scale: [ballR, ballR, ballR], material: p.bMat.mat, layer: 'apparatus' },
         { id: 'feather-disc', kind: 'cylinder', position: [0.32, featherY, 0], scale: [0.16, 0.04, 0.16], material: 'accent:electric', layer: 'apparatus' },
       ];
 
@@ -311,8 +312,8 @@ export function createFreeFallRuntime(): ExperimentRuntime {
           { id: 'ann-gate1', position: [1.12, 3.2, 0], title: 'Lichtschranke 1 & 2', detail: 'Misst Durchlaufzeiten $\\Delta t$ zur Bestimmung von $g$ über das $s$-$t^2$-Diagramm.' },
         ],
         cameraPresets: [
-          { id: 'overview', label: 'Gesamt', position: [5.4, 3.6, 6.2], target: [0, 2.3, 0] },
-          { id: 'close', label: 'Körper (Detail)', position: [2.2, Math.max(0.9, ballY), 2.2], target: [0, Math.max(0.8, ballY), 0] },
+          { id: 'overview', label: 'Gesamt', position: [5.4, Math.max(3.0, tubeH * 0.78), 6.2 + (tubeH - 4.6) * 0.6], target: [0, tubeH * 0.5, 0] },
+          { id: 'close', label: 'Körper-Detail (Folgen)', position: [2.2, Math.max(0.9, ballY), 2.2], target: [0, Math.max(0.8, ballY), 0], followBodyId: 'steel-ball', followOffset: [1.55, 0.25, 2.15] },
         ],
         coordinateLegend: { xAxis: '+x: Querachse', yAxis: '+y: Fallhöhe (h)', zAxis: '+z: Tiefe' },
         plot: {
@@ -615,6 +616,7 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           cameraPresets: [
             { id: 'overview', label: 'Gesamt', position: [0.4, 3.8, 7.6], target: [0.2, 1.7, 0] },
             { id: 'pulley', label: 'Umlenkrolle Detail', position: [3.8, 2.6, 2.6], target: [3.7, 1.9, 0] },
+            { id: 'follow', label: 'Wagen (Folgen)', position: [0.4, 2.8, 3.6], target: [0, 1.9, 0], followBodyId: 'glider', followOffset: [0.6, 0.85, 2.7] },
           ],
           coordinateLegend: { xAxis: '+x: Fahrbahn', yAxis: '+y: Höhe', zAxis: '+z: Tiefe' },
           plot: {
@@ -873,6 +875,7 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           { id: 'overview', label: 'Gesamt', position: [0.4, 3.6, 11.8], target: [0.3, 1.7, 0] },
           { id: 'launch', label: 'Abwurf', position: [-2.1, mountY + 0.6, 2.6], target: [-3.6, mountY, 0] },
           { id: 'apex', label: 'Scheitelpunkt', position: [Math.min(2.5, -3.8 + vacRange * 0.24), Math.max(2.0, 0.2 + vacMaxH * 0.42), 4.6], target: [Math.min(2.5, -3.8 + vacRange * 0.24), Math.max(1.2, 0.12 + vacMaxH * 0.36), 0] },
+          { id: 'follow', label: 'Körper-Detail (Folgen)', position: [-1.8, mountY + 0.8, 3.2], target: [-3.6, mountY, 0], followBodyId: 'proj-ball', followOffset: [1.4, 0.55, 2.8] },
         ],
         coordinateLegend: { xAxis: '+x: Wurfweite (s)', yAxis: '+y: Höhe (h)', zAxis: '+z: Querachse' },
         view2D: {

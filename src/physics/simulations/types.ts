@@ -127,6 +127,10 @@ export interface CameraPreset3D {
   label: string;
   position: Vec3;
   target: Vec3;
+  /** When set, camera smoothly tracks this 3D body's live position instead of staying static */
+  followBodyId?: string;
+  /** Camera offset relative to the followed body */
+  followOffset?: Vec3;
 }
 
 export type View2DSpec =

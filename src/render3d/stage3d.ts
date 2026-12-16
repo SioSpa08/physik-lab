@@ -354,6 +354,16 @@ export class Stage3D {
     this.animateTo(p, t);
   }
 
+  public followPoint(target: Vec3, offset: Vec3, alpha = 0.14): void {
+    this.controls.target.lerp(new THREE.Vector3(target[0], target[1], target[2]), alpha);
+    this.camera.position.lerp(
+      new THREE.Vector3(target[0] + offset[0], target[1] + offset[1], target[2] + offset[2]),
+      alpha
+    );
+    this.controls.update();
+    this.dirty = true;
+  }
+
   /** Projects a 3D world point onto viewport CSS pixel coordinates for Callout Pins. */
   public projectToScreen(pos: Vec3): { x: number; y: number; visible: boolean; distance: number } {
     this.tmpProj.set(pos[0], pos[1], pos[2]);
