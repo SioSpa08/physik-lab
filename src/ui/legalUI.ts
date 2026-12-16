@@ -18,26 +18,24 @@ let storageClearedMsg = false;
 export function renderLegalFooterHtml(compact = false): string {
   if (compact) {
     return `
-      <footer class="legal-footer legal-footer-compact" aria-label="Rechtliche Informationen">
+      <footer class="legal-footer legal-footer-compact" aria-label="Rechtliches">
         <button type="button" class="legal-link-btn" data-legal-tab="privacy">Datenschutz</button>
         <span class="legal-sep" aria-hidden="true">·</span>
-        <button type="button" class="legal-link-btn" data-legal-tab="imprint">Hinweise &amp; Haftung</button>
+        <button type="button" class="legal-link-btn" data-legal-tab="imprint">Hinweise</button>
         <span class="legal-sep" aria-hidden="true">·</span>
-        <button type="button" class="legal-link-btn" data-legal-tab="licenses">Lizenzen &amp; Barrierefreiheit</button>
+        <button type="button" class="legal-link-btn" data-legal-tab="licenses">Lizenzen</button>
       </footer>
     `;
   }
   return `
-    <footer class="legal-footer" aria-label="Rechtliche Informationen">
+    <footer class="legal-footer" aria-label="Rechtliches">
       <div class="legal-footer-meta">
-        <span>Physik Lab · Privates, nicht-kommerzielles Bildungsprojekt</span>
-        <span class="legal-sep" aria-hidden="true">·</span>
-        <span>Keine Cookies · Kein Tracking · 100 % lokal im Browser</span>
+        <span>Physik Lab</span>
       </div>
       <nav class="legal-footer-links" aria-label="Rechtliche Hinweise">
-        <button type="button" class="legal-link-btn" data-legal-tab="privacy">Datenschutz (DSGVO)</button>
-        <button type="button" class="legal-link-btn" data-legal-tab="imprint">Rechtliche Hinweise &amp; Haftung</button>
-        <button type="button" class="legal-link-btn" data-legal-tab="licenses">Barrierefreiheit &amp; Lizenzen</button>
+        <button type="button" class="legal-link-btn" data-legal-tab="privacy">Datenschutz</button>
+        <button type="button" class="legal-link-btn" data-legal-tab="imprint">Rechtliche Hinweise</button>
+        <button type="button" class="legal-link-btn" data-legal-tab="licenses">Lizenzen</button>
       </nav>
     </footer>
   `;
@@ -149,15 +147,11 @@ function renderTabBody(tab: LegalTabId): string {
 
   return `
     <div class="legal-section">
-      <h3>1. Erklärung zur Barrierefreiheit (WCAG 2.2 AA)</h3>
-      <p>
-        Physik Lab wird konsequent nach den Kriterien der <strong>WCAG 2.2 Konformitätsstufe AA</strong> gestaltet:
-      </p>
+      <h3>1. Barrierefreiheit (WCAG 2.2 AA)</h3>
       <ul class="legal-list">
-        <li>Vollständige Tastaturbedienbarkeit (<code>Tab</code>, <code>Alt+←</code>, <code>⌘/Strg+K</code>, <code>?</code>, <code>Leertaste</code>, <code>R</code>, <code>F</code>, <code>L</code>, <code>Esc</code>) inkl. Skip-Link zum Hauptinhalt.</li>
-        <li>Kontrastgeprüfte Farbschemata (<code>Obsidian</code> dunkel &amp; <code>Daylight</code> hell, Kontrastverhältnis ≥ 4,5:1).</li>
-        <li>Respektierung der Systemeinstellung <code>prefers-reduced-motion</code> (Animationen werden automatisch beruhigt/pausiert).</li>
-        <li>Touch- und iPad-optimierte Bedienflächen sowie semantische ARIA-Struktur und Screenreader-Labels.</li>
+        <li>Vollständige Tastaturbedienung (<code>Tab</code>, <code>Alt+←</code>, <code>⌘/Strg+K</code>, <code>?</code>, <code>Leertaste</code>, <code>R</code>, <code>F</code>, <code>L</code>, <code>Esc</code>) und Skip-Link.</li>
+        <li>Kontrastgeprüfte Farbschemata (<code>Obsidian</code> dunkel &amp; <code>Daylight</code> hell, Kontrast ≥ 4,5:1).</li>
+        <li>Unterstützung für <code>prefers-reduced-motion</code> sowie Touch-/iPad-Bedienung.</li>
       </ul>
     </div>
 

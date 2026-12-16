@@ -4910,10 +4910,8 @@ math-field {
 .iso-plate-corner {
   position: absolute;
   color: var(--anatomy-muted);
-  font-family: var(--anatomy-mono);
-  font-size: 9.5px;
+  font-size: 11px;
   line-height: 1;
-  letter-spacing: 0.08em;
   white-space: nowrap;
 }
 
@@ -4936,6 +4934,8 @@ math-field {
 .iso-plate-corner[data-corner='readout'] {
   right: 0;
   bottom: 0;
+  font-family: var(--anatomy-mono);
+  font-size: 10.5px;
   color: var(--anatomy-strong);
   font-variant-numeric: tabular-nums;
 }

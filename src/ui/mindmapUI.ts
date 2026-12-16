@@ -10,7 +10,7 @@ import {
   type PathwayId,
 } from '../physics/curriculum/connectors';
 import { store } from '../state/store';
-import { getDomainFigCode, renderDomainAnatomySvg, renderMindmapRigSvg } from './anatomy/domainInstruments';
+import { renderDomainAnatomySvg, renderMindmapRigSvg } from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { katexToHtml, renderRichMath } from './katexHelper';
 import { renderLegalFooterHtml } from './legalUI';
@@ -331,12 +331,9 @@ export function renderMindmapView(container: HTMLElement): void {
     </div>
 
     <aside class="mindmap-inspector iso">
-      <div class="iso-plate mm-inspector-plate" id="mm-inspector-plate" tabindex="0" role="button" aria-label="${escapeAttr(selExp.shortTitle)} in 3D-Simulation öffnen">
+      <div class="iso-plate mm-inspector-plate" id="mm-inspector-plate" tabindex="0" role="button" aria-label="${escapeAttr(selExp.shortTitle)} in Simulation öffnen">
         <div class="iso-plate-corners" aria-hidden="true">
-          <span class="iso-plate-corner" data-corner="fig">${getDomainFigCode(selExp.domain)}</span>
-          <span class="iso-plate-corner" data-corner="title">${escapeAttr((DOMAINS.find((d) => d.id === selExp.domain)?.code ?? selExp.domain).toUpperCase())}</span>
-          <span class="iso-plate-corner" data-corner="hint">TIPPEN · SIMULATION</span>
-          <span class="iso-plate-corner" data-corner="readout">${selectedLinks.length} LINKS</span>
+          <span class="iso-plate-corner" data-corner="hint">${escapeAttr(DOMAINS.find((d) => d.id === selExp.domain)?.title ?? '')}</span>
         </div>
         ${renderDomainAnatomySvg(selExp.domain, 'mm-inspector-anatomy-svg')}
       </div>
@@ -356,7 +353,7 @@ export function renderMindmapView(container: HTMLElement): void {
                   ? '<span class="badge badge-app"><span class="app-dot"></span> Anwendungsbeispiel</span>'
                   : isAbiturRelevant(selExp)
                     ? '<span class="badge badge-abi"><span class="abi-dot"></span> Abiturrelevant</span>'
-                    : '<span class="badge badge-ext"><span class="ext-dot"></span> Vertiefung (nicht abiturrelevant)</span>'
+                    : '<span class="badge badge-ext"><span class="ext-dot"></span> Vertiefung</span>'
           }
         </div>
         <h2 style="font-size:15px;font-weight:600;line-height:1.3;">${renderRichMath(selExp.title)}</h2>

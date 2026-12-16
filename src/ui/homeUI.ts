@@ -4,12 +4,11 @@ import {
   inferGradeFromDomain,
   isAbiturRelevant,
   isApplication,
-  isCapstone,
   isCareer,
   isFoundation,
   type DomainId,
 } from '../physics/curriculum/catalogTypes';
-import { DOMAIN_ACCENTS, PHYSICS_CONNECTORS } from '../physics/curriculum/connectors';
+import { DOMAIN_ACCENTS } from '../physics/curriculum/connectors';
 import { store } from '../state/store';
 import { renderLegalFooterHtml } from './legalUI';
 import {
@@ -112,9 +111,6 @@ export function renderHomeView(container: HTMLElement): void {
     stopHeroAnim = null;
   }
   const q = homeSearchQuery.trim().toLowerCase();
-  const appCount = EXPERIMENTS.filter(isApplication).length;
-  const capstoneCount = EXPERIMENTS.filter(isCapstone).length;
-  const foundCount = EXPERIMENTS.filter(isFoundation).length;
 
   const quickMatches = q
     ? EXPERIMENTS.filter((exp) => {
@@ -131,32 +127,22 @@ export function renderHomeView(container: HTMLElement): void {
         <section class="home-hero-anatomy">
           <div class="home-hero-major">
             <div class="home-hero-copy">
-              <span class="anatomy-kicker">INSTRUMENTEN-LABOR · OBERSTUFE</span>
               <h1>Physik Lab</h1>
-              <p class="home-lead">Interaktive 3D- &amp; 2D-Simulationen, Grundprinzipien, Komplettsysteme und Formelsammlung</p>
+              <p class="home-lead">Simulationen, Formeln und Zusammenhänge.</p>
             </div>
             <div class="home-hero-bottom">
               <div class="home-quick-actions">
-                <input id="home-search-input" class="search-input home-search-input" type="search" placeholder="Experiment, Formel oder Anwendung suchen" value="${escapeAttr(homeSearchQuery)}" />
+                <input id="home-search-input" class="search-input home-search-input" type="search" placeholder="Experiment oder Formel suchen" value="${escapeAttr(homeSearchQuery)}" />
                 <button class="icon-btn primary" id="home-open-topics">Themen (${EXPERIMENTS.length})</button>
                 <button class="icon-btn" id="home-open-formulas">Formeln (${ALL_FORMULAS.length})</button>
                 <button class="icon-btn" id="home-open-mindmap">Mindmap</button>
               </div>
-              <div class="home-hero-metrics">
-                <span>${DOMAINS.length} Fachbereiche</span>
-                <span>${EXPERIMENTS.length} Simulationen</span>
-                <span>${capstoneCount} Komplettsimulationen</span>
-                <span>${ALL_FORMULAS.length} Formeln</span>
-                <span>${PHYSICS_CONNECTORS.length} Verbindungen</span>
-              </div>
             </div>
           </div>
 
-          <div class="iso-plate home-hero-plate" id="home-hero-plate" tabindex="0" role="button" aria-label="Elektronenablenkröhre im Labor öffnen">
+          <div class="iso-plate home-hero-plate" id="home-hero-plate" tabindex="0" role="button" aria-label="Elektronenablenkröhre öffnen">
             <div class="iso-plate-corners" aria-hidden="true">
-              <span class="iso-plate-corner" data-corner="fig">FIG 01</span>
-              <span class="iso-plate-corner" data-corner="title">MESSBANK · ELEKTRONENSTRAHL</span>
-              <span class="iso-plate-corner" data-corner="hint">BEWEGEN · KLICK ZUM START</span>
+              <span class="iso-plate-corner" data-corner="hint">Elektronenablenkröhre</span>
               <span class="iso-plate-corner" data-corner="readout" id="hero-iso-readout">U = +186 V · y = +2,14 cm</span>
             </div>
             ${renderHomeHeroInstrumentSvg()}
@@ -211,18 +197,16 @@ export function renderHomeView(container: HTMLElement): void {
         <section class="home-domains-band">
           <div class="home-band-bar">
             <h2 class="section-heading">Fachbereiche</h2>
-            <button class="text-link-btn" id="home-grid-all">Alle ${EXPERIMENTS.length} Experimente →</button>
+            <button class="text-link-btn" id="home-grid-all">Alle ${EXPERIMENTS.length}</button>
           </div>
           <div class="home-domain-grid-calm">
-            ${DOMAINS.map((dom, idx) => {
+            ${DOMAINS.map((dom) => {
               const list = getExperimentsByDomain(dom.id);
               const coreCnt = list.filter((e) => !isApplication(e)).length;
               const appCnt = list.length - coreCnt;
               const accentHex = ACCENTS[DOMAIN_ACCENTS[dom.id]].hex;
-              const numLabel = String(idx + 1).padStart(2, '0');
               return `<article class="domain-card-calm domain-card-anatomy" data-home-domain-card="${dom.id}" tabindex="0" role="button" aria-label="${dom.title}: ${list.length} Simulationen öffnen" style="--dom-accent:${accentHex};">
                 <div class="domain-anatomy-stage">
-                  <span class="domain-fig-tag">FIG ${numLabel}</span>
                   ${renderDomainAnatomySvg(dom.id)}
                 </div>
                 <div class="domain-card-calm-body">
@@ -239,33 +223,6 @@ export function renderHomeView(container: HTMLElement): void {
             }).join('')}
           </div>
         </section>
-
-        <footer class="home-phi-footer">
-          <div class="home-mindmap-strip">
-            <span class="home-mindmap-strip-text">
-              <span class="capstone-dot"></span> ${capstoneCount} Komplettsimulationen (Gesamtsysteme aus mehreren Fachbereichen)
-            </span>
-            <button class="text-link-btn" id="home-open-capstones">Komplettsimulationen →</button>
-          </div>
-          <div class="home-mindmap-strip">
-            <span class="home-mindmap-strip-text">
-              <span class="abi-dot"></span> ${ALL_FORMULAS.length} Formeln mit Erklärungen, Herleitungen, WTR-Rechner &amp; Konstanten
-            </span>
-            <button class="text-link-btn" id="home-footer-formulas">Formeln &amp; Wissen →</button>
-          </div>
-          <div class="home-mindmap-strip">
-            <span class="home-mindmap-strip-text">
-              <span class="app-dot"></span> ${foundCount} Grundprinzipien &amp; ${appCount} Anwendungsbeispiele aus Technik &amp; Alltag
-            </span>
-            <button class="text-link-btn" id="home-open-foundations">Grundprinzipien →</button>
-          </div>
-          <div class="home-mindmap-strip">
-            <span class="home-mindmap-strip-text">
-              ${DOMAINS.length} Fachbereiche · ${PHYSICS_CONNECTORS.length} physikalische Verbindungen
-            </span>
-            <button class="text-link-btn" id="home-all-mindmap">Mindmap öffnen →</button>
-          </div>
-        </footer>
       </div>
       ${renderLegalFooterHtml()}
     </div>
@@ -330,42 +287,6 @@ export function renderHomeView(container: HTMLElement): void {
   });
   container.querySelector('#home-open-formulas')?.addEventListener('click', () => {
     store.update({ mode: 'formula', formulaScope: 'all', formulaTab: 'explain' });
-  });
-  container.querySelector('#home-footer-formulas')?.addEventListener('click', () => {
-    store.update({ mode: 'formula', formulaScope: 'all', formulaTab: 'explain' });
-  });
-  container.querySelector('#home-open-foundations')?.addEventListener('click', () => {
-    store.update({
-      mode: 'topics',
-      domainFilter: 'all',
-      subtopicFilter: 'all',
-      gradeFilter: 'all',
-      relevanceFilter: 'foundation',
-      librarySearch: '',
-    });
-  });
-  container.querySelector('#home-all-mindmap')?.addEventListener('click', () => {
-    store.update({ mode: 'mindmap' });
-  });
-  container.querySelector('#home-open-capstones')?.addEventListener('click', () => {
-    store.update({
-      mode: 'topics',
-      domainFilter: 'all',
-      subtopicFilter: 'all',
-      gradeFilter: 'all',
-      relevanceFilter: 'capstone',
-      librarySearch: '',
-    });
-  });
-  container.querySelector('#home-open-apps')?.addEventListener('click', () => {
-    store.update({
-      mode: 'topics',
-      domainFilter: 'all',
-      subtopicFilter: 'all',
-      gradeFilter: 'all',
-      relevanceFilter: 'application',
-      librarySearch: '',
-    });
   });
 
   container.querySelectorAll<HTMLButtonElement>('[data-home-exp]').forEach((btn) => {

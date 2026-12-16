@@ -22,7 +22,7 @@ import {
   solveFormulaForVariable,
 } from '../physics/cas/formulaEngine';
 import { store } from '../state/store';
-import { getDomainFigCode, renderDomainAnatomySvg, renderFormulaBenchSvg } from './anatomy/domainInstruments';
+import { renderDomainAnatomySvg, renderFormulaBenchSvg } from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { formatScientificGerman, katexToHtml, renderRichMath } from './katexHelper';
 import { renderLegalFooterHtml } from './legalUI';
@@ -84,7 +84,7 @@ function analyzeFormulaStructure(f: FormulaEntry): string[] {
     insights.push('Kubische Abhängigkeit ($x^3$): Schon eine Verdopplung verachtfacht den Wert (z. B. Strömungsleistung oder Kepler-Dritte-Potenz).');
   }
   if (rhs.includes('^4')) {
-    insights.push('Vierte Potenz ($T^4$): Extrem sensitive Abhängigkeit — doppelte Temperatur bedeutet 16-fache Strahlungsleistung.');
+    insights.push('Vierte Potenz ($T^4$): Doppelte Temperatur bedeutet 16-fache Strahlungsleistung.');
   }
   if (rhs.includes('\\sqrt')) {
     insights.push('Wurzel-Zusammenhang ($\\sqrt{\\dots}$): Um das Ergebnis zu verdoppeln, muss die Größe unter der Wurzel vervierfacht werden.');
@@ -93,7 +93,7 @@ function analyzeFormulaStructure(f: FormulaEntry): string[] {
     insights.push('Verhältnis / Bruch: Größen im Zähler wirken direkt proportional (größer $\\to$ größer), Größen im Nenner umgekehrt proportional (größer $\\to$ kleiner).');
   }
   if (rhs.includes('e^{-') || rhs.includes('e^{')) {
-    insights.push('Exponentieller Verlauf ($e^x$): Die Änderungsrate ist jederzeit proportional zum aktuellen Bestand — charakterisiert durch Zeitkonstante oder Halbwertszeit.');
+    insights.push('Exponentieller Verlauf ($e^x$): Die Änderungsrate ist jederzeit proportional zum aktuellen Bestand (Zeitkonstante oder Halbwertszeit).');
   }
   if (rhs.includes('\\sin') || rhs.includes('\\cos')) {
     insights.push('Winkel-/Schwingungsanteil ($\\sin / \\cos$): Bestimmt die wirksame Projektion oder periodische Phasenlage zwischen $0$ und Maximum.');
@@ -155,15 +155,12 @@ export function renderFormulaStudio(container: HTMLElement): void {
     <div class="fref-header">
       <div class="fref-header-brand">
         <div class="fref-header-anatomy" aria-hidden="true">${renderFormulaBenchSvg('fref-header-anatomy-svg')}</div>
-        <div>
-          <div class="fref-kicker">Formelsammlung &amp; Verstehen · ohne Simulation</div>
-          <h1 class="fref-title">Formeln &amp; Wissen</h1>
-        </div>
+        <h1 class="fref-title">Formeln</h1>
       </div>
       <div class="fref-header-right">
-        <span class="mono fref-counter">${filtered.length} von ${ALL_FORMULAS.length} Formeln</span>
-        <button class="icon-btn" id="fs-open-lab" title="Zugehörige interaktive Simulation öffnen">
-          In Simulation testen: ${escapeAttr(expSpec?.shortTitle ?? '')} →
+        <span class="mono fref-counter">${filtered.length} von ${ALL_FORMULAS.length}</span>
+        <button class="icon-btn" id="fs-open-lab" title="Zugehörige Simulation öffnen">
+          Zur Simulation: ${escapeAttr(expSpec?.shortTitle ?? '')}
         </button>
       </div>
     </div>
@@ -223,12 +220,9 @@ export function renderFormulaStudio(container: HTMLElement): void {
               <div class="formula-box fref-formula-display">${katexToHtml(selected.latex, true)}</div>
             </div>
 
-            <div class="iso-plate fref-anatomy-plate" id="fs-anatomy-plate" tabindex="0" role="button" aria-label="3D-Apparatur zu ${escapeAttr(expSpec?.shortTitle ?? selected.name)} in Simulation öffnen">
+            <div class="iso-plate fref-anatomy-plate" id="fs-anatomy-plate" tabindex="0" role="button" aria-label="${escapeAttr(expSpec?.shortTitle ?? selected.name)} in Simulation öffnen">
               <div class="iso-plate-corners" aria-hidden="true">
-                <span class="iso-plate-corner" data-corner="fig">${getDomainFigCode(selected.domain)}</span>
-                <span class="iso-plate-corner" data-corner="title">${escapeAttr(DOMAIN_SHORT[selected.domain].toUpperCase())}</span>
-                <span class="iso-plate-corner" data-corner="hint">TIPPEN · SIMULATION</span>
-                <span class="iso-plate-corner" data-corner="readout">${selected.variables.length} GRÖSSEN</span>
+                <span class="iso-plate-corner" data-corner="hint">${escapeAttr(expSpec?.shortTitle ?? DOMAIN_SHORT[selected.domain])}</span>
               </div>
               ${renderDomainAnatomySvg(selected.domain, 'fref-plate-anatomy-svg')}
             </div>
@@ -260,16 +254,16 @@ export function renderFormulaStudio(container: HTMLElement): void {
         </div>
 
         <div class="fref-subtabs">
-          <button class="fref-tab-btn ${activeTab === 'explain' ? 'active' : ''}" data-fs-tab="explain">Erklärung, Warum &amp; Herleitung</button>
-          <button class="fref-tab-btn ${activeTab === 'solve' ? 'active' : ''}" data-fs-tab="solve">Umstellen, WTR-Rechner &amp; Prüfen</button>
-          <button class="fref-tab-btn ${activeTab === 'constants' ? 'active' : ''}" data-fs-tab="constants">Naturkonstanten &amp; SI-Präfixe</button>
+          <button class="fref-tab-btn ${activeTab === 'explain' ? 'active' : ''}" data-fs-tab="explain">Herleitung</button>
+          <button class="fref-tab-btn ${activeTab === 'solve' ? 'active' : ''}" data-fs-tab="solve">Rechner &amp; Umstellen</button>
+          <button class="fref-tab-btn ${activeTab === 'constants' ? 'active' : ''}" data-fs-tab="constants">Konstanten</button>
         </div>
 
         ${
           activeTab === 'explain'
             ? `
           <div class="studio-surface">
-            <div class="card-label">Warum ist diese Formel so? — Physikalische Intuition</div>
+            <div class="card-label">Physikalische Bedeutung</div>
             ${
               expSpec
                 ? `<p class="fref-prose">${renderRichMath(expSpec.understand.summary)}</p>

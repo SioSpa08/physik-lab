@@ -16,7 +16,7 @@ import {
 import { DOMAIN_ACCENTS } from '../physics/curriculum/connectors';
 import { store, type TopicSubTab } from '../state/store';
 import { escapeAttr, setSafeHtml } from './domSafe';
-import { getDomainFigCode, renderDomainAnatomySvg } from './anatomy/domainInstruments';
+import { renderDomainAnatomySvg } from './anatomy/domainInstruments';
 import { katexToHtml, renderRichMath } from './katexHelper';
 import { renderLegalFooterHtml } from './legalUI';
 import { renderExperimentThumbnailSvg } from './simThumbnails';
@@ -44,7 +44,6 @@ function renderExperimentCard(exp: ExperimentSpec): string {
   return `
     <article class="sim-card ${capstone ? 'is-capstone' : app ? 'is-application' : abi ? '' : 'is-extension'}" data-open-exp="${exp.id}" tabindex="0" role="button" aria-label="${escapeAttr(exp.shortTitle)} öffnen" style="--dom-accent:${acc};">
       <div class="sim-card-thumb" style="border-top:2px solid ${acc};">
-        <span class="sim-fig-index" aria-hidden="true">FIG ${String(EXPERIMENTS.indexOf(exp) + 1).padStart(3, '0')}</span>
         ${renderExperimentThumbnailSvg(exp.id)}
         <div class="sim-card-thumb-badges">
           ${
@@ -217,15 +216,10 @@ export function renderTopicsLibrary(container: HTMLElement): void {
       ? `
         <section class="library-domain-anatomy-hero" style="--dom-accent:${domAcc};">
           <div class="library-domain-anatomy-copy">
-            <span class="anatomy-kicker">${getDomainFigCode(domain)} · FACHBEREICH</span>
             <h2>${domMeta.title}</h2>
             <p class="library-domain-anatomy-sub">${groups.map(cleanTopicGroupLabel).join(' · ')}</p>
           </div>
           <div class="iso-plate library-domain-anatomy-plate" aria-hidden="true">
-            <div class="iso-plate-corners">
-              <span class="iso-plate-corner" data-corner="fig">${getDomainFigCode(domain)}</span>
-              <span class="iso-plate-corner" data-corner="readout">${filtered.length} SIM</span>
-            </div>
             ${renderDomainAnatomySvg(domain, 'library-domain-plate-svg')}
           </div>
         </section>
@@ -253,7 +247,6 @@ export function renderTopicsLibrary(container: HTMLElement): void {
               <div class="library-app-head-left">
                 <span class="app-dot"></span>
                 <h2>Anwendungsbeispiele</h2>
-                <span class="library-app-sub">Technik &amp; Alltag</span>
               </div>
               <span class="mono library-subgroup-count">${appItems.length}</span>
             </div>
@@ -291,7 +284,7 @@ export function renderTopicsLibrary(container: HTMLElement): void {
               ? `<div class="library-app-subsection">
                   <div class="library-app-inline-head">
                     <span class="app-dot"></span>
-                    <span>Anwendungsbeispiele — ${dom.title}</span>
+                    <span>Anwendungsbeispiele (${dom.title})</span>
                     <span class="mono library-subgroup-count">${appExps.length}</span>
                   </div>
                   ${renderItemsGrid(appExps)}
