@@ -1843,8 +1843,6 @@ export function createCapTrainRuntime(): ExperimentRuntime {
   let histV: Array<[number, number]> = [[0, 0]];
   let lastAction = 'accel';
 
-  const MASS_KG = 450000; // 450 t 8-car ICE-3 (BR 407)
-  const MAX_POWER_W = 8_000_000; // 8 MW traction
   const MAX_TRACT_N = 300_000; // 300 kN starting tractive effort (wheel-rail μ≈0.18 on driven axles)
 
   const evalDragRollN = (v: number, headwindKmh: number) => {
@@ -1857,9 +1855,12 @@ export function createCapTrainRuntime(): ExperimentRuntime {
 
   const getCfg = (params: ParamValues) => {
     const rawA = str(params, 'driveAction', 'accel');
-    const driveAction: 'accel' | 'cruise' | 'curve' | 'brake' =
-      rawA === 'cruise' || rawA === 'curve' || rawA === 'brake' ? rawA : 'accel';
-    const vTargetKmh = Math.max(60, Math.min(330, num(params, 'vTargetKmh', 300)));
+    const driveAction: 'accel' | 'cruise' | 'curve' | 'brake' | 'manual' =
+      rawA === 'cruise' || rawA === 'curve' || rawA === 'brake' || rawA === 'manual' ? rawA : 'accel';
+    const throttlePct = Math.max(-100, Math.min(100, num(params, 'throttlePct', 45)));
+    const massKg = Math.max(200, Math.min(900, num(params, 'massT', 450))) * 1000;
+    const maxPowerW = Math.max(2, Math.min(16, num(params, 'powerMw', 8))) * 1_000_000;
+    const vTargetKmh = Math.max(60, Math.min(450, num(params, 'vTargetKmh', 300)));
     const gradePct = Math.max(-4, Math.min(4, num(params, 'gradePct', 0)));
     const curveRadiusM = Math.max(400, Math.min(4500, num(params, 'curveRadiusM', 1800)));
     const cantMm = Math.max(0, Math.min(180, num(params, 'cantMm', 130))); // Gleisüberhöhung (max 160-180 mm)
@@ -1869,21 +1870,40 @@ export function createCapTrainRuntime(): ExperimentRuntime {
     const showFlow = bool(params, 'showFlow', true);
     const rawMed = str(params, 'fluidMedium', 'air');
     const fluidMedium = rawMed === 'water' || rawMed === 'helium' || rawMed === 'oil' || rawMed === 'co2' ? rawMed : 'air';
-    const rawVis = str(params, 'visMode', 'dye');
-    const visMode = rawVis === 'vorticity' || rawVis === 'speed' || rawVis === 'pressure' ? rawVis : 'dye';
+    const rawStyle = str(params, 'flowStyle', 'streamlines');
+    const flowStyle: 'streamlines' | 'vortices' | 'dense' =
+      rawStyle === 'vortices' || rawStyle === 'dense' ? rawStyle : 'streamlines';
     const turbulence = Math.max(0, Math.min(22, num(params, 'turbulence', 6.5)));
     const rhoMap: Record<string, number> = { air: 1.225, water: 998, helium: 0.178, oil: 870, co2: 1.98 };
     const rhoRatio = Math.min(25, (rhoMap[fluidMedium] ?? 1.225) / 1.225);
     // Standard gauge 1435 mm -> track center 1500 mm; max comfort lateral accel 0.65 m/s^2
     const aLatMax = CONST.g * (cantMm / 1500) + 0.65;
     const vCurveMaxKmh = Math.sqrt(curveRadiusM * aLatMax) * 3.6;
-    return { driveAction, vTargetKmh, gradePct, curveRadiusM, cantMm, headwindKmh, eddyBrakeOn, cwFactor, showFlow, fluidMedium, visMode, turbulence, rhoRatio, vCurveMaxKmh };
+    return {
+      driveAction,
+      throttlePct,
+      massKg,
+      maxPowerW,
+      vTargetKmh,
+      gradePct,
+      curveRadiusM,
+      cantMm,
+      headwindKmh,
+      eddyBrakeOn,
+      cwFactor,
+      showFlow,
+      fluidMedium,
+      flowStyle,
+      turbulence,
+      rhoRatio,
+      vCurveMaxKmh,
+    };
   };
 
   const computeForces = (v: number, cfg: ReturnType<typeof getCfg>) => {
     const { fRollN, fAeroN: baseAeroN } = evalDragRollN(v, cfg.headwindKmh);
     const fAeroN = baseAeroN * (cfg.cwFactor / 0.26) * cfg.rhoRatio;
-    const fGradeN = MASS_KG * CONST.g * (cfg.gradePct / 100);
+    const fGradeN = cfg.massKg * CONST.g * (cfg.gradePct / 100);
     let fTractionN = 0;
     let fEddyN = 0;
     let fMechBrakeN = 0;
@@ -1898,11 +1918,25 @@ export function createCapTrainRuntime(): ExperimentRuntime {
         fTractionN = -fRegenN; // negative traction = regen feed-back to catenary!
         pElectricMw = -(fRegenN * v * 0.85) / 1e6;
       }
+    } else if (cfg.driveAction === 'manual') {
+      const thr = cfg.throttlePct / 100;
+      if (thr > 0.01) {
+        const availTract = Math.min(MAX_TRACT_N, cfg.maxPowerW / Math.max(5, v));
+        fTractionN = availTract * thr;
+        pElectricMw = (fTractionN * v) / 0.9e6;
+      } else if (thr < -0.01 && v > 0.15) {
+        const brk = -thr;
+        const fRegenN = Math.min(140_000, v > 4 ? (4_800_000 / v) : 35_000 * v) * brk;
+        fEddyN = cfg.eddyBrakeOn ? Math.min(165_000, 2600 * v * Math.exp(-v / 140) + 90_000 * Math.min(1, v / 25)) * brk : 0;
+        fMechBrakeN = 185_000 * brk;
+        fTractionN = -fRegenN;
+        pElectricMw = -(fRegenN * v * 0.85) / 1e6;
+      }
     } else {
       const vTargetMs = cfg.vTargetKmh / 3.6;
       const errV = vTargetMs - v;
       if (errV > 0.3) {
-        const availTract = Math.min(MAX_TRACT_N, MAX_POWER_W / Math.max(5, v));
+        const availTract = Math.min(MAX_TRACT_N, cfg.maxPowerW / Math.max(5, v));
         fTractionN = cfg.driveAction === 'accel' ? availTract : Math.min(availTract, fRollN + fAeroN + fGradeN + errV * 45_000);
       } else if (errV < -0.5) {
         // Gentle regenerative speed holding
@@ -1914,7 +1948,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
     }
 
     const netN = fTractionN - fRollN - fAeroN - fGradeN - fEddyN - fMechBrakeN;
-    return { fTractionN, fRollN, fAeroN, fGradeN, fEddyN, fMechBrakeN, pElectricMw, aMs2: netN / MASS_KG };
+    return { fTractionN, fRollN, fAeroN, fGradeN, fEddyN, fMechBrakeN, pElectricMw, aMs2: netN / cfg.massKg };
   };
 
   return {
@@ -1960,8 +1994,10 @@ export function createCapTrainRuntime(): ExperimentRuntime {
       const cfg = getCfg(params);
       const f = computeForces(vMs, cfg);
       const vKmh = vMs * 3.6;
-      const phase: 'accel' | 'cruise' | 'curve' | 'brake' | 'stopped' =
-        cfg.driveAction === 'brake' && vMs <= 0.1 ? 'stopped' : cfg.driveAction;
+      const phase: 'accel' | 'cruise' | 'curve' | 'brake' | 'manual' | 'stopped' =
+        (cfg.driveAction === 'brake' || (cfg.driveAction === 'manual' && cfg.throttlePct < 0)) && vMs <= 0.1
+          ? 'stopped'
+          : cfg.driveAction;
       const curveOverSpeed = cfg.driveAction === 'curve' && vKmh > cfg.vCurveMaxKmh;
 
       const vRelMs = Math.max(8, vMs + cfg.headwindKmh / 3.6);
@@ -1969,51 +2005,100 @@ export function createCapTrainRuntime(): ExperimentRuntime {
       const trails: Trail3D[] = [];
 
       if (cfg.showFlow) {
+        const turbScale = 0.45 + (cfg.turbulence / 22) * 1.15;
         const sampleTrainFlow = (x: number, y0: number, z0: number): Vec3 => {
           const dxNose = x - 7.6;
           const upDecay = x > 7.6 ? Math.exp(-(dxNose * dxNose) / 10.24) : 0;
           const noseEnv = x <= 7.6 && x >= -21.7 ? Math.pow(Math.min(1, (7.6 - x) / 6.4), 0.58) : 0;
           const wakeEnv = x < -21.2 ? Math.min(1, (-21.2 - x) / 3.8) : 0;
-          const wakeAmp = wakeEnv * (0.12 + (cfg.cwFactor - 0.18) * 0.95);
-          const wakeFreq = 0.22 * vRelMs;
-          const wakeY = wakeAmp * Math.sin(x * 0.75 + t * wakeFreq + z0 * 0.9);
-          const wakeZ = wakeAmp * 0.85 * Math.cos(x * 0.65 + t * wakeFreq + y0 * 0.8);
+          const wakeAmp = wakeEnv * turbScale * (0.14 + (cfg.cwFactor - 0.18) * 1.15);
+          const wakeFreq = 0.24 * vRelMs;
+          const wakeY = wakeAmp * Math.sin(x * 0.78 + t * wakeFreq + z0 * 0.95);
+          const wakeZ = wakeAmp * 0.9 * Math.cos(x * 0.68 + t * wakeFreq + y0 * 0.82);
 
           const centerWeight = Math.exp(-(z0 * z0) / 1.85);
-          const pantoBump = x < -11.0 && x > -14.8 ? 0.75 * Math.exp(-Math.pow((x + 12.9) / 1.2, 2)) * centerWeight : 0;
+          const pantoBump = x < -11.0 && x > -14.8 ? 0.78 * Math.exp(-Math.pow((x + 12.9) / 1.2, 2)) * centerWeight : 0;
           const minRoofY = 0.85 + 3.28 * noseEnv * centerWeight + pantoBump;
-          const y = Math.max(0.45, y0 + upDecay * 0.55 * centerWeight + Math.max(0, minRoofY - y0) + wakeY);
+          const y = Math.max(0.42, y0 + upDecay * 0.58 * centerWeight + Math.max(0, minRoofY - y0) + wakeY);
 
-          const sideEnv = x <= 7.6 && x >= -21.7 ? 1.62 * noseEnv * Math.exp(-Math.pow((y0 - 2.2) / 1.9, 2)) : 0;
+          const sideEnv = x <= 7.6 && x >= -21.7 ? 1.66 * noseEnv * Math.exp(-Math.pow((y0 - 2.2) / 1.9, 2)) : 0;
           const zSign = z0 === 0 ? 0 : Math.sign(z0);
-          const z = z0 + zSign * (upDecay * 0.42 + Math.max(0, sideEnv - Math.abs(z0)) * 0.95) + wakeZ;
+          const z = z0 + zSign * (upDecay * 0.44 + Math.max(0, sideEnv - Math.abs(z0)) * 0.95) + wakeZ;
           return [x, y, z];
         };
 
-        // 8 subtle side-flank 3D streamlines complementing the WebGL2 GPU Navier-Stokes center-plane CFD
-        const sideSpecs: Array<{ y0: number; z0: number; accent: 'electron' | 'magnetic' }> = [
-          { y0: 1.4, z0: -1.65, accent: 'magnetic' },
-          { y0: 1.4, z0: 1.65, accent: 'magnetic' },
-          { y0: 2.5, z0: -1.65, accent: 'electron' },
-          { y0: 2.5, z0: 1.65, accent: 'electron' },
-          { y0: 1.8, z0: -2.25, accent: 'magnetic' },
-          { y0: 1.8, z0: 2.25, accent: 'magnetic' },
-          { y0: 3.1, z0: -2.25, accent: 'electron' },
-          { y0: 3.1, z0: 2.25, accent: 'electron' },
+        // True volumetric 3D streamline lattice: roof crest, upper/lower flanks, underbody & wake vortices
+        const streamSpecs: Array<{ y0: number; z0: number; accent: 'electron' | 'magnetic' | 'lorentz' }> = [
+          // Centerline & roof-crest layers
+          { y0: 1.5, z0: 0, accent: 'lorentz' },
+          { y0: 2.6, z0: 0, accent: 'electron' },
+          { y0: 3.7, z0: 0, accent: 'electron' },
+          { y0: 4.5, z0: 0, accent: 'magnetic' },
+          { y0: 2.8, z0: -0.65, accent: 'electron' },
+          { y0: 2.8, z0: 0.65, accent: 'electron' },
+          { y0: 3.9, z0: -0.65, accent: 'magnetic' },
+          { y0: 3.9, z0: 0.65, accent: 'magnetic' },
+          // Both flanks (left & right)
+          { y0: 1.2, z0: -1.45, accent: 'magnetic' },
+          { y0: 1.2, z0: 1.45, accent: 'magnetic' },
+          { y0: 2.2, z0: -1.45, accent: 'electron' },
+          { y0: 2.2, z0: 1.45, accent: 'electron' },
+          { y0: 3.2, z0: -1.45, accent: 'electron' },
+          { y0: 3.2, z0: 1.45, accent: 'electron' },
+          { y0: 1.7, z0: -2.05, accent: 'magnetic' },
+          { y0: 1.7, z0: 2.05, accent: 'magnetic' },
+          { y0: 2.9, z0: -2.05, accent: 'electron' },
+          { y0: 2.9, z0: 2.05, accent: 'electron' },
+          // Outer laminar envelope & underbody
+          { y0: 0.65, z0: -0.95, accent: 'magnetic' },
+          { y0: 0.65, z0: 0.95, accent: 'magnetic' },
+          { y0: 2.3, z0: -2.65, accent: 'magnetic' },
+          { y0: 2.3, z0: 2.65, accent: 'magnetic' },
+          { y0: 4.8, z0: -1.35, accent: 'magnetic' },
+          { y0: 4.8, z0: 1.35, accent: 'magnetic' },
         ];
-        sideSpecs.forEach((sp, idx) => {
+        const activeStreams = cfg.flowStyle === 'dense' ? streamSpecs : streamSpecs.slice(0, 18);
+        activeStreams.forEach((sp, idx) => {
           const pts: Vec3[] = [];
-          for (let s = 0; s <= 32; s++) {
-            const x = 12.5 - (s / 32) * 37.5;
+          const steps = 34;
+          for (let s = 0; s <= steps; s++) {
+            const x = 12.5 - (s / steps) * 37.5;
             pts.push(sampleTrainFlow(x, sp.y0, sp.z0));
           }
           trails.push({
             id: `wind-stream-${idx}`,
             points: pts,
-            accent: sp.accent,
+            accent: cfg.flowStyle === 'vortices' && idx % 3 === 0 ? 'lorentz' : sp.accent,
             layer: 'fieldVectors',
           });
         });
+
+        // 54 animated 3D volumetric airflow streak ribbons oriented along local 3D flow tangent
+        const particleCount = cfg.flowStyle === 'dense' ? 54 : 38;
+        const flowSpeedVis = Math.max(8, vRelMs * 0.45);
+        for (let p = 0; p < particleCount; p++) {
+          const sp = streamSpecs[p % streamSpecs.length];
+          const phaseOffset = (p * 37.5) / particleCount;
+          const x = 12.5 - ((t * flowSpeedVis + phaseOffset) % 37.5);
+          const p0 = sampleTrainFlow(x, sp.y0, sp.z0);
+          const p1 = sampleTrainFlow(x - 0.55, sp.y0, sp.z0);
+          const dx = p1[0] - p0[0];
+          const dy = p1[1] - p0[1];
+          const dz = p1[2] - p0[2];
+          const yaw = Math.atan2(-dz, Math.abs(dx) + 1e-4);
+          const pitch = Math.atan2(dy, Math.hypot(dx, dz) + 1e-4);
+          const nearNose = x > 3.5 && x < 8.5 && Math.abs(sp.z0) < 1.3;
+          const mat = nearNose ? 'glow:lorentz' : sp.accent === 'electron' ? 'glow:electron' : 'glow:magnetic';
+          bodies.push({
+            id: `wind-streak-${p}`,
+            kind: 'box',
+            position: p0,
+            rotation: [0, yaw, pitch],
+            scale: [0.85 + (vRelMs / 100) * 0.65, 0.045, 0.045],
+            material: mat,
+            layer: 'fieldVectors',
+          });
+        }
 
         const qDyn = 0.5 * 1.225 * vRelMs * vRelMs;
         const stagR = Math.min(0.95, 0.38 + Math.sqrt(qDyn) * 0.005);
@@ -2173,11 +2258,6 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           pElectricMw: f.pElectricMw,
           vCurveMaxKmh: cfg.vCurveMaxKmh,
           curveOverSpeed: curveOverSpeed ? 1 : 0,
-          cfdShowFlow: cfg.showFlow ? 1 : 0,
-          cfdFlowSpeed: Math.max(0.45, Math.min(1.9, vRelMs / 55)),
-          cfdTurbulence: cfg.turbulence,
-          cfdCw: cfg.cwFactor,
-          cfdVisModeIndex: cfg.visMode === 'vorticity' ? 1 : cfg.visMode === 'speed' ? 2 : cfg.visMode === 'pressure' ? 3 : 0,
         },
       };
     },
@@ -2196,20 +2276,20 @@ export function createCapCarHighwayRuntime(): ExperimentRuntime {
   let histV: Array<[number, number]> = [[0, 0]];
   let lastScenario = 'highway';
 
-  const MASS_KG = 1650;
-  const CW_A = 0.62; // cW=0.27 * A=2.3 m²
-
   const getCfg = (params: ParamValues) => {
     const rawS = str(params, 'scenario', 'highway');
-    const scenario: 'highway' | 'curve' | 'emergency' =
-      rawS === 'curve' || rawS === 'emergency' ? rawS : 'highway';
+    const scenario: 'highway' | 'curve' | 'emergency' | 'manual' =
+      rawS === 'curve' || rawS === 'emergency' || rawS === 'manual' ? rawS : 'highway';
     const rawSurf = str(params, 'surface', 'dry');
     const surface: 'dry' | 'wet' | 'ice' = rawSurf === 'wet' || rawSurf === 'ice' ? rawSurf : 'dry';
-    const vTargetKmh = Math.max(30, Math.min(250, num(params, 'vTargetKmh', scenario === 'curve' ? 115 : 180)));
+    const throttlePct = Math.max(-100, Math.min(100, num(params, 'throttlePct', 35)));
+    const massKg = Math.max(900, Math.min(3000, num(params, 'massKg', 1650)));
+    const cwA = Math.max(0.35, Math.min(1.4, num(params, 'cwA', 0.62)));
+    const vTargetKmh = Math.max(30, Math.min(320, num(params, 'vTargetKmh', scenario === 'curve' ? 115 : 180)));
     const curveRadiusM = Math.max(40, Math.min(400, num(params, 'curveRadiusM', 120)));
     const bankDeg = Math.max(0, Math.min(18, num(params, 'bankDeg', 4)));
     const tirePressBar = Math.max(1.6, Math.min(3.2, num(params, 'tirePressBar', 2.4)));
-    const powerKw = Math.max(75, Math.min(400, num(params, 'powerKw', 180)));
+    const powerKw = Math.max(50, Math.min(750, num(params, 'powerKw', 180)));
 
     const muBase = surface === 'dry' ? 0.96 : surface === 'wet' ? 0.56 : 0.16;
     // NASA / Horne aquaplaning speed formula: v_aqua [km/h] ≈ 63.4 * sqrt(p_bar)
@@ -2220,7 +2300,7 @@ export function createCapCarHighwayRuntime(): ExperimentRuntime {
     const vCurveMaxMs = Math.sqrt((curveRadiusM * CONST.g * (tanB + muBase)) / Math.max(0.15, 1 - muBase * tanB));
     const vCurveMaxKmh = vCurveMaxMs * 3.6;
 
-    return { scenario, surface, vTargetKmh, curveRadiusM, bankDeg, tirePressBar, powerKw, muBase, vAquaKmh, vCurveMaxKmh, bankRad };
+    return { scenario, surface, throttlePct, massKg, cwA, vTargetKmh, curveRadiusM, bankDeg, tirePressBar, powerKw, muBase, vAquaKmh, vCurveMaxKmh, bankRad };
   };
 
   return {
@@ -2237,9 +2317,11 @@ export function createCapCarHighwayRuntime(): ExperimentRuntime {
       const cfg = getCfg(params);
       if (cfg.scenario !== lastScenario) {
         lastScenario = cfg.scenario;
-        distM = 0;
-        vMs = cfg.scenario === 'highway' ? 0 : cfg.vTargetKmh / 3.6;
-        discTempC = 45;
+        if (cfg.scenario !== 'manual') {
+          distM = 0;
+          vMs = cfg.scenario === 'highway' ? 0 : cfg.vTargetKmh / 3.6;
+          discTempC = 45;
+        }
       }
       const sub = 6;
       const h = Math.min(0.05, dt) / sub;
@@ -2247,19 +2329,34 @@ export function createCapCarHighwayRuntime(): ExperimentRuntime {
         const vKmhNow = vMs * 3.6;
         const aqua = cfg.surface === 'wet' && vKmhNow >= cfg.vAquaKmh;
         const muEff = aqua ? 0.12 : cfg.muBase;
-        const fDragN = 0.5 * 1.225 * CW_A * vMs * vMs;
-        const fRollN = 0.012 * MASS_KG * CONST.g;
+        const fDragN = 0.5 * 1.225 * cfg.cwA * vMs * vMs;
+        const fRollN = 0.012 * cfg.massKg * CONST.g;
         let aMs2 = 0;
 
         if (cfg.scenario === 'emergency') {
           if (vMs > 0.08) {
             const fade = discTempC > 540 ? 0.72 : 1.0;
-            const fBrakeN = muEff * MASS_KG * CONST.g * fade;
-            aMs2 = -(fBrakeN + fDragN + fRollN) / MASS_KG;
+            const fBrakeN = muEff * cfg.massKg * CONST.g * fade;
+            aMs2 = -(fBrakeN + fDragN + fRollN) / cfg.massKg;
             const brakePowerW = fBrakeN * vMs;
             discTempC += (brakePowerW / (460 * 18) - (discTempC - 35) * 0.015) * h;
           } else {
             vMs = 0;
+          }
+        } else if (cfg.scenario === 'manual') {
+          const thr = cfg.throttlePct / 100;
+          if (thr > 0.01) {
+            const fDriveMax = Math.min(muEff * cfg.massKg * CONST.g * 0.65, (cfg.powerKw * 1000) / Math.max(4, vMs));
+            aMs2 = (fDriveMax * thr - fDragN - fRollN) / cfg.massKg;
+            discTempC = Math.max(40, discTempC - (discTempC - 40) * 0.04 * h);
+          } else if (thr < -0.01 && vMs > 0.08) {
+            const fade = discTempC > 540 ? 0.72 : 1.0;
+            const fBrakeN = muEff * cfg.massKg * CONST.g * fade * (-thr);
+            aMs2 = -(fBrakeN + fDragN + fRollN) / cfg.massKg;
+            discTempC += ((fBrakeN * vMs) / (460 * 18) - (discTempC - 35) * 0.015) * h;
+          } else {
+            aMs2 = vMs > 0.02 ? -(fDragN + fRollN) / cfg.massKg : 0;
+            discTempC = Math.max(40, discTempC - (discTempC - 40) * 0.04 * h);
           }
         } else if (cfg.scenario === 'curve') {
           const targetMs = cfg.vTargetKmh / 3.6;
@@ -2267,9 +2364,9 @@ export function createCapCarHighwayRuntime(): ExperimentRuntime {
         } else {
           // Highway acceleration to vTargetKmh limited by power P/v & tire grip
           const targetMs = cfg.vTargetKmh / 3.6;
-          const fDriveMax = Math.min(muEff * MASS_KG * CONST.g * 0.65, (cfg.powerKw * 1000) / Math.max(4, vMs));
+          const fDriveMax = Math.min(muEff * cfg.massKg * CONST.g * 0.65, (cfg.powerKw * 1000) / Math.max(4, vMs));
           if (vMs < targetMs - 0.2) {
-            aMs2 = (fDriveMax - fDragN - fRollN) / MASS_KG;
+            aMs2 = (fDriveMax - fDragN - fRollN) / cfg.massKg;
           } else {
             aMs2 = Math.max(-4, (targetMs - vMs) * 1.4);
           }
@@ -2290,18 +2387,30 @@ export function createCapCarHighwayRuntime(): ExperimentRuntime {
       const vKmh = vMs * 3.6;
       const aquaplaning = cfg.surface === 'wet' && vKmh >= cfg.vAquaKmh;
       const muEff = aquaplaning ? 0.12 : cfg.muBase;
-      const fDragN = 0.5 * 1.225 * CW_A * vMs * vMs;
-      const fDriveN = cfg.scenario === 'highway' ? Math.min(muEff * MASS_KG * CONST.g * 0.65, (cfg.powerKw * 1000) / Math.max(4, vMs)) : 0;
-      const fBrakeN = cfg.scenario === 'emergency' && vMs > 0.1 ? muEff * MASS_KG * CONST.g : 0;
-      const fCentripetalN = cfg.scenario === 'curve' ? (MASS_KG * vMs * vMs) / cfg.curveRadiusM : 0;
-      const fGripMaxN = muEff * MASS_KG * CONST.g;
+      const fDragN = 0.5 * 1.225 * cfg.cwA * vMs * vMs;
+      const fDriveN =
+        cfg.scenario === 'highway'
+          ? Math.min(muEff * cfg.massKg * CONST.g * 0.65, (cfg.powerKw * 1000) / Math.max(4, vMs))
+          : cfg.scenario === 'manual' && cfg.throttlePct > 0
+            ? Math.min(muEff * cfg.massKg * CONST.g * 0.65, (cfg.powerKw * 1000) / Math.max(4, vMs)) * (cfg.throttlePct / 100)
+            : 0;
+      const fBrakeN =
+        cfg.scenario === 'emergency' && vMs > 0.1
+          ? muEff * cfg.massKg * CONST.g
+          : cfg.scenario === 'manual' && cfg.throttlePct < 0 && vMs > 0.1
+            ? muEff * cfg.massKg * CONST.g * (-cfg.throttlePct / 100)
+            : 0;
+      const fCentripetalN = cfg.scenario === 'curve' ? (cfg.massKg * vMs * vMs) / cfg.curveRadiusM : 0;
+      const fGripMaxN = muEff * cfg.massKg * CONST.g;
       const skidding = cfg.scenario === 'curve' && (vKmh > cfg.vCurveMaxKmh || aquaplaning);
       const aMs2 =
-        cfg.scenario === 'emergency' && vMs > 0.1
-          ? -(fBrakeN + fDragN) / MASS_KG
-          : cfg.scenario === 'highway'
-            ? Math.max(0, (fDriveN - fDragN - 0.012 * MASS_KG * CONST.g) / MASS_KG)
-            : 0;
+        fBrakeN > 0
+          ? -(fBrakeN + fDragN) / cfg.massKg
+          : fDriveN > 0
+            ? (fDriveN - fDragN - 0.012 * cfg.massKg * CONST.g) / cfg.massKg
+            : cfg.scenario === 'manual' && vMs > 0.02
+              ? -(fDragN + 0.012 * cfg.massKg * CONST.g) / cfg.massKg
+              : 0;
       const stopDistM = (vMs * vMs) / Math.max(0.5, 2 * muEff * CONST.g);
 
       // Braking distance vs speed curve for plot

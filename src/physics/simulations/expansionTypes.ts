@@ -523,7 +523,7 @@ export type Expansion2DSpec = {
     time: number;
   };
   capTrain?: {
-    phase: 'accel' | 'cruise' | 'curve' | 'brake' | 'stopped';
+    phase: 'accel' | 'cruise' | 'curve' | 'brake' | 'manual' | 'stopped';
     vKmh: number;
     vTargetKmh: number;
     distM: number;
@@ -543,7 +543,7 @@ export type Expansion2DSpec = {
     time: number;
   };
   capCarHighway?: {
-    scenario: 'highway' | 'curve' | 'emergency';
+    scenario: 'highway' | 'curve' | 'emergency' | 'manual';
     surface: 'dry' | 'wet' | 'ice';
     vKmh: number;
     aMs2: number;

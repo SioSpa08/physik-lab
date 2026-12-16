@@ -89,10 +89,6 @@ export class SnapshotRenderer {
   private readonly rayNdc = new THREE.Vector2();
 
   private waveMesh: THREE.Mesh | null = null;
-  private cfdMesh: THREE.Mesh | null = null;
-  private cfdTexture: THREE.CanvasTexture | null = null;
-  private gpuFluidMod: typeof import('../vis2d/gpuFluid2d') | null = null;
-  private gpuFluidPromise: Promise<void> | null = null;
   private waveSig = '';
   private readonly upAxis = new THREE.Vector3(0, 1, 0);
   private readonly tmpDir = new THREE.Vector3();
@@ -789,50 +785,6 @@ export class SnapshotRenderer {
         if (fx) fx.visible = fEddyKn > 5;
       }
     }
-    if (snapshot.experimentId === 'cap-highspeed-train' && snapshot.metrics.cfdShowFlow === 1) {
-      if (!this.gpuFluidMod && !this.gpuFluidPromise) {
-        this.gpuFluidPromise = import('../vis2d/gpuFluid2d').then((m) => {
-          this.gpuFluidMod = m;
-        });
-      }
-      if (this.gpuFluidMod) {
-        const visIdx = Number(snapshot.metrics.cfdVisModeIndex ?? 0);
-        const visMode: 'dye' | 'vorticity' | 'speed' | 'pressure' =
-          visIdx === 1 ? 'vorticity' : visIdx === 2 ? 'speed' : visIdx === 3 ? 'pressure' : 'dye';
-        const gpuCanvas = this.gpuFluidMod.renderGpuFluid2D({
-          obstacle: { kind: 'trainSide', cwFactor: Number(snapshot.metrics.cfdCw ?? 0.26) },
-          flowSpeed: Number(snapshot.metrics.cfdFlowSpeed ?? 1.0),
-          vorticity: Number(snapshot.metrics.cfdTurbulence ?? 6.5),
-          visMode,
-          lightTheme: false,
-          simKey: 'cap-train-side',
-        });
-        if (gpuCanvas) {
-          if (!this.cfdTexture || this.cfdTexture.image !== gpuCanvas) {
-            this.cfdTexture?.dispose();
-            this.cfdTexture = new THREE.CanvasTexture(gpuCanvas);
-            this.cfdTexture.wrapS = THREE.RepeatWrapping;
-            this.cfdTexture.repeat.set(-1, 1);
-            this.cfdTexture.offset.set(1, 0);
-            if (!this.cfdMesh) {
-              const geom = new THREE.PlaneGeometry(38.5, 7.04);
-              const mat = this.materials.createCfdPlaneMaterial(this.cfdTexture);
-              this.cfdMesh = new THREE.Mesh(geom, mat);
-              this.cfdMesh.position.set(-6.75, 3.68, 0);
-              this.cfdMesh.renderOrder = 3;
-              this.root.add(this.cfdMesh);
-            } else {
-              (this.cfdMesh.material as THREE.MeshBasicMaterial).map = this.cfdTexture;
-              (this.cfdMesh.material as THREE.MeshBasicMaterial).needsUpdate = true;
-            }
-          }
-          this.cfdTexture.needsUpdate = true;
-          if (this.cfdMesh) this.cfdMesh.visible = true;
-        }
-      }
-    } else if (this.cfdMesh) {
-      this.cfdMesh.visible = false;
-    }
     heroGroup.traverse((obj) => {
       if (obj instanceof THREE.Mesh && !obj.userData.isEmissiveHero) {
         const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
@@ -854,11 +806,6 @@ export class SnapshotRenderer {
     for (const line of this.linePool.values()) line.geometry.dispose();
     for (const e of this.beamGlowPool.values()) e.mesh.geometry.dispose();
     if (this.waveMesh) this.waveMesh.geometry.dispose();
-    if (this.cfdMesh) {
-      this.cfdMesh.geometry.dispose();
-      (this.cfdMesh.material as THREE.Material).dispose();
-    }
-    this.cfdTexture?.dispose();
     this.proceduralCache.clear();
     this.boxCache.clear();
     this.meshPool.clear();

@@ -690,9 +690,9 @@ export const EXPERIMENTS_EF_EM: ExperimentSpec[] = [
       { id: 'series-layer', label: 'Schichtkondensator', description: 'Luftspalt + Dielektrikum in Reihe', params: { voltage: 250, spacingMm: 14, areaCm2: 450, dielectric: 'ceramic', insertFrac: 0.5, seriesLayer: true, lockMode: 'U' } },
     ],
     params: [
-      { key: 'voltage', label: 'Quellenspannung $U$', unit: 'V', kind: 'range', min: 50, max: 500, step: 10, defaultValue: 200 },
-      { key: 'spacingMm', label: 'Plattenabstand d', unit: 'mm', kind: 'range', min: 4, max: 24, step: 1, defaultValue: 12 },
-      { key: 'areaCm2', label: 'Plattenfläche A', unit: 'cm²', kind: 'range', min: 100, max: 800, step: 25, defaultValue: 400 },
+      { key: 'voltage', label: 'Quellenspannung $U$', unit: 'V', kind: 'range', min: 10, max: 1000, step: 10, defaultValue: 200 },
+      { key: 'spacingMm', label: 'Plattenabstand d', unit: 'mm', kind: 'range', min: 2, max: 32, step: 1, defaultValue: 12 },
+      { key: 'areaCm2', label: 'Plattenfläche A', unit: 'cm²', kind: 'range', min: 50, max: 1600, step: 25, defaultValue: 400 },
       {
         key: 'dielectric',
         label: 'Dielektrikum (ε_r)',

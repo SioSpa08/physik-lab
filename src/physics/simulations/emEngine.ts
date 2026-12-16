@@ -332,17 +332,20 @@ export function createCapacitorRuntime(): ExperimentRuntime {
       const U = lockMode === 'U' ? uSet : Q / Math.max(1e-15, C);
       const E = U / d;
       const eFieldJ = 0.5 * C * U * U;
-      const plateW = 2.0 + (areaCm2 / 800) * 1.6;
-      const gap = 0.72 + (dMm / 24) * 1.4;
+      const areaScale = Math.sqrt(Math.max(0.125, areaCm2 / 400));
+      const plateW = 2.6 * areaScale;
+      const plateD = 2.0 * areaScale;
+      const gap = 0.65 + (dMm / 24) * 1.4;
       const yMid = 1.85;
       const yTop = yMid + gap * 0.5;
       const yBot = yMid - gap * 0.5;
-      // Power supply and lab rail remain physically bolted in place even when plate area changes!
-      const psuX = -3.15;
+      // Power supply and lab rail scale cleanly so plates never clip into the PSU or rear stand!
+      const psuX = -Math.max(3.15, plateW * 0.5 + 1.15);
+      const standZ = -(plateD * 0.5 + 0.38);
 
       const bodies: SceneBody3D[] = [
         // Precision anodized bench rail flush at y = 0
-        { id: 'cap-rail', kind: 'box', position: [0, 0.06, 0], scale: [7.8, 0.12, 2.75], material: 'bakeliteDark', layer: 'apparatus' },
+        { id: 'cap-rail', kind: 'box', position: [0, 0.06, 0], scale: [Math.max(7.8, plateW + 4.8), 0.12, Math.max(2.75, plateD + 0.95)], material: 'bakeliteDark', layer: 'apparatus' },
         // Bottom stand + ceramic HV collar
         ...buildLabStand('cap-st-b', 0, 0, yBot - 0.14, 0.44),
         { id: 'cap-iso-b', kind: 'cylinder', position: [0, yBot - 0.1, 0], scale: [0.16, 0.12, 0.16], material: 'ceramicWhite', layer: 'apparatus' },
@@ -350,18 +353,18 @@ export function createCapacitorRuntime(): ExperimentRuntime {
         ...buildPowerBase('cap-psu', psuX, 0, 1.05, 0.95),
         { id: 'cap-psu-body', kind: 'box', position: [psuX, 0.42, 0], scale: [0.95, 0.56, 0.85], material: 'darkSteel', layer: 'apparatus' },
         { id: 'cap-psu-led', kind: 'sphere', position: [psuX + 0.28, 0.54, 0.44], scale: [0.055, 0.055, 0.055], material: lockMode === 'U' ? 'glow:motion' : 'enamelRed', layer: 'apparatus' },
-        // Bottom (-) and Top (+) machined aluminum plates
-        { id: 'plate-bot', kind: 'box', position: [0, yBot, 0], scale: [plateW, 0.1, 2.2], material: 'brushedAlu', layer: 'apparatus' },
-        { id: 'plate-top', kind: 'box', position: [0, yTop, 0], scale: [plateW, 0.1, 2.2], material: 'brushedAlu', layer: 'apparatus' },
+        // Bottom (-) and Top (+) machined aluminum plates (width & depth scale with sqrt(A))
+        { id: 'plate-bot', kind: 'box', position: [0, yBot, 0], scale: [plateW, 0.1, plateD], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'plate-top', kind: 'box', position: [0, yTop, 0], scale: [plateW, 0.1, plateD], material: 'brushedAlu', layer: 'apparatus' },
         // Insulated rear pillar + precision brass micrometer screw holding top plate cleanly behind sliding dielectric path!
-        ...buildLabStand('cap-st-t', 0, -1.48, yTop + 0.34, 0.28),
-        { id: 'cap-arm-t', kind: 'box', position: [0, yTop, -1.28], scale: [0.18, 0.09, 0.46], material: 'ceramicWhite', layer: 'apparatus' },
-        { id: 'cap-micro-knob', kind: 'cylinder', position: [0, yTop + 0.4, -1.48], scale: [0.14, 0.12, 0.14], material: 'brass', layer: 'apparatus' },
+        ...buildLabStand('cap-st-t', 0, standZ, yTop + 0.34, 0.28),
+        { id: 'cap-arm-t', kind: 'box', position: [0, yTop, standZ + 0.2], scale: [0.18, 0.09, 0.46], material: 'ceramicWhite', layer: 'apparatus' },
+        { id: 'cap-micro-knob', kind: 'cylinder', position: [0, yTop + 0.4, standZ], scale: [0.14, 0.12, 0.14], material: 'brass', layer: 'apparatus' },
         // Red (+) and Blue (-) polarity strips & 4 mm brass banana posts on plate tabs
-        { id: 'pol-pos', kind: 'box', position: [0, yTop + 0.06, 1.06], scale: [plateW * 0.9, 0.03, 0.08], material: 'enamelRed', layer: 'apparatus' },
-        { id: 'pol-neg', kind: 'box', position: [0, yBot - 0.06, 1.06], scale: [plateW * 0.9, 0.03, 0.08], material: 'enamelBlue', layer: 'apparatus' },
-        ...buildBananaPost('cap-bp-pos', -plateW * 0.5 + 0.16, yTop + 0.05, 0.88, 'pos'),
-        ...buildBananaPost('cap-bp-neg', -plateW * 0.5 + 0.16, yBot + 0.05, -0.88, 'neg'),
+        { id: 'pol-pos', kind: 'box', position: [0, yTop + 0.06, plateD * 0.48], scale: [plateW * 0.9, 0.03, 0.08], material: 'enamelRed', layer: 'apparatus' },
+        { id: 'pol-neg', kind: 'box', position: [0, yBot - 0.06, plateD * 0.48], scale: [plateW * 0.9, 0.03, 0.08], material: 'enamelBlue', layer: 'apparatus' },
+        ...buildBananaPost('cap-bp-pos', -plateW * 0.5 + 0.16, yTop + 0.05, plateD * 0.4, 'pos'),
+        ...buildBananaPost('cap-bp-neg', -plateW * 0.5 + 0.16, yBot + 0.05, -plateD * 0.4, 'neg'),
       ];
 
       // Live surface charge markers (+ red on top inner face, - blue on bottom inner face) proportional to Q
@@ -383,7 +386,7 @@ export function createCapacitorRuntime(): ExperimentRuntime {
             id: 'dielectric-slab',
             kind: 'box',
             position: [0, ySlab, 0],
-            scale: [plateW - 0.06, slabH, 2.12],
+            scale: [plateW - 0.06, slabH, plateD * 0.96],
             material: info.mat,
             layer: 'housing',
             autoFade: { focusPoint: [0, ySlab, 0], nearDist: 1.2, farDist: 3.4, minOpacity: 0.2 },
@@ -407,7 +410,7 @@ export function createCapacitorRuntime(): ExperimentRuntime {
               id: 'dielectric-slab',
               kind: 'box',
               position: [xOffset, yMid, 0],
-              scale: [slabW, slabH, 2.12],
+              scale: [slabW, slabH, plateD * 0.96],
               material: info.mat,
               layer: 'housing',
               autoFade: { focusPoint: [xOffset, yMid, 0], nearDist: 1.2, farDist: 3.4, minOpacity: 0.2 },
@@ -433,8 +436,8 @@ export function createCapacitorRuntime(): ExperimentRuntime {
 
       const trails: Trail3D[] = lockMode === 'U'
         ? [
-            { id: 'cap-wire-pos', points: [[psuX + 0.27, 0.7, 0.26], [psuX + 0.27, yTop + 0.22, 0.88], [-plateW * 0.5 + 0.16, yTop + 0.22, 0.88]], accent: 'positive' },
-            { id: 'cap-wire-neg', points: [[psuX - 0.27, 0.7, -0.26], [psuX - 0.27, yBot + 0.22, -0.88], [-plateW * 0.5 + 0.16, yBot + 0.22, -0.88]], accent: 'electron' },
+            { id: 'cap-wire-pos', points: [[psuX + 0.27, 0.7, 0.26], [psuX + 0.27, yTop + 0.22, plateD * 0.4], [-plateW * 0.5 + 0.16, yTop + 0.22, plateD * 0.4]], accent: 'positive' },
+            { id: 'cap-wire-neg', points: [[psuX - 0.27, 0.7, -0.26], [psuX - 0.27, yBot + 0.22, -plateD * 0.4], [-plateW * 0.5 + 0.16, yBot + 0.22, -plateD * 0.4]], accent: 'electron' },
           ]
         : [];
 
