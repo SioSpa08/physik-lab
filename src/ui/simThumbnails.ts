@@ -1,6 +1,11 @@
-import { ACCENTS } from '../design/tokens';
 import type { DomainId } from '../physics/curriculum/catalogTypes';
 import { renderDomainAnatomySvg } from './anatomy/domainInstruments';
+import * as k from './anatomy/isoKit';
+
+const S = (paths: k.SolidPaths, style?: k.SolidStyle) => k.solidSvg(paths, style);
+const L = (d: string, style?: k.LineStyle) => k.lineSvg(d, style);
+const D = (points: Array<k.Flat | [number, number, number]>, style?: { size?: number; tone?: k.Tone; pulse?: boolean }) =>
+  k.dotsSvg(points, style);
 
 const ANATOMY_CARD_EXPS: Record<string, DomainId> = {
   'ef-track': 'ef',
@@ -14,1070 +19,607 @@ const ANATOMY_CARD_EXPS: Record<string, DomainId> = {
   'aero-airfoil': 'aero',
 };
 
-const E = ACCENTS.electric.hex;
-const B = ACCENTS.magnetic.hex;
-const L = ACCENTS.lorentz.hex;
-const F = ACCENTS.forceEl.hex;
-const M = ACCENTS.motion.hex;
-const EL = ACCENTS.electron.hex;
-const P = ACCENTS.positive.hex;
-const N = ACCENTS.neutral.hex;
+type ThumbKind = 'wave' | 'orbit' | 'fall' | 'pulse' | 'beam' | 'rig';
+
+const THUMB_W = 240;
+const THUMB_H = 120;
+const BASE_PLAN: k.Plan = { x: -64, y: -32, w: 128, d: 64, r: 4.5 };
+
+function byDepth(points: k.Plane[], P: k.Projection): k.Plane[] {
+  return [...points].sort((a, b) => k.depthOf([a[0], a[1], 0], P) - k.depthOf([b[0], b[1], 0], P));
+}
+
+function benchMini(plan: k.Plan, P: k.Projection): string {
+  const out: string[] = [`<path class="iso-halo" d="${k.haloOf(plan, -9, 6, P)}"/>`];
+  for (const [fx, fy] of byDepth(k.corners(plan, 12), P)) {
+    out.push(S(k.cylinder(fx, fy, 3.4, -9, 2.8, P, 14), { tone: 'lo' }));
+  }
+  out.push(S(k.slabOf(plan, -6, 6, P, 4, 0.9), { tone: 'mid' }));
+  out.push(L(k.planOutline(k.insetPlan(plan, 3.5), 0, P, 3), { tone: 'faint' }));
+  const screws = k.corners(plan, 6.5);
+  out.push(D(screws.map(([sx, sy]) => k.iso([sx, sy, 0], P)), { size: 0.45, tone: 'lo' }));
+  return out.join('');
+}
+
+function isoThumb(
+  kind: ThumbKind,
+  label: string,
+  extraBounds: k.Point3[],
+  build: (P: k.Projection, out: string[]) => void
+): string {
+  const P = k.fitProjection(
+    [...k.boxCorners(BASE_PLAN, -9, 34), ...extraBounds],
+    THUMB_W,
+    THUMB_H,
+    { pad: 10, azimuth: 42, elevation: 29 }
+  );
+  const out: string[] = [benchMini(BASE_PLAN, P)];
+  build(P, out);
+  return `<svg class="iso-svg sim-thumb-svg sim-thumb-anatomy thumb-kind-${kind}" viewBox="0 0 ${THUMB_W} ${THUMB_H}" aria-label="${label}" role="img">${out.join('')}</svg>`;
+}
+
+function buildArchetype(arch: string, expId: string): string {
+  switch (arch) {
+    case 'fall-tower':
+      return isoThumb('fall', 'Fallturm', [[0, 0, 54]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 14, 0, 48, P, 28, 0.6), { tone: 'mid' }));
+        out.push(L(k.sideArc(0, 0, 14, 18, P, 18), { tone: 'red', dashed: true }));
+        out.push(L(k.sideArc(0, 0, 14, 34, P, 18), { tone: 'red', dashed: true }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(-3, 0, 3.5, 22, 6, P, 16), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'air-track':
+      return isoThumb('beam', 'Luftkissenfahrbahn', [], (P, out) => {
+        out.push(S(k.slabOf({ x: -54, y: -8, w: 108, d: 16, r: 1.5 }, 0, 6, P, 3, 0.5), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: -24, y: -10, w: 22, d: 20, r: 2 }, 6, 8, P, 3, 0.5), { tone: 'hi', lit: true })}</g>`);
+        if (expId === 'ef-collision') {
+          out.push(S(k.slabOf({ x: 12, y: -10, w: 22, d: 20, r: 2 }, 6, 8, P, 3, 0.5), { tone: 'hi' }));
+          out.push(L(k.lineOnTop([-2, 0], [10, 0], 10, P), { tone: 'red' }));
+        } else {
+          out.push(S(k.cylinder(54, 0, 4.5, 4, 4, P, 16), { tone: 'hi' }));
+          out.push(L(k.lineOnTop([-2, 0], [54, 0], 10, P), { tone: 'blue' }));
+        }
+      });
+
+    case 'projectile-launcher':
+      return isoThumb('fall', 'Wurfmaschine', [[0, 0, 44]], (P, out) => {
+        out.push(S(k.slabOf({ x: -50, y: -12, w: 24, d: 24, r: 3 }, 0, 10, P, 3, 0.5), { tone: 'mid' }));
+        out.push(S(k.cylinder(-38, 0, 5, 10, 10, P, 16), { tone: 'hi' }));
+        const pts: k.Flat[] = [];
+        for (let i = 0; i <= 10; i++) {
+          const f = i / 10;
+          pts.push(k.iso([-32 + f * 78, 0, 16 + Math.sin(f * Math.PI) * 24], P));
+        }
+        out.push(L(k.pathOf(pts), { tone: 'blue', dashed: true }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(6, 0, 3.6, 36, 5, P, 14), { tone: 'hi', lit: true })}</g>`);
+        out.push(S(k.cylinder(46, 0, 8, 0, 2, P, 18), { tone: 'lo' }));
+      });
+
+    case 'incline-plane':
+      return isoThumb('fall', 'Schiefe Ebene', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.slabOf({ x: -48, y: -18, w: 96, d: 36, r: 2 }, 0, 5, P, 2, 0.4), { tone: 'lo' }));
+        out.push(S(k.slabOf({ x: -24, y: -16, w: 68, d: 32, r: 2 }, 5, 10, P, 2, 0.4), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: 6, y: -14, w: 36, d: 28, r: 2 }, 15, 12, P, 2, 0.4), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: -8, y: -9, w: 18, d: 18, r: 2 }, 15, 9, P, 3, 0.5), { tone: 'hi', lit: true })}</g>`);
+        out.push(L(k.lineOnTop([-8, 0], [-36, 0], 18, P), { tone: 'red' }));
+      });
+
+    case 'gyro-rotor':
+      return isoThumb('orbit', 'Kreisel & Drehimpuls', [[0, 0, 48]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 14, 0, 4, P, 24), { tone: 'lo' }));
+        out.push(S(k.cylinder(0, 0, 2.6, 4, 34, P, 16), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(0, 0, 22, 16, 7, P, 32, 0.6), { tone: 'hi', lit: true })}</g>`);
+        out.push(L(k.ring(0, 0, 26, 20, P, 28), { tone: 'blue', dashed: true }));
+      });
+
+    case 'looping-track':
+      return isoThumb('orbit', 'Looping', [[0, 0, 48]], (P, out) => {
+        out.push(S(k.slabOf({ x: -54, y: -10, w: 108, d: 20, r: 2 }, 0, 4, P, 2), { tone: 'lo' }));
+        out.push(S(k.cylinder(0, 0, 22, 4, 34, P, 28), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 15, 4, 34.4, P, 24), { tone: 'lo' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: -6, y: -6, w: 12, d: 12, r: 2 }, 38, 6, P, 2), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'lever-balance':
+      return isoThumb('rig', 'Hebel & Drehmoment', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 8, 0, 14, P, 6), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -48, y: -6, w: 96, d: 12, r: 1.5 }, 14, 4, P, 2), { tone: 'hi' }));
+        out.push(S(k.cylinder(-34, 0, 7, 18, 9, P, 18), { tone: 'hi', lit: true }));
+        out.push(S(k.cylinder(34, 0, 5.5, 18, 6, P, 18), { tone: 'mid' }));
+      });
+
+    case 'orbit-table':
+      return isoThumb('orbit', 'Bahnen & Gravitation', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.cylinder(-10, 0, 10, 0, 14, P, 24), { tone: 'hi', lit: true }));
+        out.push(L(k.ring(4, 0, 38, 8, P, 36), { tone: 'mid', dashed: true }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(36, 12, 5.2, 5, 8, P, 18), { tone: 'hi' })}</g>`);
+      });
+
+    case 'torsion-balance':
+      return isoThumb('orbit', 'Drehwaage', [[0, 0, 48]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 3, 0, 40, P, 16), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -34, y: -3, w: 68, d: 6, r: 1 }, 24, 3, P, 2), { tone: 'hi' }));
+        out.push(S(k.cylinder(-30, 0, 6, 18, 8, P, 18), { tone: 'hi', lit: true }));
+        out.push(S(k.cylinder(30, 0, 6, 18, 8, P, 18), { tone: 'hi', lit: true }));
+        out.push(S(k.cylinder(-30, 16, 8.5, 0, 12, P, 20), { tone: 'lo' }));
+        out.push(S(k.cylinder(30, -16, 8.5, 0, 12, P, 20), { tone: 'lo' }));
+      });
+
+    case 'gravity-well':
+      return isoThumb('orbit', 'Potenzialtrichter', [[0, 0, 36]], (P, out) => {
+        for (let i = 0; i < 4; i++) {
+          out.push(S(k.cylinder(0, 0, 42 - i * 8, i * 4, 4, P, 32), { tone: i === 3 ? 'hi' : 'mid' }));
+        }
+        out.push(`<g class="thumb-motion">${L(k.ring(0, 0, 26, 14, P, 28), { tone: 'lit' })}</g>`);
+      });
+
+    case 'spacetime-cone':
+      return isoThumb('beam', 'Raumzeit-Kegel', [[0, 0, 44]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 16, 0, 5, P, 24), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 22, 24, 3, P, 24), { tone: 'lo' }));
+        const o = k.iso([0, 0, 5], P);
+        out.push(L(k.pathOf([o, k.iso([-20, 0, 24], P)]), { tone: 'red', dashed: true }));
+        out.push(L(k.pathOf([o, k.iso([20, 0, 24], P)]), { tone: 'red', dashed: true }));
+        out.push(L(k.pathOf([o, k.iso([8, -6, 32], P)]), { tone: 'lit' }));
+      });
+
+    case 'gps-orbit':
+      return isoThumb('orbit', 'Satellitenbahn', [[0, 0, 44]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 14, 2, 18, P, 26), { tone: 'hi' }));
+        out.push(L(k.ring(0, 0, 34, 14, P, 32), { tone: 'mid', dashed: true }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: 26, y: -5, w: 12, d: 10, r: 1.5 }, 16, 6, P, 2), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'coulomb-dipole':
+      return isoThumb('pulse', 'Coulomb-Dipol', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.cylinder(-26, 0, 3.2, 0, 20, P, 14), { tone: 'mid' }));
+        out.push(S(k.cylinder(26, 0, 3.2, 0, 20, P, 14), { tone: 'mid' }));
+        out.push(S(k.cylinder(-26, 0, 8.5, 20, 11, P, 20), { tone: 'hi', lit: true }));
+        out.push(S(k.cylinder(26, 0, 8.5, 20, 11, P, 20), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-17, 0], [17, 0], 25, P), { tone: 'red', dashed: true })}</g>`);
+      });
+
+    case 'capacitor-bench':
+      return isoThumb('pulse', 'Plattenkondensator', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.slabOf({ x: -30, y: -18, w: 60, d: 36, r: 2 }, 4, 5, P, 3), { tone: 'hi' }));
+        out.push(S(k.slabOf({ x: -16, y: -14, w: 32, d: 28, r: 1.5 }, 10, 9, P, 3), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -30, y: -18, w: 60, d: 36, r: 2 }, 22, 5, P, 3), { tone: 'hi', lit: true }));
+      });
+
+    case 'millikan-chamber':
+      return isoThumb('fall', 'Millikan-Kammer', [[0, 0, 44]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 22, 0, 6, P, 28), { tone: 'hi' }));
+        out.push(S(k.cylinder(0, 0, 18, 6, 24, P, 28), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 22, 30, 5, P, 28), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(0, 0, 3.2, 16, 4, P, 14), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'braun-crt':
+      return isoThumb('beam', 'Elektronenstrahlröhre', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.slabOf({ x: -50, y: -12, w: 22, d: 24, r: 2 }, 4, 20, P, 3), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -12, y: -12, w: 24, d: 24, r: 2 }, 6, 4, P, 2), { tone: 'hi' }));
+        out.push(S(k.slabOf({ x: -12, y: -12, w: 24, d: 24, r: 2 }, 22, 4, P, 2), { tone: 'hi' }));
+        out.push(S(k.slabOf({ x: 42, y: -18, w: 8, d: 36, r: 2 }, 2, 28, P, 3), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.pathOf([k.iso([-28, 0, 16], P), k.iso([0, 0, 16], P), k.iso([42, 0, 23], P)]), { tone: 'lit' })}</g>`);
+      });
+
+    case 'fadenstrahl':
+      return isoThumb('orbit', 'Fadenstrahlrohr', [[0, 0, 44]], (P, out) => {
+        out.push(S(k.cylinder(-18, 0, 20, 2, 30, P, 26), { tone: 'mid' }));
+        out.push(S(k.cylinder(18, 0, 20, 2, 30, P, 26), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 12, 8, 18, P, 24), { tone: 'lo' }));
+        out.push(`<g class="thumb-motion">${L(k.ring(0, 0, 9, 17, P, 24), { tone: 'lit' })}</g>`);
+      });
+
+    case 'cyclotron':
+      return isoThumb('orbit', 'Zyklotron', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.cylinder(-3, 0, 24, 4, 14, P, 24), { tone: 'mid' }));
+        out.push(S(k.cylinder(3, 0, 24, 4, 14, P, 24), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.ring(0, 0, 16, 18.5, P, 28), { tone: 'lit', dashed: true })}</g>`);
+      });
+
+    case 'mass-spec':
+      return isoThumb('beam', 'Massenspektrometer', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.slabOf({ x: -34, y: -22, w: 50, d: 44, r: 4 }, 2, 16, P, 4), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: 30, y: -20, w: 12, d: 40, r: 2 }, 2, 20, P, 3), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.pathOf([k.iso([-44, 0, 12], P), k.iso([0, -6, 19], P), k.iso([30, -10, 19], P)]), { tone: 'red' })}${L(k.pathOf([k.iso([-44, 0, 12], P), k.iso([0, 6, 19], P), k.iso([30, 10, 19], P)]), { tone: 'lit' })}</g>`);
+      });
+
+    case 'induction-coil':
+      return isoThumb('pulse', 'Induktionsspule', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.cylinder(-8, 0, 13, 4, 20, P, 24), { tone: 'mid' }));
+        out.push(L(k.coil(-22, 10, [0, 14], 14, 7, 'x', P).front, { tone: 'red' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: 18, y: -6, w: 28, d: 12, r: 1.5 }, 10, 8, P, 2), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'transformer':
+      return isoThumb('pulse', 'Transformator', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.slabOf({ x: -36, y: -14, w: 72, d: 28, r: 2 }, 2, 26, P, 3), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -20, y: -14.5, w: 40, d: 29, r: 1.5 }, 8, 14, P, 2), { tone: 'lo' }));
+        out.push(L(k.coil(-36, -22, [0, 15], 10, 5, 'x', P).front, { tone: 'red' }));
+        out.push(L(k.coil(22, 36, [0, 15], 10, 5, 'x', P).front, { tone: 'lit' }));
+      });
+
+    case 'hall-lorentz':
+      return isoThumb('beam', 'Magnetfeld & Lorentzkraft', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.slabOf({ x: -22, y: -18, w: 44, d: 36, r: 3 }, 2, 6, P, 3), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -22, y: -18, w: 44, d: 36, r: 3 }, 20, 6, P, 3), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: -34, y: -6, w: 68, d: 12, r: 1.5 }, 11, 5, P, 2), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'superconductor':
+      return isoThumb('pulse', 'Supraleitung / Wirbelstrom', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 26, 2, 8, P, 28), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: -12, y: -12, w: 24, d: 24, r: 2 }, 18, 8, P, 3), { tone: 'hi', lit: true })}</g>`);
+        out.push(L(k.ring(0, 0, 22, 13, P, 24), { tone: 'blue', dashed: true }));
+      });
+
+    case 'bldc-motor':
+      return isoThumb('orbit', 'Elektromotor', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 24, 2, 18, P, 28), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 13, 2, 22, P, 24), { tone: 'hi', lit: true }));
+        out.push(S(k.cylinder(0, 0, 4, 22, 12, P, 16), { tone: 'hi' }));
+      });
+
+    case 'circuit-board':
+      return isoThumb('pulse', 'Schaltkreis-Platine', [[0, 0, 34]], (P, out) => {
+        out.push(S(k.slabOf({ x: -48, y: -22, w: 96, d: 44, r: 2.5 }, 2, 4, P, 3), { tone: 'lo' }));
+        out.push(S(k.slabOf({ x: -38, y: -12, w: 18, d: 20, r: 1.5 }, 6, 10, P, 2), { tone: 'hi' }));
+        out.push(S(k.cylinder(0, 0, 8, 6, 12, P, 18), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: 20, y: -12, w: 18, d: 20, r: 1.5 }, 6, 12, P, 2), { tone: 'hi', lit: true }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-20, 0], [20, 0], 6.5, P), { tone: 'lit', flow: true })}</g>`);
+      });
+
+    case 'pendulum-spring':
+      return isoThumb('wave', 'Pendel & Schwinger', [[0, 0, 48]], (P, out) => {
+        out.push(S(k.slabOf({ x: -4, y: -20, w: 8, d: 40, r: 1.5 }, 0, 38, P, 2), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -4, y: -4, w: 38, d: 8, r: 1.5 }, 34, 4, P, 2), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.coil(12, 26, [22, 22], 4, 5, 'y', P).front, { tone: 'mid' })}${S(k.cylinder(22, 0, 7, 10, 8, P, 18), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'ripple-tank':
+      return isoThumb('wave', 'Wellenwanne', [[0, 0, 34]], (P, out) => {
+        out.push(S(k.slabOf({ x: -46, y: -24, w: 92, d: 48, r: 3 }, 2, 10, P, 3), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${L(k.ring(0, 0, 10, 12.5, P, 24), { tone: 'lit' })}${L(k.ring(0, 0, 20, 12.5, P, 28), { tone: 'blue' })}</g>`);
+      });
+
+    case 'optical-bench':
+      return isoThumb('beam', 'Optische Bank', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.slabOf({ x: -48, y: -10, w: 18, d: 20, r: 2 }, 4, 18, P, 2), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 14, 4, 22, P, 22), { tone: 'hi' }));
+        out.push(S(k.slabOf({ x: 38, y: -14, w: 8, d: 28, r: 1.5 }, 4, 24, P, 2), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${L(k.pathOf([k.iso([-30, 0, 16], P), k.iso([0, 0, 16], P), k.iso([38, 0, 16], P)]), { tone: 'red' })}</g>`);
+      });
+
+    case 'interferometer':
+      return isoThumb('beam', 'Interferometer', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.slabOf({ x: -8, y: -8, w: 16, d: 16, r: 1.5 }, 4, 14, P, 2), { tone: 'hi', lit: true }));
+        out.push(S(k.slabOf({ x: 32, y: -10, w: 8, d: 20, r: 1.5 }, 4, 16, P, 2), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -10, y: -26, w: 20, d: 8, r: 1.5 }, 4, 16, P, 2), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-42, 0], [32, 0], 11, P), { tone: 'red' })}${L(k.lineOnTop([0, -20], [0, 22], 11, P), { tone: 'red' })}</g>`);
+      });
+
+    case 'fiber-optics':
+      return isoThumb('beam', 'Glasfaser', [[0, 0, 34]], (P, out) => {
+        out.push(S(k.slabOf({ x: -50, y: -12, w: 100, d: 24, r: 6 }, 4, 14, P, 4), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${L(k.pathOf([k.iso([-46, -4, 12], P), k.iso([-16, 6, 12], P), k.iso([16, -6, 12], P), k.iso([46, 4, 12], P)]), { tone: 'lit' })}</g>`);
+      });
+
+    case 'wave-analyzer':
+      return isoThumb('wave', 'Wellen-Spektrum', [[0, 0, 42]], (P, out) => {
+        const heights = [12, 24, 18, 28, 14, 9];
+        heights.forEach((h, i) => {
+          out.push(
+            S(k.slabOf({ x: -42 + i * 15, y: -8, w: 10, d: 16, r: 1.5 }, 2, h, P, 2), {
+              tone: i === 3 ? 'hi' : 'mid',
+              lit: i === 3,
+            })
+          );
+        });
+      });
+
+    case 'photo-xray':
+      return isoThumb('beam', 'Photoeffekt & Röntgen', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.cylinder(-22, 0, 12, 4, 22, P, 20), { tone: 'mid' }));
+        out.push(S(k.cylinder(24, 0, 10, 4, 22, P, 20), { tone: 'hi', lit: true }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-44, -8], [-22, 0], 18, P), { tone: 'red', dashed: true })}${L(k.lineOnTop([-14, 0], [22, 0], 18, P), { tone: 'blue' })}</g>`);
+      });
+
+    case 'slit-crystal':
+      return isoThumb('wave', 'Doppelspalt & Beugung', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.slabOf({ x: -16, y: -22, w: 6, d: 18, r: 1 }, 4, 22, P, 2), { tone: 'hi' }));
+        out.push(S(k.slabOf({ x: -16, y: 4, w: 6, d: 18, r: 1 }, 4, 22, P, 2), { tone: 'hi' }));
+        out.push(S(k.slabOf({ x: 34, y: -24, w: 8, d: 48, r: 1.5 }, 4, 24, P, 2), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([34, -12], [34, 12], 16, P), { tone: 'lit' })}</g>`);
+      });
+
+    case 'tunnel-stm':
+      return isoThumb('pulse', 'Tunneleffekt & STM', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.slabOf({ x: -6, y: -20, w: 12, d: 40, r: 1.5 }, 2, 26, P, 2), { tone: 'hi', lit: true }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-46, 0], [-6, 0], 16, P), { tone: 'blue' })}${L(k.lineOnTop([6, 0], [46, 0], 16, P), { tone: 'blue', dashed: true })}</g>`);
+      });
+
+    case 'stern-gerlach':
+      return isoThumb('beam', 'Stern-Gerlach', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.slabOf({ x: -14, y: -16, w: 28, d: 32, r: 2 }, 4, 20, P, 3), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: 34, y: -20, w: 8, d: 40, r: 1.5 }, 4, 22, P, 2), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.pathOf([k.iso([-44, 0, 14], P), k.iso([0, 0, 14], P), k.iso([34, -10, 18], P)]), { tone: 'red' })}${L(k.pathOf([k.iso([0, 0, 14], P), k.iso([34, 10, 10], P)]), { tone: 'lit' })}</g>`);
+      });
+
+    case 'atom-shells':
+      return isoThumb('orbit', 'Energieniveaus', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 7, 4, 10, P, 18), { tone: 'hi', lit: true }));
+        out.push(L(k.ring(0, 0, 18, 9, P, 24), { tone: 'mid' }));
+        out.push(L(k.ring(0, 0, 30, 9, P, 28), { tone: 'mid', dashed: true }));
+      });
+
+    case 'discharge-laser':
+      return isoThumb('beam', 'Entladungsrohr & Laser', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.slabOf({ x: -44, y: -10, w: 88, d: 20, r: 5 }, 6, 16, P, 4), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -46, y: -12, w: 6, d: 24, r: 1 }, 4, 20, P, 2), { tone: 'hi' }));
+        out.push(S(k.slabOf({ x: 40, y: -12, w: 6, d: 24, r: 1 }, 4, 20, P, 2), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-40, 0], [56, 0], 14, P), { tone: 'red' })}</g>`);
+      });
+
+    case 'rutherford-cloud':
+      return isoThumb('beam', 'Streuung & Nebelkammer', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.slabOf({ x: -44, y: -12, w: 18, d: 24, r: 2 }, 4, 16, P, 2), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: 0, y: -18, w: 4, d: 36, r: 1 }, 4, 22, P, 2), { tone: 'hi', lit: true }));
+        out.push(`<g class="thumb-motion">${L(k.pathOf([k.iso([-26, 0, 14], P), k.iso([0, 0, 14], P), k.iso([38, -14, 18], P)]), { tone: 'red' })}</g>`);
+      });
+
+    case 'fission-decay':
+      return isoThumb('pulse', 'Kernspaltung & Zerfall', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.cylinder(-18, 0, 9, 6, 14, P, 20), { tone: 'hi', lit: true }));
+        out.push(S(k.cylinder(22, -12, 6.5, 6, 10, P, 16), { tone: 'mid' }));
+        out.push(S(k.cylinder(22, 12, 6.5, 6, 10, P, 16), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-9, 0], [16, -12], 14, P), { tone: 'red' })}${L(k.lineOnTop([-9, 0], [16, 12], 14, P), { tone: 'red' })}</g>`);
+      });
+
+    case 'tokamak-fusion':
+      return isoThumb('orbit', 'Tokamak Fusion', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 30, 4, 16, P, 28), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 14, 4, 17, P, 20), { tone: 'lo' }));
+        out.push(`<g class="thumb-motion">${L(k.ring(0, 0, 22, 20.5, P, 28), { tone: 'lit' })}</g>`);
+      });
+
+    case 'mri-gantry':
+      return isoThumb('pulse', 'MRT / Bildgebung', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 22, 4, 24, P, 28), { tone: 'mid' }));
+        out.push(S(k.cylinder(0, 0, 12, 4, 24.5, P, 24), { tone: 'lo' }));
+        out.push(S(k.slabOf({ x: -10, y: -30, w: 20, d: 60, r: 2 }, 4, 6, P, 2), { tone: 'hi', lit: true }));
+      });
+
+    case 'piston-thermo':
+      return isoThumb('pulse', 'Thermodynamik-Zylinder', [[0, 0, 44]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 18, 2, 28, P, 26), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(0, 0, 16, 18, 5, P, 24), { tone: 'hi', lit: true })}</g>`);
+        out.push(L(k.ring(0, 0, 14, 2, P, 20), { tone: 'red' }));
+      });
+
+    case 'heat-bridge':
+      return isoThumb('pulse', 'Wärmeleitung', [[0, 0, 36]], (P, out) => {
+        out.push(S(k.slabOf({ x: -46, y: -14, w: 22, d: 28, r: 2 }, 2, 18, P, 2), { tone: 'hi', lit: true }));
+        out.push(S(k.slabOf({ x: 24, y: -14, w: 22, d: 28, r: 2 }, 2, 18, P, 2), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -24, y: -6, w: 48, d: 12, r: 1 }, 8, 6, P, 2), { tone: 'hi' }));
+      });
+
+    case 'brake-disc':
+      return isoThumb('orbit', 'Bremsscheibe', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 22, 4, 6, P, 28), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: 10, y: -14, w: 16, d: 28, r: 2 }, 2, 12, P, 2), { tone: 'hi', lit: true }));
+      });
+
+    case 'climate-dome':
+      return isoThumb('pulse', 'Klima & Strahlung', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 22, 2, 12, P, 26), { tone: 'hi' }));
+        out.push(L(k.ring(0, 0, 28, 14, P, 28), { tone: 'mid', dashed: true }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-34, -10], [-14, -4], 20, P), { tone: 'lit' })}</g>`);
+      });
+
+    case 'rocket-pad':
+      return isoThumb('fall', 'Rakete & Startrampe', [[0, 0, 52]], (P, out) => {
+        out.push(S(k.slabOf({ x: -24, y: -18, w: 12, d: 36, r: 1.5 }, 0, 36, P, 2), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(4, 0, 7, 10, 32, P, 20), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'telescope-astro':
+      return isoThumb('orbit', 'Astrophysik', [[0, 0, 44]], (P, out) => {
+        out.push(S(k.cylinder(-18, 0, 5, 0, 16, P, 14), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -28, y: -6, w: 34, d: 12, r: 3 }, 14, 10, P, 3), { tone: 'hi' }));
+        out.push(S(k.cylinder(28, 0, 10, 10, 14, P, 20), { tone: 'hi', lit: true }));
+        out.push(L(k.ring(28, 0, 18, 17, P, 24), { tone: 'mid' }));
+      });
+
+    case 'wind-tunnel':
+      return isoThumb('beam', 'Windkanal & Aerodynamik', [[0, 0, 38]], (P, out) => {
+        out.push(S(k.slabOf({ x: -20, y: -14, w: 40, d: 28, r: 6 }, 8, 7, P, 4), { tone: 'hi', lit: true }));
+        out.push(`<g class="thumb-motion">${L(k.lineOnTop([-46, -12], [46, -12], 12, P), { tone: 'blue', flow: true })}${L(k.lineOnTop([-46, 12], [46, 12], 12, P), { tone: 'blue', flow: true })}</g>`);
+      });
+
+    case 'turbofan':
+      return isoThumb('orbit', 'Turbofan-Triebwerk', [[0, 0, 40]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 20, 4, 24, P, 26), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.cylinder(0, 0, 12, 6, 20, P, 18), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'venturi-pipe':
+      return isoThumb('beam', 'Venturi-Rohr', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.slabOf({ x: -46, y: -12, w: 32, d: 24, r: 4 }, 4, 14, P, 3), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -14, y: -7, w: 28, d: 14, r: 3 }, 7, 8, P, 3), { tone: 'hi', lit: true }));
+        out.push(S(k.slabOf({ x: 14, y: -12, w: 32, d: 24, r: 4 }, 4, 14, P, 3), { tone: 'mid' }));
+      });
+
+    case 'buoyancy-tank':
+      return isoThumb('fall', 'Auftrieb & Hydrostatik', [[0, 0, 42]], (P, out) => {
+        out.push(S(k.slabOf({ x: -28, y: -20, w: 56, d: 40, r: 2 }, 2, 22, P, 3), { tone: 'mid' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: -10, y: -10, w: 20, d: 20, r: 2 }, 10, 14, P, 2), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'highspeed-train':
+      return isoThumb('beam', 'Hochgeschwindigkeitszug', [[0, 0, 36]], (P, out) => {
+        out.push(S(k.slabOf({ x: -54, y: -12, w: 108, d: 24, r: 1 }, 0, 3, P, 2), { tone: 'lo' }));
+        out.push(`<g class="thumb-motion">${S(k.slabOf({ x: -34, y: -9, w: 68, d: 18, r: 5 }, 3, 12, P, 4), { tone: 'hi', lit: true })}</g>`);
+      });
+
+    case 'ev-chassis':
+      return isoThumb('beam', 'E-Antrieb & Fahrzeug', [[0, 0, 36]], (P, out) => {
+        out.push(S(k.slabOf({ x: -38, y: -16, w: 76, d: 32, r: 3 }, 4, 10, P, 3), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -18, y: -10, w: 36, d: 20, r: 2 }, 14, 7, P, 2), { tone: 'hi', lit: true }));
+      });
+
+    default:
+      return isoThumb('orbit', 'Windkraftanlage', [[0, 0, 50]], (P, out) => {
+        out.push(S(k.cylinder(0, 0, 4, 0, 36, P, 16), { tone: 'mid' }));
+        out.push(S(k.slabOf({ x: -6, y: -5, w: 16, d: 10, r: 2 }, 34, 7, P, 2), { tone: 'hi' }));
+        out.push(`<g class="thumb-motion">${L(k.ring(10, 0, 16, 37, P, 24), { tone: 'lit' })}</g>`);
+      });
+  }
+}
+
+const EXP_TO_ARCH: Record<string, string> = {
+  'ef-fall': 'fall-tower',
+  'ef-track': 'air-track',
+  'ef-collision': 'air-track',
+  'found-forces-3d': 'air-track',
+  'ef-throw': 'projectile-launcher',
+  'ef-incline': 'incline-plane',
+  'found-energy-skate': 'incline-plane',
+  'ef-rotation': 'gyro-rotor',
+  'ef-gyroscope': 'gyro-rotor',
+  'ef-looping': 'looping-track',
+  'found-lever-torque': 'lever-balance',
+  'ef-circle-kepler': 'orbit-table',
+  'ast-hohmann': 'orbit-table',
+  'ast-swingby-lagrange': 'orbit-table',
+  'ast-tides-roche': 'orbit-table',
+  'ef-cavendish': 'torsion-balance',
+  'ef-coriolis': 'torsion-balance',
+  'ef-grav-potential': 'gravity-well',
+  'ast-blackhole': 'gravity-well',
+  'rel-lorentz-muons': 'spacetime-cone',
+  'rel-minkowski': 'spacetime-cone',
+  'rel-energy-mass': 'spacetime-cone',
+  'app-gps-relativity': 'gps-orbit',
+  'cap-aurora': 'gps-orbit',
+  'em-coulomb': 'coulomb-dipole',
+  'found-ohm-water': 'capacitor-bench',
+  'em-millikan': 'millikan-chamber',
+  'em-braun': 'braun-crt',
+  'em-electron-microscope': 'braun-crt',
+  'em-fadenstrahl': 'fadenstrahl',
+  'em-cyclotron': 'cyclotron',
+  'em-mass-spec': 'mass-spec',
+  'cap-cern-detector': 'mass-spec',
+  'em-induction': 'induction-coil',
+  'em-thomson-ring': 'induction-coil',
+  'app-induction-cooktop': 'induction-coil',
+  'em-transformer': 'transformer',
+  'em-hall-coil': 'hall-lorentz',
+  'em-leiterschaukel': 'hall-lorentz',
+  'found-magnet': 'hall-lorentz',
+  'em-superconductor': 'superconductor',
+  'app-ice-brake': 'superconductor',
+  'em-bldc-motor': 'bldc-motor',
+  'em-rc-rl': 'circuit-board',
+  'em-kirchhoff': 'circuit-board',
+  'em-rlc-ac': 'circuit-board',
+  'found-current': 'circuit-board',
+  'found-circuit-2d': 'circuit-board',
+  'elec-pn-diode': 'circuit-board',
+  'elec-transistor': 'circuit-board',
+  'elec-nyquist': 'circuit-board',
+  'elec-pid': 'circuit-board',
+  'app-led-diode': 'circuit-board',
+  'app-solar-led': 'circuit-board',
+  'cap-powergrid': 'circuit-board',
+  'wave-pendulum': 'pendulum-spring',
+  'wave-pohl': 'pendulum-spring',
+  'wave-oscillator': 'pendulum-spring',
+  'wave-coupled': 'pendulum-spring',
+  'found-wave-basics': 'ripple-tank',
+  'wave-optics': 'optical-bench',
+  'found-optics-lens': 'optical-bench',
+  'wave-optical-instruments': 'optical-bench',
+  'wave-brewster': 'optical-bench',
+  'wave-thin-film': 'optical-bench',
+  'wave-michelson': 'interferometer',
+  'q-machzehnder': 'interferometer',
+  'cap-ligo': 'interferometer',
+  'wave-fiber-optics': 'fiber-optics',
+  'wave-fourier': 'wave-analyzer',
+  'wave-doppler': 'wave-analyzer',
+  'wave-standing-pol': 'wave-analyzer',
+  'app-anc-headphones': 'wave-analyzer',
+  'app-em-wave-3d': 'wave-analyzer',
+  'q-photo': 'photo-xray',
+  'q-xray': 'photo-xray',
+  'q-compton': 'photo-xray',
+  'q-bragg': 'slit-crystal',
+  'q-tunnel': 'tunnel-stm',
+  'q-stm': 'tunnel-stm',
+  'q-stern-gerlach': 'stern-gerlach',
+  'q-bb84': 'stern-gerlach',
+  'nuc-bohr': 'atom-shells',
+  'nuc-spectroscopy': 'atom-shells',
+  'nuc-well': 'atom-shells',
+  'nuc-franck-hertz': 'discharge-laser',
+  'nuc-laser': 'discharge-laser',
+  'nuc-radiation': 'rutherford-cloud',
+  'nuc-cloud-chamber': 'rutherford-cloud',
+  'nuc-fission': 'fission-decay',
+  'nuc-decay': 'fission-decay',
+  'nuc-standard-model': 'fission-decay',
+  'nuc-fusion': 'tokamak-fusion',
+  'app-mri-pet': 'mri-gantry',
+  'app-mrt-scanner': 'mri-gantry',
+  'cap-medical-imaging': 'mri-gantry',
+  'th-pv-process': 'piston-thermo',
+  'th-entropy': 'piston-thermo',
+  'th-phase-diagram': 'piston-thermo',
+  'th-heat-pump': 'heat-bridge',
+  'th-heat-transfer': 'heat-bridge',
+  'found-heat-conduction': 'heat-bridge',
+  'th-car-brake': 'brake-disc',
+  'aero-rto-brake': 'brake-disc',
+  'th-greenhouse': 'climate-dome',
+  'th-blackbody': 'climate-dome',
+  'cap-climate-albedo': 'climate-dome',
+  'ast-rocket': 'rocket-pad',
+  'cap-rocket-orbit': 'rocket-pad',
+  'cap-reentry': 'rocket-pad',
+  'ast-hrd': 'telescope-astro',
+  'ast-redshift': 'telescope-astro',
+  'aero-ground-effect': 'wind-tunnel',
+  'aero-supersonic': 'wind-tunnel',
+  'aero-flight-stability': 'wind-tunnel',
+  'aero-turbofan': 'turbofan',
+  'fluid-venturi': 'venturi-pipe',
+  'fluid-reynolds': 'venturi-pipe',
+  'fluid-archimedes': 'buoyancy-tank',
+  'fluid-magnus': 'buoyancy-tank',
+  'cap-highspeed-train': 'highspeed-train',
+  'cap-ev-powertrain': 'ev-chassis',
+  'cap-car-highway': 'ev-chassis',
+  'app-crumple-zone': 'ev-chassis',
+  'cap-wind-turbine': 'wind-turbine',
+};
+
+const thumbCache = new Map<string, string>();
 
 /**
- * Generates crisp, authentic technical blueprint SVG thumbnails for the Themen-Simulationsbibliothek.
- * Calibrated physical accent lines on matte instrument grid (zero generic placeholders).
+ * Generates true 4-tone isometric Anatomy instrument thumbnails for all 133 experiments
+ * in the Themen-Simulationsbibliothek.
  */
 export function renderExperimentThumbnailSvg(expId: string): string {
   const anatomyDom = ANATOMY_CARD_EXPS[expId];
   if (anatomyDom) {
     return renderDomainAnatomySvg(anatomyDom, 'sim-thumb-svg sim-thumb-anatomy');
   }
-  const grid = `
-    <defs>
-      <pattern id="g-${expId}" width="16" height="16" patternUnits="userSpaceOnUse">
-        <path d="M 16 0 L 0 0 0 16" fill="none" stroke="currentColor" stroke-opacity="0.07" stroke-width="0.6"/>
-      </pattern>
-    </defs>
-    <rect width="240" height="104" fill="url(#g-${expId})"/>
-  `;
-
-  let art = '';
-  switch (expId) {
-    case 'ef-fall':
-      art = `
-        <rect x="92" y="10" width="56" height="84" rx="4" fill="none" stroke="${B}" stroke-opacity="0.45" stroke-width="1.2"/>
-        <line x1="82" y1="36" x2="158" y2="36" stroke="${L}" stroke-dasharray="3 2" stroke-width="1"/>
-        <line x1="82" y1="74" x2="158" y2="74" stroke="${L}" stroke-dasharray="3 2" stroke-width="1"/>
-        <circle cx="110" cy="48" r="6" fill="${N}"/>
-        <path d="M 130 42 Q 138 48 130 55 Q 124 48 130 42" fill="${E}" fill-opacity="0.8"/>
-        <line x1="110" y1="54" x2="110" y2="74" stroke="${M}" stroke-width="1.6"/>
-        <polygon points="107,71 113,71 110,77" fill="${M}"/>
-      `;
-      break;
-    case 'ef-track':
-      art = `
-        <line x1="20" y1="74" x2="210" y2="74" stroke="${N}" stroke-width="3"/>
-        <rect x="64" y="54" width="38" height="18" rx="2" fill="none" stroke="${EL}" stroke-width="1.6"/>
-        <line x1="102" y1="62" x2="196" y2="62" stroke="${E}" stroke-width="1.2"/>
-        <circle cx="198" cy="64" r="5" fill="none" stroke="${N}" stroke-width="1.4"/>
-        <line x1="203" y1="64" x2="203" y2="88" stroke="${E}" stroke-width="1.2"/>
-        <rect x="197" y="86" width="12" height="10" fill="${E}" fill-opacity="0.7"/>
-        <line x1="104" y1="48" x2="146" y2="48" stroke="${M}" stroke-width="1.6"/>
-        <polygon points="144,45 144,51 151,48" fill="${M}"/>
-      `;
-      break;
-    case 'ef-throw':
-      art = `
-        <line x1="20" y1="88" x2="220" y2="88" stroke="${N}" stroke-width="1.2"/>
-        <rect x="26" y="42" width="16" height="46" fill="none" stroke="${N}" stroke-opacity="0.5"/>
-        <path d="M 42 42 Q 118 14 198 88" fill="none" stroke="${EL}" stroke-width="2"/>
-        <circle cx="104" cy="36" r="4.5" fill="${EL}"/>
-        <line x1="104" y1="36" x2="136" y2="36" stroke="${M}" stroke-width="1.4"/>
-        <line x1="104" y1="36" x2="104" y2="58" stroke="${F}" stroke-width="1.4"/>
-        <line x1="104" y1="36" x2="132" y2="54" stroke="${E}" stroke-width="1.3" stroke-dasharray="3 2"/>
-      `;
-      break;
-    case 'ef-incline':
-      art = `
-        <polygon points="34,88 206,88 206,24" fill="none" stroke="${N}" stroke-width="1.4"/>
-        <g transform="translate(128,53) rotate(-20.4)">
-          <rect x="-18" y="-12" width="36" height="12" fill="none" stroke="${EL}" stroke-width="1.6"/>
-        </g>
-        <line x1="128" y1="53" x2="128" y2="86" stroke="${N}" stroke-width="1.6"/>
-        <line x1="128" y1="53" x2="96" y2="65" stroke="${M}" stroke-width="1.6"/>
-        <line x1="128" y1="53" x2="140" y2="81" stroke="${B}" stroke-width="1.4"/>
-        <line x1="128" y1="53" x2="156" y2="42" stroke="${L}" stroke-width="1.4"/>
-      `;
-      break;
-    case 'ef-collision':
-      art = `
-        <line x1="20" y1="76" x2="220" y2="76" stroke="${N}" stroke-width="2.2"/>
-        <rect x="44" y="54" width="38" height="20" rx="2" fill="none" stroke="${EL}" stroke-width="1.6"/>
-        <rect x="148" y="50" width="44" height="24" rx="2" fill="none" stroke="${E}" stroke-width="1.6"/>
-        <line x1="84" y1="64" x2="118" y2="64" stroke="${M}" stroke-width="1.8"/>
-        <polygon points="116,61 116,67 123,64" fill="${M}"/>
-        <line x1="146" y1="62" x2="128" y2="62" stroke="${L}" stroke-width="1.5"/>
-        <polygon points="130,59 130,65 123,62" fill="${L}"/>
-      `;
-      break;
-    case 'ef-circle-kepler':
-      art = `
-        <ellipse cx="122" cy="52" rx="74" ry="34" fill="none" stroke="${N}" stroke-dasharray="4 3" stroke-width="1.2"/>
-        <path d="M 94 52 L 182 32 A 74 34 0 0 1 196 52 Z" fill="${B}" fill-opacity="0.18" stroke="${B}" stroke-opacity="0.5"/>
-        <circle cx="94" cy="52" r="9" fill="${E}"/>
-        <circle cx="182" cy="32" r="4.5" fill="${EL}"/>
-        <line x1="182" y1="32" x2="160" y2="22" stroke="${M}" stroke-width="1.5"/>
-        <line x1="182" y1="32" x2="132" y2="44" stroke="${F}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'ef-lightclock':
-      art = `
-        <line x1="26" y1="22" x2="214" y2="22" stroke="${N}" stroke-width="2.2"/>
-        <line x1="26" y1="84" x2="214" y2="84" stroke="${N}" stroke-width="2.2"/>
-        <polyline points="42,84 120,22 198,84" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <line x1="120" y1="22" x2="120" y2="84" stroke="${B}" stroke-dasharray="3 3" stroke-width="1.3"/>
-        <circle cx="120" cy="22" r="4" fill="${E}"/>
-        <line x1="56" y1="54" x2="102" y2="54" stroke="${M}" stroke-width="1.4"/>
-      `;
-      break;
-    case 'em-coulomb':
-      art = `
-        <circle cx="76" cy="52" r="10" fill="${P}" fill-opacity="0.25" stroke="${P}" stroke-width="1.6"/>
-        <circle cx="164" cy="52" r="10" fill="${EL}" fill-opacity="0.25" stroke="${EL}" stroke-width="1.6"/>
-        <path d="M 86 52 L 154 52" stroke="${E}" stroke-width="1.4"/>
-        <path d="M 83 44 Q 120 14 157 44" fill="none" stroke="${E}" stroke-opacity="0.7" stroke-width="1.2"/>
-        <path d="M 83 60 Q 120 90 157 60" fill="none" stroke="${E}" stroke-opacity="0.7" stroke-width="1.2"/>
-        <path d="M 76 42 Q 120 4 164 42" fill="none" stroke="${E}" stroke-opacity="0.4" stroke-width="1"/>
-        <path d="M 76 62 Q 120 100 164 62" fill="none" stroke="${E}" stroke-opacity="0.4" stroke-width="1"/>
-      `;
-      break;
-    case 'em-capacitor':
-      art = `
-        <rect x="46" y="18" width="148" height="7" fill="${P}" fill-opacity="0.65"/>
-        <rect x="46" y="79" width="148" height="7" fill="${EL}" fill-opacity="0.65"/>
-        <rect x="116" y="29" width="74" height="46" fill="${B}" fill-opacity="0.16" stroke="${B}" stroke-dasharray="3 2"/>
-        <line x1="68" y1="28" x2="68" y2="74" stroke="${E}" stroke-width="1.4"/>
-        <line x1="94" y1="28" x2="94" y2="74" stroke="${E}" stroke-width="1.4"/>
-        <line x1="142" y1="28" x2="142" y2="74" stroke="${E}" stroke-width="1.4"/>
-        <line x1="168" y1="28" x2="168" y2="74" stroke="${E}" stroke-width="1.4"/>
-      `;
-      break;
-    case 'em-millikan':
-      art = `
-        <rect x="52" y="16" width="136" height="6" fill="${P}" fill-opacity="0.7"/>
-        <rect x="52" y="82" width="136" height="6" fill="${EL}" fill-opacity="0.7"/>
-        <circle cx="120" cy="52" r="7" fill="${E}" fill-opacity="0.85"/>
-        <line x1="120" y1="45" x2="120" y2="26" stroke="${F}" stroke-width="1.8"/>
-        <polygon points="117,29 123,29 120,22" fill="${F}"/>
-        <line x1="120" y1="59" x2="120" y2="78" stroke="${N}" stroke-width="1.8"/>
-        <polygon points="117,75 123,75 120,82" fill="${N}"/>
-      `;
-      break;
-    case 'em-hall-coil':
-      art = `
-        <polygon points="56,36 184,36 172,68 44,68" fill="${N}" fill-opacity="0.16" stroke="${N}" stroke-width="1.3"/>
-        <line x1="60" y1="52" x2="166" y2="52" stroke="${M}" stroke-dasharray="4 2" stroke-width="1.2"/>
-        <path d="M 64 52 Q 110 52 134 39" fill="none" stroke="${EL}" stroke-width="1.8"/>
-        <circle cx="114" cy="48" r="3.5" fill="${EL}"/>
-        <line x1="114" y1="18" x2="114" y2="86" stroke="${B}" stroke-width="1.4" stroke-dasharray="3 2"/>
-        <line x1="114" y1="48" x2="114" y2="32" stroke="${L}" stroke-width="1.5"/>
-        <line x1="114" y1="48" x2="114" y2="64" stroke="${F}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'em-braun':
-      art = `
-        <path d="M 22 40 L 66 40 L 82 20 L 204 20 L 204 84 L 82 84 L 66 64 L 22 64 Z" fill="none" stroke="${B}" stroke-opacity="0.4" stroke-width="1.2"/>
-        <path d="M 30 52 Q 35 46 40 52 Q 45 58 50 52" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <line x1="62" y1="36" x2="62" y2="48" stroke="${N}" stroke-width="2"/>
-        <line x1="62" y1="56" x2="62" y2="68" stroke="${N}" stroke-width="2"/>
-        <rect x="86" y="34" width="54" height="4" fill="${P}"/>
-        <rect x="86" y="66" width="54" height="4" fill="${EL}"/>
-        <path d="M 48 52 L 86 52 Q 114 52 140 41 L 202 27" fill="none" stroke="${EL}" stroke-width="2"/>
-        <circle cx="202" cy="27" r="4.5" fill="${F}"/>
-        <circle cx="202" cy="27" r="9" fill="${F}" fill-opacity="0.22"/>
-      `;
-      break;
-    case 'em-fadenstrahl':
-      art = `
-        <circle cx="120" cy="52" r="40" fill="none" stroke="${B}" stroke-opacity="0.42" stroke-width="1.4"/>
-        <circle cx="120" cy="52" r="24" fill="none" stroke="${EL}" stroke-width="2.1"/>
-        <circle cx="120" cy="76" r="3.5" fill="${E}"/>
-        <circle cx="144" cy="52" r="3.5" fill="${EL}"/>
-        <line x1="144" y1="52" x2="128" y2="52" stroke="${L}" stroke-width="1.6"/>
-        <line x1="144" y1="52" x2="144" y2="34" stroke="${M}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'em-cyclotron':
-      art = `
-        <path d="M 114 14 A 38 38 0 0 0 114 90 Z" fill="${E}" fill-opacity="0.12" stroke="${E}" stroke-width="1.4"/>
-        <path d="M 126 14 A 38 38 0 0 1 126 90 Z" fill="${E}" fill-opacity="0.12" stroke="${E}" stroke-width="1.4"/>
-        <path d="M 120 52 C 126 52 126 44 120 44 C 110 44 110 62 120 62 C 134 62 134 36 120 36 C 102 36 102 70 120 70 C 144 70 144 26 120 26 C 92 26 92 78 120 78 L 194 78" fill="none" stroke="${EL}" stroke-width="1.6"/>
-      `;
-      break;
-    case 'em-rc-rl':
-      art = `
-        <line x1="28" y1="84" x2="212" y2="84" stroke="${N}" stroke-width="1.1"/>
-        <line x1="36" y1="16" x2="36" y2="90" stroke="${N}" stroke-width="1.1"/>
-        <path d="M 36 84 C 66 24 118 22 206 20" fill="none" stroke="${E}" stroke-width="2"/>
-        <path d="M 36 20 C 66 80 118 82 206 84" fill="none" stroke="${M}" stroke-width="1.6" stroke-dasharray="4 2"/>
-        <line x1="74" y1="20" x2="74" y2="84" stroke="${B}" stroke-dasharray="2 2" stroke-opacity="0.6"/>
-      `;
-      break;
-    case 'em-induction':
-      art = `
-        <rect x="44" y="18" width="52" height="16" rx="2" fill="${L}" fill-opacity="0.25" stroke="${L}"/>
-        <rect x="44" y="70" width="52" height="16" rx="2" fill="${F}" fill-opacity="0.25" stroke="${F}"/>
-        <rect x="86" y="38" width="68" height="28" rx="3" fill="none" stroke="${E}" stroke-width="2"/>
-        <line x1="154" y1="52" x2="196" y2="52" stroke="${M}" stroke-width="1.8"/>
-        <polygon points="194,49 194,55 201,52" fill="${M}"/>
-        <line x1="70" y1="36" x2="70" y2="68" stroke="${B}" stroke-width="1.4" stroke-dasharray="3 2"/>
-      `;
-      break;
-    case 'em-transformer':
-      art = `
-        <rect x="52" y="16" width="136" height="72" rx="4" fill="none" stroke="${N}" stroke-width="9" stroke-opacity="0.45"/>
-        <rect x="52" y="16" width="136" height="72" rx="4" fill="none" stroke="${B}" stroke-dasharray="5 3" stroke-width="1.2"/>
-        <path d="M 42 32 C 62 32 62 42 42 42 C 62 42 62 52 42 52 C 62 52 62 62 42 62 C 62 62 62 72 42 72" fill="none" stroke="${E}" stroke-width="2"/>
-        <path d="M 198 28 C 178 28 178 35 198 35 C 178 35 178 42 198 42 C 178 42 178 49 198 49 C 178 49 178 56 198 56 C 178 56 178 63 198 63 C 178 63 178 70 198 70 C 178 70 178 77 198 77" fill="none" stroke="${F}" stroke-width="1.8"/>
-      `;
-      break;
-    case 'wave-pendulum':
-      art = `
-        <circle cx="58" cy="52" r="26" fill="none" stroke="${N}" stroke-dasharray="3 3" stroke-width="1.2"/>
-        <line x1="58" y1="52" x2="78" y2="34" stroke="${E}" stroke-width="1.8"/>
-        <line x1="78" y1="34" x2="112" y2="34" stroke="${E}" stroke-dasharray="2 2"/>
-        <path d="M 112 34 C 132 16 148 86 170 68 C 190 50 202 22 218 46" fill="none" stroke="${M}" stroke-width="2"/>
-        <circle cx="112" cy="34" r="4" fill="${M}"/>
-      `;
-      break;
-    case 'wave-pohl':
-      art = `
-        <line x1="26" y1="84" x2="214" y2="84" stroke="${N}" stroke-width="1.1"/>
-        <path d="M 30 80 C 78 76 102 20 120 16 C 138 20 162 76 210 82" fill="none" stroke="${E}" stroke-width="2"/>
-        <path d="M 30 82 C 80 80 104 46 120 44 C 136 46 160 80 210 83" fill="none" stroke="${B}" stroke-width="1.4" stroke-dasharray="4 2"/>
-        <line x1="120" y1="16" x2="120" y2="84" stroke="${L}" stroke-dasharray="3 2" stroke-width="1.2"/>
-      `;
-      break;
-    case 'wave-oscillator':
-      art = `
-        <rect x="46" y="42" width="32" height="3" fill="${E}"/>
-        <rect x="46" y="59" width="32" height="3" fill="${E}"/>
-        <path d="M 62 42 L 62 22 L 122 22 L 122 32 C 132 32 132 42 122 42 C 132 42 132 52 122 52 C 132 52 132 62 122 62 C 132 62 132 72 122 72 L 122 82 L 62 82 L 62 62" fill="none" stroke="${B}" stroke-width="1.8"/>
-        <path d="M 152 52 Q 168 20 184 52 Q 200 84 216 52" fill="none" stroke="${E}" stroke-width="1.6"/>
-        <path d="M 152 52 Q 168 38 184 52 Q 200 66 216 52" fill="none" stroke="${B}" stroke-width="1.4" stroke-dasharray="3 2"/>
-      `;
-      break;
-    case 'wave-ripple':
-      art = `
-        <circle cx="88" cy="52" r="14" fill="none" stroke="${B}" stroke-width="1.4"/>
-        <circle cx="88" cy="52" r="28" fill="none" stroke="${B}" stroke-opacity="0.7" stroke-width="1.3"/>
-        <circle cx="88" cy="52" r="42" fill="none" stroke="${B}" stroke-opacity="0.45" stroke-width="1.1"/>
-        <circle cx="152" cy="52" r="14" fill="none" stroke="${E}" stroke-width="1.4"/>
-        <circle cx="152" cy="52" r="28" fill="none" stroke="${E}" stroke-opacity="0.7" stroke-width="1.3"/>
-        <circle cx="152" cy="52" r="42" fill="none" stroke="${E}" stroke-opacity="0.45" stroke-width="1.1"/>
-      `;
-      break;
-    case 'wave-standing-pol':
-      art = `
-        <line x1="24" y1="52" x2="216" y2="52" stroke="${N}" stroke-dasharray="3 3" stroke-width="1"/>
-        <path d="M 24 52 Q 56 14 88 52 Q 120 90 152 52 Q 184 14 216 52" fill="none" stroke="${M}" stroke-width="2"/>
-        <path d="M 24 52 Q 56 90 88 52 Q 120 14 152 52 Q 184 90 216 52" fill="none" stroke="${M}" stroke-opacity="0.38" stroke-width="1.4"/>
-        <circle cx="88" cy="52" r="3.5" fill="${L}"/>
-        <circle cx="152" cy="52" r="3.5" fill="${L}"/>
-      `;
-      break;
-    case 'wave-optics':
-      art = `
-        <rect x="20" y="45" width="30" height="14" rx="2" fill="none" stroke="${N}" stroke-width="1.4"/>
-        <line x1="50" y1="52" x2="108" y2="52" stroke="${L}" stroke-width="2"/>
-        <line x1="108" y1="18" x2="108" y2="45" stroke="${N}" stroke-width="2.4"/>
-        <line x1="108" y1="49" x2="108" y2="55" stroke="${N}" stroke-width="2.4"/>
-        <line x1="108" y1="59" x2="108" y2="86" stroke="${N}" stroke-width="2.4"/>
-        <line x1="108" y1="47" x2="198" y2="26" stroke="${L}" stroke-opacity="0.55" stroke-width="1.1"/>
-        <line x1="108" y1="52" x2="198" y2="52" stroke="${L}" stroke-opacity="0.9" stroke-width="1.5"/>
-        <line x1="108" y1="57" x2="198" y2="78" stroke="${L}" stroke-opacity="0.55" stroke-width="1.1"/>
-        <line x1="202" y1="14" x2="202" y2="90" stroke="${N}" stroke-width="2"/>
-        <circle cx="202" cy="52" r="4" fill="${L}"/>
-        <circle cx="202" cy="26" r="2.8" fill="${L}"/>
-        <circle cx="202" cy="78" r="2.8" fill="${L}"/>
-      `;
-      break;
-    case 'wave-michelson':
-      art = `
-        <line x1="26" y1="54" x2="192" y2="54" stroke="${L}" stroke-width="1.6"/>
-        <line x1="116" y1="18" x2="116" y2="88" stroke="${E}" stroke-width="1.6"/>
-        <line x1="102" y1="68" x2="130" y2="40" stroke="${B}" stroke-width="2.2"/>
-        <line x1="100" y1="18" x2="132" y2="18" stroke="${N}" stroke-width="3"/>
-        <line x1="192" y1="38" x2="192" y2="70" stroke="${N}" stroke-width="3"/>
-        <circle cx="116" cy="88" r="7" fill="none" stroke="${L}" stroke-width="1.4"/>
-      `;
-      break;
-    case 'wave-doppler':
-      art = `
-        <circle cx="96" cy="52" r="42" fill="none" stroke="${B}" stroke-opacity="0.35" stroke-width="1.2"/>
-        <circle cx="112" cy="52" r="30" fill="none" stroke="${B}" stroke-opacity="0.58" stroke-width="1.3"/>
-        <circle cx="128" cy="52" r="19" fill="none" stroke="${B}" stroke-opacity="0.8" stroke-width="1.4"/>
-        <circle cx="144" cy="52" r="9" fill="none" stroke="${E}" stroke-width="1.6"/>
-        <circle cx="150" cy="52" r="4" fill="${L}"/>
-        <line x1="154" y1="52" x2="192" y2="52" stroke="${M}" stroke-width="1.6"/>
-        <polygon points="190,49 190,55 197,52" fill="${M}"/>
-      `;
-      break;
-    case 'q-photo':
-      art = `
-        <circle cx="122" cy="52" r="36" fill="none" stroke="${B}" stroke-opacity="0.4" stroke-width="1.3"/>
-        <path d="M 96 32 Q 86 52 96 72" fill="none" stroke="${N}" stroke-width="3"/>
-        <circle cx="144" cy="52" r="5" fill="none" stroke="${E}" stroke-width="2"/>
-        <path d="M 32 24 L 46 30 L 42 36 L 56 42 L 52 48 L 88 52" fill="none" stroke="#8b5cf6" stroke-width="1.6"/>
-        <line x1="98" y1="52" x2="134" y2="52" stroke="${EL}" stroke-dasharray="4 3" stroke-width="1.6"/>
-        <circle cx="118" cy="52" r="3.2" fill="${EL}"/>
-      `;
-      break;
-    case 'q-xray':
-      art = `
-        <rect x="44" y="24" width="152" height="56" rx="26" fill="none" stroke="${B}" stroke-opacity="0.4" stroke-width="1.3"/>
-        <path d="M 56 52 Q 62 44 68 52" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <line x1="68" y1="52" x2="152" y2="52" stroke="${EL}" stroke-width="1.8"/>
-        <polygon points="150,36 172,58 172,72 150,64" fill="${E}" fill-opacity="0.35" stroke="${E}"/>
-        <line x1="154" y1="54" x2="132" y2="94" stroke="${B}" stroke-width="1.5"/>
-        <line x1="154" y1="54" x2="154" y2="96" stroke="${B}" stroke-width="1.5"/>
-        <line x1="154" y1="54" x2="176" y2="94" stroke="${B}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'q-compton':
-      art = `
-        <path d="M 24 52 Q 34 44 44 52 Q 54 60 64 52 Q 74 44 84 52 Q 94 60 104 52" fill="none" stroke="${B}" stroke-width="1.8"/>
-        <circle cx="114" cy="52" r="5.5" fill="${EL}"/>
-        <path d="M 118 48 Q 134 28 152 30 Q 170 32 190 18" fill="none" stroke="${E}" stroke-width="1.7"/>
-        <line x1="118" y1="56" x2="184" y2="84" stroke="${M}" stroke-width="1.8"/>
-        <polygon points="180,86 184,80 189,86" fill="${M}"/>
-        <line x1="114" y1="52" x2="200" y2="52" stroke="${N}" stroke-dasharray="3 3" stroke-width="1"/>
-      `;
-      break;
-    case 'q-bragg':
-      art = `
-        <circle cx="120" cy="52" r="34" fill="none" stroke="${F}" stroke-width="2.2" stroke-opacity="0.75"/>
-        <circle cx="120" cy="52" r="20" fill="none" stroke="${F}" stroke-width="2.6"/>
-        <circle cx="120" cy="52" r="4" fill="${F}"/>
-        <line x1="76" y1="52" x2="164" y2="52" stroke="${N}" stroke-opacity="0.35" stroke-width="0.9"/>
-        <line x1="120" y1="12" x2="120" y2="92" stroke="${N}" stroke-opacity="0.35" stroke-width="0.9"/>
-      `;
-      break;
-    case 'q-doubleslit':
-      art = `
-        <path d="M 32 84 Q 58 82 72 64 Q 88 22 100 66 Q 112 82 120 18 Q 128 82 140 66 Q 152 22 168 64 Q 182 82 208 84" fill="none" stroke="${EL}" stroke-width="1.6"/>
-        <circle cx="118" cy="34" r="2" fill="${F}"/><circle cx="122" cy="48" r="2" fill="${F}"/>
-        <circle cx="120" cy="62" r="2" fill="${F}"/><circle cx="88" cy="46" r="2" fill="${F}"/>
-        <circle cx="152" cy="44" r="2" fill="${F}"/><circle cx="116" cy="70" r="2" fill="${F}"/>
-        <circle cx="124" cy="28" r="2" fill="${F}"/><circle cx="91" cy="60" r="2" fill="${F}"/>
-      `;
-      break;
-    case 'q-machzehnder':
-      art = `
-        <polyline points="36,74 80,74 80,26 164,26 164,74 202,74" fill="none" stroke="${B}" stroke-width="1.5"/>
-        <polyline points="80,74 164,74 164,16" fill="none" stroke="${E}" stroke-width="1.5"/>
-        <line x1="70" y1="84" x2="90" y2="64" stroke="${N}" stroke-width="2"/>
-        <line x1="154" y1="84" x2="174" y2="64" stroke="${N}" stroke-width="2"/>
-        <rect x="114" y="18" width="16" height="16" rx="2" fill="${L}" fill-opacity="0.3" stroke="${L}"/>
-      `;
-      break;
-    case 'nuc-bohr':
-      art = `
-        <circle cx="90" cy="52" r="5" fill="${P}"/>
-        <circle cx="90" cy="52" r="16" fill="none" stroke="${N}" stroke-opacity="0.5"/>
-        <circle cx="90" cy="52" r="28" fill="none" stroke="${N}" stroke-opacity="0.5"/>
-        <circle cx="90" cy="52" r="40" fill="none" stroke="${N}" stroke-opacity="0.5"/>
-        <circle cx="130" cy="52" r="3.5" fill="${EL}"/>
-        <line x1="126" y1="52" x2="108" y2="52" stroke="${L}" stroke-width="1.6"/>
-        <rect x="158" y="20" width="56" height="64" fill="#060709" stroke="${N}" stroke-opacity="0.4"/>
-        <line x1="168" y1="22" x2="168" y2="82" stroke="#6366f1" stroke-width="2"/>
-        <line x1="180" y1="22" x2="180" y2="82" stroke="#22d3ee" stroke-width="2"/>
-        <line x1="202" y1="22" x2="202" y2="82" stroke="#ef4444" stroke-width="2.4"/>
-      `;
-      break;
-    case 'nuc-franck-hertz':
-      art = `
-        <line x1="24" y1="84" x2="216" y2="84" stroke="${N}" stroke-width="1.1"/>
-        <path d="M 28 84 Q 54 44 68 38 Q 76 74 82 74 Q 108 30 124 24 Q 132 68 140 68 Q 168 18 184 14 Q 194 60 206 60" fill="none" stroke="${E}" stroke-width="2"/>
-        <line x1="68" y1="16" x2="68" y2="84" stroke="${B}" stroke-dasharray="3 2" stroke-opacity="0.55"/>
-        <line x1="124" y1="16" x2="124" y2="84" stroke="${B}" stroke-dasharray="3 2" stroke-opacity="0.55"/>
-      `;
-      break;
-    case 'nuc-well':
-      art = `
-        <polyline points="54,14 54,88 186,88 186,14" fill="none" stroke="${N}" stroke-width="2.2"/>
-        <path d="M 54 66 Q 120 40 186 66" fill="none" stroke="${B}" stroke-width="1.4" stroke-opacity="0.7"/>
-        <path d="M 54 42 Q 87 14 120 42 Q 153 70 186 42" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <path d="M 54 42 Q 87 22 120 42 Q 153 22 186 42" fill="${F}" fill-opacity="0.16" stroke="${F}" stroke-width="1.3"/>
-      `;
-      break;
-    case 'nuc-radiation':
-      art = `
-        <rect x="20" y="38" width="26" height="28" fill="${N}" fill-opacity="0.4" stroke="${N}"/>
-        <path d="M 46 52 Q 112 52 198 38" fill="none" stroke="${E}" stroke-width="2.2"/>
-        <path d="M 46 52 Q 106 52 162 88" fill="none" stroke="${EL}" stroke-width="1.6"/>
-        <line x1="46" y1="52" x2="210" y2="52" stroke="${N}" stroke-dasharray="4 3" stroke-width="1.4"/>
-        <rect x="132" y="18" width="8" height="68" fill="${B}" fill-opacity="0.25" stroke="${B}"/>
-      `;
-      break;
-    case 'nuc-decay':
-      art = `
-        <line x1="28" y1="84" x2="212" y2="84" stroke="${N}" stroke-width="1.1"/>
-        <path d="M 32 18 C 68 48 112 72 208 82" fill="none" stroke="${L}" stroke-width="2"/>
-        <line x1="82" y1="51" x2="82" y2="84" stroke="${E}" stroke-dasharray="3 2"/>
-        <line x1="32" y1="51" x2="82" y2="51" stroke="${E}" stroke-dasharray="3 2"/>
-        <circle cx="82" cy="51" r="3.5" fill="${E}"/>
-      `;
-      break;
-    case 'nuc-fission':
-      art = `
-        <circle cx="38" cy="52" r="3.5" fill="${N}"/>
-        <line x1="44" y1="52" x2="84" y2="52" stroke="${M}" stroke-width="1.6"/>
-        <circle cx="100" cy="52" r="14" fill="${E}" fill-opacity="0.24" stroke="${E}" stroke-width="1.8"/>
-        <line x1="114" y1="44" x2="156" y2="26" stroke="${L}" stroke-width="1.6"/>
-        <line x1="114" y1="60" x2="156" y2="78" stroke="${B}" stroke-width="1.6"/>
-        <circle cx="166" cy="24" r="9" fill="${L}" fill-opacity="0.3" stroke="${L}"/>
-        <circle cx="166" cy="80" r="8" fill="${B}" fill-opacity="0.3" stroke="${B}"/>
-        <line x1="114" y1="52" x2="196" y2="52" stroke="${N}" stroke-dasharray="3 2"/>
-        <circle cx="200" cy="52" r="3" fill="${N}"/>
-      `;
-      break;
-    case 'nuc-fusion':
-      art = `
-        <ellipse cx="120" cy="52" rx="68" ry="30" fill="none" stroke="#c574ff" stroke-opacity="0.55" stroke-width="8"/>
-        <ellipse cx="120" cy="52" rx="68" ry="30" fill="none" stroke="${B}" stroke-width="1.3" stroke-dasharray="5 3"/>
-        <circle cx="72" cy="52" r="7" fill="${P}" fill-opacity="0.7"/>
-        <circle cx="168" cy="52" r="8" fill="${E}" fill-opacity="0.7"/>
-        <line x1="82" y1="52" x2="108" y2="52" stroke="${M}" stroke-width="1.6"/>
-        <line x1="158" y1="52" x2="132" y2="52" stroke="${M}" stroke-width="1.6"/>
-        <circle cx="120" cy="52" r="6" fill="#e9d5ff"/>
-      `;
-      break;
-    case 'ef-cavendish':
-      art = `
-        <line x1="120" y1="12" x2="120" y2="52" stroke="${N}" stroke-width="1.2"/>
-        <line x1="68" y1="52" x2="172" y2="52" stroke="${E}" stroke-width="2"/>
-        <circle cx="68" cy="52" r="6" fill="${E}"/>
-        <circle cx="172" cy="52" r="6" fill="${E}"/>
-        <circle cx="62" cy="76" r="13" fill="${N}" fill-opacity="0.35" stroke="${N}" stroke-width="1.4"/>
-        <circle cx="178" cy="28" r="13" fill="${N}" fill-opacity="0.35" stroke="${N}" stroke-width="1.4"/>
-        <polyline points="120,52 160,88 214,88" fill="none" stroke="${L}" stroke-dasharray="3 2" stroke-width="1.3"/>
-      `;
-      break;
-    case 'ef-coriolis':
-      art = `
-        <circle cx="120" cy="52" r="38" fill="none" stroke="${N}" stroke-width="1.4"/>
-        <line x1="120" y1="52" x2="158" y2="52" stroke="${N}" stroke-dasharray="3 2" stroke-opacity="0.5"/>
-        <path d="M 120 52 Q 134 52 146 76" fill="none" stroke="${L}" stroke-width="2"/>
-        <circle cx="136" cy="60" r="4" fill="${E}"/>
-        <path d="M 88 26 A 36 36 0 0 1 112 16" fill="none" stroke="${M}" stroke-width="1.4"/>
-      `;
-      break;
-    case 'rel-lorentz-muons':
-      art = `
-        <line x1="36" y1="86" x2="204" y2="86" stroke="${N}" stroke-width="2"/>
-        <rect x="46" y="16" width="54" height="70" fill="${B}" fill-opacity="0.12" stroke="${B}" stroke-width="1.2"/>
-        <rect x="140" y="54" width="54" height="32" fill="${M}" fill-opacity="0.16" stroke="${M}" stroke-width="1.2"/>
-        <circle cx="73" cy="36" r="4" fill="${E}"/>
-        <line x1="73" y1="40" x2="73" y2="62" stroke="${E}" stroke-width="1.5"/>
-        <circle cx="167" cy="68" r="4" fill="${E}"/>
-      `;
-      break;
-    case 'rel-minkowski':
-      art = `
-        <line x1="36" y1="62" x2="204" y2="62" stroke="${N}" stroke-width="1.2"/>
-        <line x1="120" y1="12" x2="120" y2="94" stroke="${N}" stroke-width="1.2"/>
-        <line x1="72" y1="14" x2="168" y2="94" stroke="${E}" stroke-dasharray="3 2" stroke-width="1.3"/>
-        <line x1="168" y1="14" x2="72" y2="94" stroke="${E}" stroke-dasharray="3 2" stroke-width="1.3"/>
-        <line x1="48" y1="82" x2="192" y2="42" stroke="${M}" stroke-width="1.7"/>
-        <line x1="100" y1="92" x2="146" y2="14" stroke="${M}" stroke-width="1.7"/>
-      `;
-      break;
-    case 'rel-energy-mass':
-      art = `
-        <line x1="28" y1="86" x2="212" y2="86" stroke="${N}" stroke-width="1.1"/>
-        <line x1="28" y1="32" x2="212" y2="32" stroke="${E}" stroke-dasharray="4 3" stroke-width="1.2"/>
-        <path d="M 28 86 Q 72 36 208 33" fill="none" stroke="${B}" stroke-width="2"/>
-        <path d="M 28 86 Q 62 40 94 14" fill="none" stroke="${L}" stroke-dasharray="3 2" stroke-width="1.4"/>
-      `;
-      break;
-    case 'em-leiterschaukel':
-      art = `
-        <rect x="64" y="68" width="112" height="10" fill="${P}" fill-opacity="0.65"/>
-        <rect x="64" y="24" width="112" height="10" fill="${EL}" fill-opacity="0.65"/>
-        <line x1="100" y1="10" x2="132" y2="54" stroke="${E}" stroke-width="1.8"/>
-        <circle cx="132" cy="54" r="5" fill="${E}"/>
-        <line x1="132" y1="54" x2="166" y2="54" stroke="${L}" stroke-width="1.8"/>
-        <line x1="132" y1="54" x2="132" y2="80" stroke="${N}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'em-thomson-ring':
-      art = `
-        <rect x="111" y="18" width="18" height="70" fill="${N}" fill-opacity="0.5" stroke="${N}"/>
-        <rect x="94" y="64" width="52" height="22" fill="${E}" fill-opacity="0.3" stroke="${E}" stroke-width="1.5"/>
-        <ellipse cx="120" cy="36" rx="24" ry="7" fill="none" stroke="${B}" stroke-width="2.4"/>
-        <line x1="154" y1="56" x2="154" y2="28" stroke="${L}" stroke-width="1.8"/>
-        <polygon points="151,31 157,31 154,23" fill="${L}"/>
-      `;
-      break;
-    case 'em-mass-spec':
-      art = `
-        <rect x="24" y="34" width="54" height="5" fill="${P}"/>
-        <rect x="24" y="62" width="54" height="5" fill="${EL}"/>
-        <line x1="20" y1="50" x2="94" y2="50" stroke="${M}" stroke-width="1.8"/>
-        <path d="M 94 50 A 22 22 0 0 1 94 94" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <path d="M 94 50 A 30 30 0 0 1 94 102" fill="none" stroke="${L}" stroke-width="1.8"/>
-      `;
-      break;
-    case 'wave-coupled':
-      art = `
-        <line x1="48" y1="16" x2="192" y2="16" stroke="${N}" stroke-width="2"/>
-        <line x1="82" y1="16" x2="68" y2="76" stroke="${N}" stroke-width="1.4"/>
-        <line x1="158" y1="16" x2="168" y2="76" stroke="${N}" stroke-width="1.4"/>
-        <circle cx="68" cy="76" r="8" fill="${E}"/>
-        <circle cx="168" cy="76" r="8" fill="${B}"/>
-        <path d="M 75 46 L 88 42 L 98 50 L 110 42 L 122 50 L 134 42 L 146 50 L 162 46" fill="none" stroke="${L}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'wave-thin-film':
-      art = `
-        <rect x="34" y="48" width="172" height="24" fill="${B}" fill-opacity="0.16" stroke="${B}" stroke-width="1.2"/>
-        <polyline points="44,16 96,48 148,16" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <polyline points="96,48 114,72 132,48 184,16" fill="none" stroke="${B}" stroke-width="1.6"/>
-      `;
-      break;
-    case 'q-tunnel':
-      art = `
-        <rect x="102" y="20" width="36" height="68" fill="${L}" fill-opacity="0.18" stroke="${L}" stroke-width="1.3"/>
-        <path d="M 22 54 Q 36 28 50 54 T 78 54 T 102 54" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <path d="M 102 42 Q 118 54 138 64" fill="none" stroke="${B}" stroke-dasharray="3 2" stroke-width="1.6"/>
-        <path d="M 138 64 Q 152 56 166 64 T 194 64 T 218 64" fill="none" stroke="${E}" stroke-width="1.6"/>
-      `;
-      break;
-    case 'q-stern-gerlach':
-      art = `
-        <polygon points="92,16 144,16 118,44" fill="${P}" fill-opacity="0.55" stroke="${P}"/>
-        <rect x="92" y="64" width="52" height="18" fill="${EL}" fill-opacity="0.55" stroke="${EL}"/>
-        <line x1="24" y1="54" x2="90" y2="54" stroke="${N}" stroke-width="1.6"/>
-        <path d="M 90 54 Q 140 50 198 30" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <path d="M 90 54 Q 140 58 198 78" fill="none" stroke="${B}" stroke-width="1.8"/>
-        <circle cx="198" cy="30" r="4" fill="${E}"/>
-        <circle cx="198" cy="78" r="4" fill="${B}"/>
-      `;
-      break;
-    case 'nuc-rutherford':
-      art = `
-        <circle cx="140" cy="52" r="7" fill="${L}"/>
-        <line x1="24" y1="22" x2="212" y2="26" stroke="${N}" stroke-opacity="0.45" stroke-width="1.1"/>
-        <path d="M 24 44 Q 112 44 166 14" fill="none" stroke="${E}" stroke-width="1.8"/>
-        <path d="M 24 54 Q 124 54 64 88" fill="none" stroke="${L}" stroke-width="1.6"/>
-      `;
-      break;
-    case 'nuc-laser':
-      art = `
-        <rect x="34" y="22" width="7" height="60" fill="${N}"/>
-        <rect x="164" y="22" width="5" height="60" fill="${B}" fill-opacity="0.55"/>
-        <rect x="52" y="34" width="100" height="36" rx="4" fill="${B}" fill-opacity="0.1" stroke="${N}" stroke-opacity="0.45"/>
-        <line x1="41" y1="52" x2="220" y2="52" stroke="${L}" stroke-width="2.4"/>
-        <circle cx="82" cy="46" r="3" fill="${E}"/>
-        <circle cx="106" cy="58" r="3" fill="${E}"/>
-        <circle cx="128" cy="46" r="3" fill="${E}"/>
-      `;
-      break;
-    case 'app-crumple-zone':
-      art = `
-        <rect x="176" y="20" width="22" height="66" fill="${N}" fill-opacity="0.5" stroke="${N}"/>
-        <rect x="44" y="42" width="84" height="30" rx="3" fill="${B}" fill-opacity="0.22" stroke="${B}" stroke-width="1.5"/>
-        <path d="M 128 46 L 140 58 L 152 46 L 164 58 L 176 46" fill="none" stroke="${E}" stroke-width="2"/>
-        <circle cx="108" cy="56" r="9" fill="${M}" fill-opacity="0.35" stroke="${M}" stroke-width="1.3"/>
-        <line x1="36" y1="86" x2="204" y2="86" stroke="${N}" stroke-width="1.4"/>
-      `;
-      break;
-    case 'app-gps-relativity':
-      art = `
-        <circle cx="120" cy="56" r="22" fill="${B}" fill-opacity="0.24" stroke="${B}" stroke-width="1.5"/>
-        <ellipse cx="120" cy="56" rx="68" ry="26" fill="none" stroke="${N}" stroke-opacity="0.5" stroke-dasharray="3 2" stroke-width="1.2"/>
-        <rect x="176" y="38" width="14" height="10" fill="${E}"/>
-        <line x1="164" y1="43" x2="202" y2="43" stroke="${B}" stroke-width="2"/>
-        <line x1="183" y1="48" x2="132" y2="50" stroke="${M}" stroke-dasharray="2 2" stroke-width="1.4"/>
-      `;
-      break;
-    case 'app-induction-cooktop':
-      art = `
-        <rect x="46" y="64" width="148" height="10" fill="${B}" fill-opacity="0.2" stroke="${B}" stroke-width="1.2"/>
-        <ellipse cx="120" cy="84" rx="46" ry="8" fill="none" stroke="${E}" stroke-width="2"/>
-        <rect x="76" y="24" width="88" height="36" rx="3" fill="${N}" fill-opacity="0.22" stroke="${N}" stroke-width="1.5"/>
-        <path d="M 94 74 Q 94 48 106 48 M 120 74 Q 120 48 132 48 M 146 74 Q 146 48 134 48" fill="none" stroke="${L}" stroke-width="1.4"/>
-      `;
-      break;
-    case 'app-anc-headphones':
-      art = `
-        <path d="M 24 38 Q 42 18 60 38 T 96 38 T 132 38" fill="none" stroke="${P}" stroke-width="1.8"/>
-        <path d="M 24 68 Q 42 88 60 68 T 96 68 T 132 68" fill="none" stroke="${B}" stroke-width="1.8"/>
-        <rect x="136" y="24" width="12" height="56" rx="4" fill="${N}" fill-opacity="0.55" stroke="${N}"/>
-        <line x1="152" y1="52" x2="218" y2="52" stroke="${M}" stroke-width="2.2"/>
-      `;
-      break;
-    case 'app-em-wave-3d':
-      art = `
-        <line x1="22" y1="52" x2="218" y2="52" stroke="${N}" stroke-width="1.1"/>
-        <path d="M 24 52 Q 48 14 72 52 T 120 52 T 168 52 T 216 52" fill="none" stroke="${E}" stroke-width="2"/>
-        <path d="M 24 52 Q 48 76 72 52 T 120 52 T 168 52 T 216 52" fill="none" stroke="${B}" stroke-width="1.8" stroke-dasharray="3 2"/>
-        <line x1="48" y1="52" x2="48" y2="33" stroke="${E}" stroke-width="1.3"/>
-        <line x1="96" y1="52" x2="96" y2="71" stroke="${E}" stroke-width="1.3"/>
-        <line x1="144" y1="52" x2="144" y2="33" stroke="${E}" stroke-width="1.3"/>
-      `;
-      break;
-    case 'app-solar-led':
-      art = `
-        <rect x="44" y="22" width="152" height="18" fill="${B}" fill-opacity="0.2" stroke="${B}" stroke-width="1.2"/>
-        <rect x="44" y="64" width="152" height="18" fill="${P}" fill-opacity="0.2" stroke="${P}" stroke-width="1.2"/>
-        <line x1="120" y1="64" x2="120" y2="42" stroke="${E}" stroke-width="2"/>
-        <polygon points="116,45 124,45 120,38" fill="${E}"/>
-        <path d="M 142 52 Q 154 42 166 52 T 190 52" fill="none" stroke="${M}" stroke-width="1.8"/>
-      `;
-      break;
-    case 'app-mri-pet':
-      art = `
-        <circle cx="120" cy="52" r="34" fill="none" stroke="${N}" stroke-width="5" stroke-dasharray="8 4"/>
-        <circle cx="132" cy="46" r="4.5" fill="${P}"/>
-        <line x1="88" y1="64" x2="152" y2="38" stroke="${E}" stroke-width="1.8"/>
-        <line x1="106" y1="22" x2="146" y2="82" stroke="${E}" stroke-opacity="0.65" stroke-width="1.4"/>
-        <circle cx="88" cy="64" r="3.5" fill="${E}"/>
-        <circle cx="152" cy="38" r="3.5" fill="${E}"/>
-      `;
-      break;
-    case 'app-ice-brake':
-      art = `
-        <line x1="16" y1="78" x2="224" y2="78" stroke="${N}" stroke-width="4"/>
-        <rect x="44" y="24" width="152" height="24" rx="4" fill="${N}" fill-opacity="0.18" stroke="${N}" stroke-width="1.4"/>
-        <rect x="64" y="54" width="112" height="14" rx="2" fill="${E}" fill-opacity="0.22" stroke="${E}" stroke-width="1.5"/>
-        <ellipse cx="92" cy="78" rx="14" ry="4" fill="none" stroke="${L}" stroke-width="1.5"/>
-        <ellipse cx="148" cy="78" rx="14" ry="4" fill="none" stroke="${L}" stroke-width="1.5"/>
-        <line x1="162" y1="36" x2="208" y2="36" stroke="${M}" stroke-width="1.8"/>
-        <polygon points="205,33 205,39 212,36" fill="${M}"/>
-        <line x1="112" y1="61" x2="72" y2="61" stroke="${L}" stroke-width="1.8"/>
-        <polygon points="75,58 75,64 68,61" fill="${L}"/>
-      `;
-      break;
-    case 'app-led-diode':
-      art = `
-        <line x1="36" y1="68" x2="204" y2="68" stroke="${N}" stroke-width="1.5"/>
-        <polygon points="94,54 94,82 126,68" fill="${E}" fill-opacity="0.24" stroke="${E}" stroke-width="1.8"/>
-        <line x1="126" y1="54" x2="126" y2="82" stroke="${E}" stroke-width="2"/>
-        <line x1="118" y1="46" x2="138" y2="24" stroke="${B}" stroke-width="1.8"/>
-        <polygon points="134,24 140,29 141,21" fill="${B}"/>
-        <line x1="136" y1="50" x2="156" y2="28" stroke="${B}" stroke-width="1.8"/>
-        <polygon points="152,28 158,33 159,25" fill="${B}"/>
-      `;
-      break;
-    case 'app-mrt-scanner':
-      art = `
-        <circle cx="120" cy="52" r="34" fill="none" stroke="${B}" stroke-width="4" stroke-opacity="0.65"/>
-        <circle cx="120" cy="52" r="22" fill="none" stroke="${N}" stroke-width="1.2" stroke-dasharray="3 2"/>
-        <ellipse cx="120" cy="36" rx="12" ry="5" fill="none" stroke="${M}" stroke-width="1.4"/>
-        <line x1="120" y1="68" x2="130" y2="36" stroke="${M}" stroke-width="2"/>
-        <polygon points="127,39 133,40 131,32" fill="${M}"/>
-        <path d="M 30 52 Q 42 36 54 52 T 78 52" fill="none" stroke="${E}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'found-magnet':
-      art = `
-        <rect x="68" y="42" width="52" height="20" fill="${L}" fill-opacity="0.32" stroke="${L}" stroke-width="1.5"/>
-        <rect x="120" y="42" width="52" height="20" fill="${B}" fill-opacity="0.32" stroke="${B}" stroke-width="1.5"/>
-        <path d="M 74 42 C 74 10 166 10 166 42" fill="none" stroke="${B}" stroke-width="1.3"/>
-        <path d="M 74 62 C 74 94 166 94 166 62" fill="none" stroke="${B}" stroke-width="1.3"/>
-        <path d="M 88 42 C 88 24 152 24 152 42" fill="none" stroke="${B}" stroke-opacity="0.65" stroke-width="1.1"/>
-        <path d="M 88 62 C 88 80 152 80 152 62" fill="none" stroke="${B}" stroke-opacity="0.65" stroke-width="1.1"/>
-      `;
-      break;
-    case 'found-current':
-      art = `
-        <rect x="42" y="24" width="156" height="56" rx="4" fill="none" stroke="${E}" stroke-width="2"/>
-        <rect x="102" y="16" width="36" height="16" fill="${N}" fill-opacity="0.22" stroke="${N}" stroke-width="1.5"/>
-        <line x1="34" y1="44" x2="50" y2="44" stroke="${L}" stroke-width="2.2"/>
-        <line x1="38" y1="56" x2="46" y2="56" stroke="${B}" stroke-width="2.2"/>
-        <circle cx="80" cy="80" r="3.2" fill="${EL}"/>
-        <circle cx="120" cy="80" r="3.2" fill="${EL}"/>
-        <circle cx="160" cy="80" r="3.2" fill="${EL}"/>
-      `;
-      break;
-    case 'found-circuit-2d':
-      art = `
-        <rect x="40" y="22" width="160" height="60" rx="2" fill="none" stroke="${N}" stroke-width="1.6"/>
-        <circle cx="120" cy="22" r="10" fill="none" stroke="${E}" stroke-width="1.6"/>
-        <line x1="113" y1="15" x2="127" y2="29" stroke="${E}" stroke-width="1.4"/>
-        <line x1="127" y1="15" x2="113" y2="29" stroke="${E}" stroke-width="1.4"/>
-        <circle cx="120" cy="82" r="9" fill="none" stroke="${M}" stroke-width="1.5"/>
-        <circle cx="200" cy="52" r="9" fill="none" stroke="${B}" stroke-width="1.5"/>
-      `;
-      break;
-    case 'th-ideal-gas':
-      art = `
-        <rect x="54" y="18" width="132" height="68" rx="3" fill="none" stroke="${N}" stroke-width="1.6"/>
-        <rect x="56" y="28" width="128" height="8" fill="${B}" fill-opacity="0.35" stroke="${B}"/>
-        <circle cx="84" cy="56" r="4" fill="${E}"/>
-        <circle cx="118" cy="70" r="4" fill="${L}"/>
-        <circle cx="148" cy="52" r="4" fill="${M}"/>
-        <circle cx="162" cy="72" r="4" fill="${E}"/>
-        <line x1="84" y1="56" x2="98" y2="46" stroke="${E}" stroke-width="1.3"/>
-        <line x1="148" y1="52" x2="132" y2="62" stroke="${M}" stroke-width="1.3"/>
-      `;
-      break;
-    case 'th-car-brake':
-      art = `
-        <circle cx="108" cy="52" r="34" fill="${L}" fill-opacity="0.16" stroke="${L}" stroke-width="2.2"/>
-        <circle cx="108" cy="52" r="12" fill="none" stroke="${N}" stroke-width="2"/>
-        <rect x="130" y="34" width="22" height="36" rx="3" fill="${N}" fill-opacity="0.5" stroke="${N}"/>
-        <path d="M 164 78 Q 186 58 216 26" fill="none" stroke="${E}" stroke-width="1.8"/>
-      `;
-      break;
-    case 'th-heat-pump':
-      art = `
-        <line x1="40" y1="84" x2="206" y2="84" stroke="${N}" stroke-width="1.2"/>
-        <line x1="48" y1="16" x2="48" y2="90" stroke="${N}" stroke-width="1.2"/>
-        <path d="M 76 34 Q 112 40 156 54 L 182 72 Q 134 68 92 56 Z" fill="${E}" fill-opacity="0.18" stroke="${E}" stroke-width="1.8"/>
-      `;
-      break;
-    case 'th-greenhouse':
-      art = `
-        <path d="M 20 84 Q 120 68 220 84" fill="none" stroke="${M}" stroke-width="2.4"/>
-        <path d="M 20 44 Q 120 26 220 44" fill="none" stroke="${B}" stroke-dasharray="4 3" stroke-width="1.5"/>
-        <line x1="74" y1="14" x2="94" y2="74" stroke="${E}" stroke-width="1.8"/>
-        <line x1="128" y1="74" x2="146" y2="38" stroke="${L}" stroke-width="1.6"/>
-        <line x1="146" y1="38" x2="164" y2="74" stroke="${L}" stroke-dasharray="3 2" stroke-width="1.5"/>
-      `;
-      break;
-    case 'ast-rocket':
-      art = `
-        <line x1="22" y1="88" x2="218" y2="88" stroke="${N}" stroke-width="1.4"/>
-        <path d="M 120 14 C 130 28 130 56 128 68 L 112 68 C 110 56 110 28 120 14 Z" fill="none" stroke="${N}" stroke-width="1.6"/>
-        <polygon points="112,56 102,72 112,68" fill="${B}" fill-opacity="0.5"/>
-        <polygon points="128,56 138,72 128,68" fill="${B}" fill-opacity="0.5"/>
-        <polygon points="115,69 125,69 120,88" fill="${E}" fill-opacity="0.8"/>
-        <line x1="154" y1="72" x2="154" y2="26" stroke="${M}" stroke-width="1.6"/>
-        <polygon points="151,29 157,29 154,22" fill="${M}"/>
-      `;
-      break;
-    case 'ast-hrd':
-      art = `
-        <line x1="36" y1="86" x2="208" y2="86" stroke="${N}" stroke-width="1.1"/>
-        <line x1="42" y1="16" x2="42" y2="90" stroke="${N}" stroke-width="1.1"/>
-        <path d="M 60 22 Q 120 52 190 80" fill="none" stroke="${E}" stroke-width="4" stroke-opacity="0.35"/>
-        <circle cx="72" cy="28" r="4" fill="${B}"/>
-        <circle cx="122" cy="52" r="4.5" fill="${E}"/>
-        <circle cx="176" cy="30" r="6" fill="${L}"/>
-        <circle cx="88" cy="76" r="3" fill="${N}"/>
-      `;
-      break;
-    case 'ast-redshift':
-      art = `
-        <path d="M 24 34 Q 34 18 44 34 T 64 34 T 84 34 T 104 34" fill="none" stroke="${B}" stroke-width="1.8"/>
-        <path d="M 118 68 Q 138 50 158 68 T 198 68 T 222 68" fill="none" stroke="${L}" stroke-width="1.8"/>
-        <line x1="104" y1="52" x2="136" y2="52" stroke="${N}" stroke-dasharray="3 2" stroke-width="1.2"/>
-      `;
-      break;
-    case 'ast-blackhole':
-      art = `
-        <circle cx="120" cy="52" r="16" fill="${N}"/>
-        <circle cx="120" cy="52" r="24" fill="none" stroke="${E}" stroke-width="1.4" stroke-dasharray="4 2"/>
-        <path d="M 24 28 Q 120 20 216 42" fill="none" stroke="${B}" stroke-width="1.6"/>
-        <path d="M 24 76 Q 120 84 216 62" fill="none" stroke="${B}" stroke-width="1.6"/>
-      `;
-      break;
-    case 'aero-airfoil':
-      art = `
-        <path d="M 64 56 C 88 38 140 42 178 58 C 142 62 92 64 64 56 Z" fill="${N}" fill-opacity="0.28" stroke="${N}" stroke-width="1.6"/>
-        <path d="M 20 34 Q 108 18 220 38" fill="none" stroke="${B}" stroke-width="1.3"/>
-        <path d="M 20 50 Q 104 30 220 52" fill="none" stroke="${B}" stroke-width="1.4"/>
-        <path d="M 20 72 Q 112 72 220 74" fill="none" stroke="${B}" stroke-opacity="0.65" stroke-width="1.2"/>
-        <line x1="112" y1="50" x2="112" y2="18" stroke="${M}" stroke-width="1.8"/>
-        <polygon points="109,21 115,21 112,14" fill="${M}"/>
-      `;
-      break;
-    case 'aero-rto-brake':
-      art = `
-        <line x1="16" y1="78" x2="224" y2="78" stroke="${N}" stroke-width="2.2"/>
-        <line x1="24" y1="78" x2="216" y2="78" stroke="${E}" stroke-dasharray="8 8" stroke-width="1"/>
-        <path d="M 52 58 L 146 58 L 166 64 L 58 64 Z" fill="${N}" fill-opacity="0.25" stroke="${N}" stroke-width="1.5"/>
-        <polygon points="62,58 48,40 60,40 74,58" fill="${N}" fill-opacity="0.3" stroke="${N}" stroke-width="1.2"/>
-        <circle cx="116" cy="70" r="6" fill="${L}" fill-opacity="0.7"/>
-        <line x1="108" y1="48" x2="64" y2="48" stroke="${L}" stroke-width="1.8"/>
-        <polygon points="67,45 67,51 60,48" fill="${L}"/>
-      `;
-      break;
-    case 'found-optics-lens':
-      art = `
-        <line x1="16" y1="52" x2="224" y2="52" stroke="${N}" stroke-dasharray="4 3" stroke-width="1"/>
-        <path d="M 120 14 Q 134 52 120 90 Q 106 52 120 14 Z" fill="${B}" fill-opacity="0.16" stroke="${B}" stroke-width="1.6"/>
-        <line x1="56" y1="52" x2="56" y2="26" stroke="${E}" stroke-width="2.2"/>
-        <polyline points="56,26 120,26 196,76" fill="none" stroke="${E}" stroke-width="1.4"/>
-        <polyline points="56,26 120,52 196,76" fill="none" stroke="${M}" stroke-width="1.3"/>
-        <line x1="196" y1="52" x2="196" y2="76" stroke="${L}" stroke-width="2.2"/>
-      `;
-      break;
-    case 'th-pv-process':
-      art = `
-        <line x1="34" y1="86" x2="212" y2="86" stroke="${N}" stroke-width="1.2"/>
-        <line x1="42" y1="14" x2="42" y2="90" stroke="${N}" stroke-width="1.2"/>
-        <path d="M 68 26 Q 112 58 186 70 L 186 86 L 68 86 Z" fill="${E}" fill-opacity="0.18"/>
-        <path d="M 68 26 Q 112 58 186 70" fill="none" stroke="${E}" stroke-width="2.2"/>
-        <path d="M 68 26 Q 102 68 186 78" fill="none" stroke="${B}" stroke-dasharray="4 2" stroke-width="1.3"/>
-        <circle cx="68" cy="26" r="3.5" fill="${E}"/>
-        <circle cx="186" cy="70" r="3.5" fill="${L}"/>
-      `;
-      break;
-    case 'th-blackbody':
-      art = `
-        <rect x="74" y="16" width="38" height="70" fill="${B}" fill-opacity="0.12"/>
-        <line x1="28" y1="86" x2="214" y2="86" stroke="${N}" stroke-width="1.2"/>
-        <path d="M 36 86 C 58 84 74 18 96 20 C 122 22 152 68 210 82" fill="${E}" fill-opacity="0.15" stroke="${E}" stroke-width="2.2"/>
-        <path d="M 62 12 Q 86 58 210 80" fill="none" stroke="${L}" stroke-dasharray="4 3" stroke-width="1.4"/>
-      `;
-      break;
-    case 'ast-hohmann':
-      art = `
-        <circle cx="118" cy="52" r="9" fill="${E}"/>
-        <circle cx="118" cy="52" r="20" fill="none" stroke="${B}" stroke-width="1.3"/>
-        <circle cx="118" cy="52" r="40" fill="none" stroke="${L}" stroke-width="1.3"/>
-        <path d="M 98 52 A 30 27 0 0 1 158 52" fill="none" stroke="${M}" stroke-dasharray="4 3" stroke-width="2"/>
-        <circle cx="98" cy="52" r="3.5" fill="${B}"/>
-        <circle cx="158" cy="52" r="3.5" fill="${L}"/>
-      `;
-      break;
-    // --- 41 Expansion Blueprint SVG Thumbnails ---
-    case 'ef-rotation':
-      art = `<circle cx="120" cy="52" r="32" fill="none" stroke="${B}" stroke-dasharray="4 3"/><line x1="88" y1="52" x2="152" y2="52" stroke="${N}" stroke-width="2.2"/><circle cx="88" cy="52" r="6" fill="${E}"/><circle cx="152" cy="52" r="6" fill="${E}"/><line x1="120" y1="52" x2="120" y2="16" stroke="${M}" stroke-width="2"/><polygon points="116,18 124,18 120,10" fill="${M}"/>`;
-      break;
-    case 'ef-gyroscope':
-      art = `<line x1="120" y1="88" x2="120" y2="54" stroke="${N}" stroke-width="2"/><line x1="120" y1="54" x2="168" y2="36" stroke="${N}" stroke-width="2"/><ellipse cx="154" cy="41" rx="8" ry="22" transform="rotate(-20 154 41)" fill="none" stroke="${E}" stroke-width="2.4"/><ellipse cx="120" cy="36" rx="50" ry="12" fill="none" stroke="${B}" stroke-dasharray="4 3"/>`;
-      break;
-    case 'ef-looping':
-      art = `<path d="M 28 20 Q 68 84 118 84 L 210 84" fill="none" stroke="${N}" stroke-width="2"/><circle cx="128" cy="56" r="28" fill="none" stroke="${M}" stroke-width="2.2"/><circle cx="128" cy="28" r="5" fill="${E}"/><line x1="24" y1="20" x2="210" y2="20" stroke="${E}" stroke-dasharray="3 3"/>`;
-      break;
-    case 'ef-grav-potential':
-      art = `<path d="M 30 22 Q 108 26 114 86 M 210 22 Q 132 26 126 86" fill="none" stroke="${B}" stroke-width="2"/><ellipse cx="120" cy="22" rx="90" ry="10" fill="none" stroke="${E}" stroke-dasharray="4 3"/><circle cx="120" cy="76" r="7" fill="${E}"/>`;
-      break;
-    case 'em-kirchhoff':
-      art = `<rect x="44" y="22" width="152" height="60" fill="none" stroke="${N}" stroke-width="1.4"/><line x1="120" y1="22" x2="120" y2="82" stroke="${E}" stroke-width="1.8"/><rect x="112" y="32" width="16" height="16" fill="none" stroke="${E}" stroke-width="1.6"/><rect x="112" y="56" width="16" height="16" fill="none" stroke="${B}" stroke-width="1.6"/><line x1="120" y1="52" x2="196" y2="52" stroke="${M}" stroke-width="1.8"/>`;
-      break;
-    case 'em-rlc-ac':
-      art = `<path d="M 24 52 Q 46 18 68 52 T 112 52 T 156 52" fill="none" stroke="${E}" stroke-width="2"/><path d="M 34 52 Q 56 26 78 52 T 122 52 T 166 52" fill="none" stroke="${M}" stroke-width="1.6"/><circle cx="196" cy="52" r="22" fill="none" stroke="${B}" stroke-dasharray="3 2"/><line x1="196" y1="52" x2="214" y2="38" stroke="${L}" stroke-width="2"/>`;
-      break;
-    case 'em-bldc-motor':
-      art = `<circle cx="120" cy="52" r="36" fill="none" stroke="${N}" stroke-width="2.2"/><circle cx="120" cy="52" r="18" fill="none" stroke="${B}" stroke-width="2"/><line x1="120" y1="52" x2="148" y2="34" stroke="${L}" stroke-width="2.4"/><circle cx="120" cy="18" r="4" fill="${E}"/><circle cx="150" cy="68" r="4" fill="${B}"/><circle cx="90" cy="68" r="4" fill="${M}"/>`;
-      break;
-    case 'em-electron-microscope':
-      art = `<rect x="92" y="42" width="16" height="20" fill="${E}" fill-opacity="0.4" stroke="${E}"/><rect x="132" y="42" width="16" height="20" fill="${E}" fill-opacity="0.4" stroke="${E}"/><path d="M 120 12 Q 96 46 120 88 Q 144 46 120 12" fill="none" stroke="${EL}" stroke-width="1.8"/><line x1="90" y1="88" x2="150" y2="88" stroke="${M}" stroke-width="2.4"/>`;
-      break;
-    case 'em-superconductor':
-      art = `<rect x="76" y="68" width="88" height="16" rx="3" fill="${N}" fill-opacity="0.4" stroke="${B}" stroke-width="1.8"/><rect x="98" y="34" width="44" height="14" fill="${L}" fill-opacity="0.7" stroke="${L}"/><path d="M 52 52 Q 70 64 70 86 M 188 52 Q 170 64 170 86" fill="none" stroke="${B}" stroke-width="1.6"/>`;
-      break;
-    case 'wave-fourier':
-      art = `<polyline points="24,68 48,68 48,28 84,28 84,68 120,68 120,28 156,28 156,68" fill="none" stroke="${E}" stroke-width="2"/><rect x="174" y="30" width="8" height="52" fill="${E}"/><rect x="190" y="54" width="8" height="28" fill="${B}"/><rect x="206" y="64" width="8" height="18" fill="${M}"/>`;
-      break;
-    case 'wave-fiber-optics':
-      art = `<rect x="52" y="32" width="168" height="40" fill="${B}" fill-opacity="0.12" stroke="${B}" stroke-width="1.5"/><polyline points="20,66 52,52 92,32 132,72 172,32 212,72" fill="none" stroke="${E}" stroke-width="2.2"/>`;
-      break;
-    case 'wave-optical-instruments':
-      art = `<circle cx="96" cy="52" r="22" fill="${E}" fill-opacity="0.18" stroke="${E}" stroke-width="1.4"/><circle cx="96" cy="52" r="7" fill="${E}"/><circle cx="144" cy="52" r="22" fill="${B}" fill-opacity="0.18" stroke="${B}" stroke-width="1.4"/><circle cx="144" cy="52" r="7" fill="${B}"/>`;
-      break;
-    case 'wave-brewster':
-      art = `<rect x="44" y="60" width="152" height="30" fill="${B}" fill-opacity="0.15" stroke="${B}"/><polyline points="42,16 120,60 198,16" fill="none" stroke="${E}" stroke-width="2"/><line x1="120" y1="60" x2="152" y2="90" stroke="${M}" stroke-width="2"/><line x1="120" y1="14" x2="120" y2="60" stroke="${N}" stroke-dasharray="3 3"/>`;
-      break;
-    case 'nuc-cloud-chamber':
-      art = `<circle cx="120" cy="52" r="40" fill="none" stroke="${N}" stroke-width="1.4"/><line x1="82" y1="52" x2="108" y2="52" stroke="${E}" stroke-dasharray="3 2"/><path d="M 108 52 Q 134 26 148 44 Q 152 54 140 52" fill="none" stroke="${B}" stroke-width="2"/><path d="M 108 52 Q 134 78 148 60 Q 152 50 140 52" fill="none" stroke="${L}" stroke-width="2"/>`;
-      break;
-    case 'nuc-standard-model':
-      art = `<line x1="32" y1="62" x2="106" y2="62" stroke="${B}" stroke-width="2.2"/><line x1="106" y1="62" x2="206" y2="74" stroke="${M}" stroke-width="2.2"/><path d="M 106 62 Q 124 44 142 36" fill="none" stroke="${E}" stroke-dasharray="4 2" stroke-width="2.2"/><line x1="142" y1="36" x2="206" y2="20" stroke="${EL}" stroke-width="2"/><line x1="142" y1="36" x2="206" y2="48" stroke="${L}" stroke-width="2"/>`;
-      break;
-    case 'q-stm':
-      art = `<polygon points="108,16 132,16 120,44" fill="${N}"/><line x1="120" y1="44" x2="120" y2="68" stroke="${EL}" stroke-dasharray="3 2" stroke-width="2.2"/><circle cx="72" cy="78" r="10" fill="${E}" fill-opacity="0.7"/><circle cx="104" cy="78" r="10" fill="${E}" fill-opacity="0.7"/><circle cx="136" cy="78" r="10" fill="${E}" fill-opacity="0.7"/><circle cx="168" cy="78" r="10" fill="${E}" fill-opacity="0.7"/>`;
-      break;
-    case 'q-bb84':
-      art = `<line x1="36" y1="52" x2="204" y2="52" stroke="${N}" stroke-dasharray="4 3"/><text x="64" y="42" fill="${B}" font-size="16" font-family="monospace">+</text><text x="114" y="42" fill="${L}" font-size="16" font-family="monospace">×</text><text x="164" y="42" fill="${M}" font-size="16" font-family="monospace">+</text><circle cx="68" cy="52" r="4" fill="${E}"/><circle cx="120" cy="52" r="4" fill="${L}"/><circle cx="170" cy="52" r="4" fill="${M}"/>`;
-      break;
-    case 'nuc-spectroscopy':
-      art = `<rect x="30" y="34" width="180" height="36" fill="#0b0d12" stroke="${N}"/><line x1="56" y1="34" x2="56" y2="70" stroke="#7B68EE" stroke-width="2.4"/><line x1="88" y1="34" x2="88" y2="70" stroke="${B}" stroke-width="2.4"/><line x1="138" y1="34" x2="138" y2="70" stroke="${E}" stroke-width="2.4"/><line x1="184" y1="34" x2="184" y2="70" stroke="${L}" stroke-width="2.8"/>`;
-      break;
-    case 'th-entropy':
-      art = `<rect x="40" y="20" width="160" height="64" fill="none" stroke="${N}" stroke-width="1.6"/><line x1="120" y1="20" x2="120" y2="42" stroke="${E}" stroke-width="2"/><line x1="120" y1="62" x2="120" y2="84" stroke="${E}" stroke-width="2"/><circle cx="64" cy="40" r="4" fill="${B}"/><circle cx="88" cy="64" r="4" fill="${B}"/><circle cx="152" cy="36" r="4" fill="${L}"/><circle cx="176" cy="62" r="4" fill="${L}"/>`;
-      break;
-    case 'th-phase-diagram':
-      art = `<line x1="40" y1="86" x2="206" y2="86" stroke="${N}"/><line x1="40" y1="16" x2="40" y2="86" stroke="${N}"/><path d="M 48 84 L 96 58 L 184 26 M 96 58 L 88 18" fill="none" stroke="${B}" stroke-width="2"/><circle cx="96" cy="58" r="4" fill="${E}"/><circle cx="144" cy="46" r="5" fill="${L}"/>`;
-      break;
-    case 'th-heat-transfer':
-      art = `<rect x="76" y="22" width="48" height="62" fill="${L}" fill-opacity="0.24" stroke="${L}"/><rect x="124" y="22" width="32" height="62" fill="${E}" fill-opacity="0.24" stroke="${E}"/><polyline points="30,28 76,28 124,42 156,74 210,74" fill="none" stroke="#ffffff" stroke-width="2.2"/>`;
-      break;
-    case 'ast-exoplanet':
-      art = `<circle cx="120" cy="42" r="22" fill="${E}" fill-opacity="0.8"/><circle cx="106" cy="42" r="5" fill="#121418"/><polyline points="36,78 96,78 106,90 134,90 144,78 204,78" fill="none" stroke="${B}" stroke-width="2"/>`;
-      break;
-    case 'ast-swingby-lagrange':
-      art = `<circle cx="120" cy="44" r="14" fill="${E}"/><path d="M 32 76 Q 112 72 132 54 Q 154 34 206 18" fill="none" stroke="${M}" stroke-width="2.2"/><circle cx="164" cy="36" r="4" fill="${L}"/>`;
-      break;
-    case 'ast-tides-roche':
-      art = `<ellipse cx="82" cy="52" rx="28" ry="18" fill="${B}" fill-opacity="0.22" stroke="${B}"/><circle cx="82" cy="52" r="14" fill="${B}"/><path d="M 140 20 A 56 56 0 0 1 140 84" fill="none" stroke="${L}" stroke-dasharray="4 3"/><circle cx="176" cy="52" r="8" fill="${N}"/>`;
-      break;
-    case 'aero-ground-effect':
-      art = `<line x1="24" y1="86" x2="216" y2="86" stroke="${N}" stroke-width="1.6"/><line x1="56" y1="54" x2="184" y2="54" stroke="${E}" stroke-width="3"/><circle cx="56" cy="54" r="12" fill="none" stroke="${B}" stroke-dasharray="4 2"/><circle cx="184" cy="54" r="12" fill="none" stroke="${L}" stroke-dasharray="4 2"/>`;
-      break;
-    case 'aero-supersonic':
-      art = `<polygon points="82,52 132,26 132,78" fill="${N}"/><polyline points="204,16 82,52 204,88" fill="none" stroke="${E}" stroke-width="2.2"/><polyline points="208,30 132,52 208,74" fill="none" stroke="${B}" stroke-width="1.4"/>`;
-      break;
-    case 'aero-flight-stability':
-      art = `<ellipse cx="120" cy="52" rx="70" ry="12" fill="none" stroke="${N}" stroke-width="2"/><circle cx="102" cy="52" r="5" fill="${E}"/><circle cx="130" cy="52" r="5" fill="${B}"/><line x1="102" y1="52" x2="102" y2="84" stroke="${E}" stroke-width="2"/><line x1="130" y1="52" x2="130" y2="20" stroke="${M}" stroke-width="2"/>`;
-      break;
-    case 'aero-turbofan':
-      art = `<rect x="52" y="24" width="136" height="56" rx="14" fill="none" stroke="${N}" stroke-width="2"/><rect x="74" y="38" width="40" height="28" fill="${B}" fill-opacity="0.3"/><rect x="114" y="38" width="38" height="28" fill="${L}" fill-opacity="0.45"/><line x1="164" y1="52" x2="216" y2="52" stroke="${E}" stroke-width="2.4"/>`;
-      break;
-    case 'fluid-venturi':
-      art = `<path d="M 28 42 L 86 42 Q 120 56 154 42 L 212 42 M 28 84 L 86 84 Q 120 70 154 84 L 212 84" fill="none" stroke="${B}" stroke-width="2.2"/><rect x="58" y="14" width="10" height="28" fill="${B}" fill-opacity="0.5"/><rect x="115" y="34" width="10" height="16" fill="${E}" fill-opacity="0.7"/>`;
-      break;
-    case 'fluid-reynolds':
-      art = `<circle cx="88" cy="52" r="18" fill="${N}"/><path d="M 24 34 Q 88 20 132 34 Q 160 44 184 30 T 216 38" fill="none" stroke="${B}" stroke-width="1.8"/><path d="M 24 70 Q 88 84 132 70 Q 160 60 184 74 T 216 66" fill="none" stroke="${L}" stroke-width="1.8"/>`;
-      break;
-    case 'fluid-archimedes':
-      art = `<rect x="26" y="42" width="188" height="48" fill="${B}" fill-opacity="0.2" stroke="${B}"/><rect x="94" y="26" width="52" height="40" fill="${E}" fill-opacity="0.5" stroke="${E}"/><line x1="112" y1="46" x2="112" y2="14" stroke="${B}" stroke-width="2"/><line x1="128" y1="46" x2="128" y2="82" stroke="${L}" stroke-width="2"/>`;
-      break;
-    case 'fluid-magnus':
-      art = `<circle cx="92" cy="52" r="18" fill="${N}"/><path d="M 24 52 Q 112 48 212 18" fill="none" stroke="${L}" stroke-width="2.2"/><line x1="92" y1="52" x2="92" y2="18" stroke="${E}" stroke-width="2.2"/>`;
-      break;
-    case 'elec-pn-diode':
-      art = `<rect x="44" y="26" width="56" height="52" fill="${P}" fill-opacity="0.22" stroke="${P}"/><rect x="100" y="26" width="38" height="52" fill="${E}" fill-opacity="0.28" stroke="${E}"/><rect x="138" y="26" width="58" height="52" fill="${EL}" fill-opacity="0.22" stroke="${EL}"/>`;
-      break;
-    case 'elec-transistor':
-      art = `<path d="M 88 24 L 128 24 A 28 28 0 0 1 128 80 L 88 80 Z" fill="none" stroke="${E}" stroke-width="2.2"/><circle cx="162" cy="52" r="6" fill="none" stroke="${E}" stroke-width="2"/><line x1="42" y1="38" x2="88" y2="38" stroke="${M}" stroke-width="2"/><line x1="42" y1="66" x2="88" y2="66" stroke="${B}" stroke-width="2"/><line x1="168" y1="52" x2="206" y2="52" stroke="${L}" stroke-width="2"/>`;
-      break;
-    case 'elec-nyquist':
-      art = `<path d="M 24 52 Q 48 16 72 52 T 120 52 T 168 52 T 216 52" fill="none" stroke="${B}" stroke-width="1.6"/><path d="M 24 52 Q 120 14 216 52" fill="none" stroke="${L}" stroke-width="2.2"/><circle cx="24" cy="52" r="3.5" fill="${E}"/><circle cx="96" cy="24" r="3.5" fill="${E}"/><circle cx="168" cy="36" r="3.5" fill="${E}"/>`;
-      break;
-    case 'elec-pid':
-      art = `<line x1="28" y1="36" x2="212" y2="36" stroke="${E}" stroke-dasharray="4 3"/><path d="M 28 84 C 60 84 68 18 92 24 C 112 28 122 44 146 35 C 166 36 188 36 212 36" fill="none" stroke="${M}" stroke-width="2.4"/>`;
-      break;
-    case 'cap-ligo':
-      art = `<polyline points="54,20 54,82 126,82" fill="none" stroke="${L}" stroke-width="2.2"/><path d="M 134 52 Q 150 38 162 52 T 182 52 T 196 26 T 206 78 T 216 52" fill="none" stroke="${E}" stroke-width="2"/>`;
-      break;
-    case 'cap-aurora':
-      art = `<circle cx="120" cy="56" r="22" fill="${B}" fill-opacity="0.7"/><ellipse cx="120" cy="34" rx="14" ry="5" fill="none" stroke="${M}" stroke-width="2.4"/><path d="M 120 34 C 46 12 46 98 120 78 C 194 98 194 12 120 34" fill="none" stroke="${B}" stroke-opacity="0.7" stroke-width="1.4"/>`;
-      break;
-    case 'cap-reentry':
-      art = `<path d="M 28 20 Q 120 30 206 84" fill="none" stroke="${M}" stroke-width="2.4"/><rect x="130" y="64" width="76" height="24" fill="${L}" fill-opacity="0.22"/><circle cx="122" cy="46" r="6" fill="${E}"/>`;
-      break;
-    case 'cap-cern-detector':
-      art = `<circle cx="120" cy="52" r="40" fill="none" stroke="${M}" stroke-width="1.6"/><circle cx="120" cy="52" r="28" fill="none" stroke="${L}" stroke-width="1.6"/><circle cx="120" cy="52" r="16" fill="none" stroke="${E}" stroke-width="1.6"/><path d="M 120 52 Q 138 36 158 24" fill="none" stroke="${B}" stroke-width="2.4"/>`;
-      break;
-    case 'cap-ev-powertrain':
-      art = `<path d="M 52 56 L 64 42 L 106 38 L 136 48 L 154 54 L 154 66 L 48 66 Z" fill="none" stroke="${E}" stroke-width="1.8"/><circle cx="72" cy="68" r="7" fill="none" stroke="${N}" stroke-width="1.8"/><circle cx="134" cy="68" r="7" fill="none" stroke="${N}" stroke-width="1.8"/><rect x="172" y="28" width="22" height="44" rx="3" fill="${M}" fill-opacity="0.2" stroke="${M}"/><path d="M 172 48 Q 162 60 152 54" fill="none" stroke="${M}" stroke-width="2"/>`;
-      break;
-    case 'cap-highspeed-train':
-      art = `<line x1="16" y1="22" x2="224" y2="22" stroke="${N}" stroke-opacity="0.5"/><line x1="16" y1="78" x2="224" y2="78" stroke="${N}" stroke-width="2"/><path d="M 24 72 L 24 44 L 184 44 Q 214 48 220 72 Z" fill="none" stroke="${E}" stroke-width="2"/><line x1="26" y1="63" x2="214" y2="63" stroke="${L}" stroke-width="2.4"/><polyline points="78,44 92,34 84,22" fill="none" stroke="${E}" stroke-width="1.8"/>`;
-      break;
-    case 'cap-car-highway':
-      art = `<path d="M 28 84 A 110 110 0 0 1 212 84" fill="none" stroke="${N}" stroke-width="14" stroke-opacity="0.3"/><rect x="102" y="34" width="36" height="16" rx="4" fill="${E}" fill-opacity="0.4" stroke="${E}" stroke-width="1.8"/><line x1="120" y1="50" x2="120" y2="82" stroke="${B}" stroke-width="2"/><polygon points="116,80 124,80 120,88" fill="${B}"/>`;
-      break;
-    case 'cap-powergrid':
-      art = `<line x1="20" y1="84" x2="220" y2="84" stroke="${N}" stroke-opacity="0.4"/><polyline points="62,84 72,30 82,84" fill="none" stroke="${N}" stroke-width="1.6"/><polyline points="152,84 162,30 172,84" fill="none" stroke="${N}" stroke-width="1.6"/><path d="M 32 46 Q 72 34 117 48 T 208 42" fill="none" stroke="${E}" stroke-width="2.2"/><rect x="184" y="54" width="24" height="30" fill="${B}" fill-opacity="0.3" stroke="${B}"/>`;
-      break;
-    case 'cap-rocket-orbit':
-      art = `<path d="M 24 88 A 140 140 0 0 1 216 88" fill="none" stroke="${B}" stroke-width="2"/><path d="M 48 80 Q 82 28 194 24" fill="none" stroke="${E}" stroke-width="2.2"/><circle cx="194" cy="24" r="5" fill="${M}"/>`;
-      break;
-    case 'cap-wind-turbine':
-      art = `<line x1="120" y1="90" x2="120" y2="46" stroke="${N}" stroke-width="2.6"/><circle cx="120" cy="46" r="5" fill="${E}"/><line x1="120" y1="46" x2="120" y2="14" stroke="${M}" stroke-width="2.4"/><line x1="120" y1="46" x2="148" y2="62" stroke="${M}" stroke-width="2.4"/><line x1="120" y1="46" x2="92" y2="62" stroke="${M}" stroke-width="2.4"/>`;
-      break;
-    case 'cap-climate-albedo':
-      art = `<circle cx="96" cy="52" r="28" fill="${B}" fill-opacity="0.25" stroke="${B}" stroke-width="1.8"/><path d="M 76 32 Q 96 38 116 32" fill="none" stroke="#ffffff" stroke-width="3"/><polyline points="142,76 164,66 184,52 212,24" fill="none" stroke="${L}" stroke-width="2.2"/>`;
-      break;
-    case 'cap-medical-imaging':
-      art = `<ellipse cx="120" cy="52" rx="52" ry="34" fill="none" stroke="${B}" stroke-width="1.8"/><circle cx="120" cy="64" r="9" fill="${E}" fill-opacity="0.7"/><ellipse cx="96" cy="48" rx="14" ry="18" fill="${N}" fill-opacity="0.25"/><ellipse cx="144" cy="48" rx="14" ry="18" fill="${N}" fill-opacity="0.25"/><line x1="56" y1="52" x2="184" y2="52" stroke="${M}" stroke-width="1.6"/>`;
-      break;
-    case 'found-forces-3d':
-      art = `<line x1="54" y1="74" x2="152" y2="74" stroke="${E}" stroke-width="2.2"/><line x1="54" y1="74" x2="98" y2="24" stroke="${B}" stroke-width="2.2"/><line x1="98" y1="24" x2="196" y2="24" stroke="${N}" stroke-dasharray="3 3"/><line x1="152" y1="74" x2="196" y2="24" stroke="${N}" stroke-dasharray="3 3"/><line x1="54" y1="74" x2="196" y2="24" stroke="${L}" stroke-width="2.6"/>`;
-      break;
-    case 'found-lever-torque':
-      art = `<polygon points="120,56 106,84 134,84" fill="${N}" fill-opacity="0.6"/><line x1="36" y1="54" x2="204" y2="54" stroke="${B}" stroke-width="3"/><rect x="52" y="34" width="22" height="18" fill="${E}"/><rect x="156" y="28" width="28" height="24" fill="${L}"/>`;
-      break;
-    case 'found-energy-skate':
-      art = `<path d="M 38 22 Q 120 116 202 22" fill="none" stroke="${E}" stroke-width="2.4"/><circle cx="76" cy="56" r="8" fill="${M}"/><rect x="166" y="54" width="12" height="34" fill="${B}"/><rect x="184" y="66" width="12" height="22" fill="${M}"/>`;
-      break;
-    case 'found-wave-basics':
-      art = `<path d="M 24 52 Q 48 20 72 52 T 120 52 T 168 52 T 216 52" fill="none" stroke="${B}" stroke-width="2"/><circle cx="72" cy="52" r="5" fill="${L}"/><circle cx="120" cy="52" r="6" fill="${L}"/><circle cx="168" cy="52" r="5" fill="${L}"/>`;
-      break;
-    case 'found-heat-conduction':
-      art = `<rect x="28" y="32" width="26" height="40" fill="${L}" fill-opacity="0.7"/><rect x="186" y="32" width="26" height="40" fill="${B}" fill-opacity="0.7"/><rect x="54" y="42" width="132" height="20" fill="none" stroke="${N}" stroke-width="1.6"/><circle cx="76" cy="52" r="4.5" fill="${L}"/><circle cx="106" cy="52" r="4.5" fill="${E}"/><circle cx="136" cy="52" r="4.5" fill="${E}"/><circle cx="166" cy="52" r="4.5" fill="${B}"/>`;
-      break;
-    case 'found-ohm-water':
-      art = `<rect x="30" y="24" width="76" height="56" fill="none" stroke="${B}" stroke-width="3"/><rect x="134" y="24" width="76" height="56" fill="none" stroke="${E}" stroke-width="2"/><rect x="96" y="42" width="18" height="20" fill="${L}"/><rect x="202" y="42" width="16" height="20" fill="${L}"/>`;
-      break;
-    default:
-      art = `
-        <circle cx="120" cy="52" r="24" fill="none" stroke="${B}" stroke-width="1.6"/>
-        <line x1="60" y1="52" x2="180" y2="52" stroke="${E}" stroke-width="1.4"/>
-      `;
-      break;
-  }
-
-  const animKind = classifyThumbAnim(expId);
-  return `<svg class="sim-thumb-svg thumb-kind-${animKind}" viewBox="0 0 240 104" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">${grid}<g class="thumb-motion">${art}</g></svg>`;
-}
-
-function classifyThumbAnim(expId: string): 'wave' | 'orbit' | 'beam' | 'fall' | 'pulse' {
-  if (
-    expId.startsWith('wave-') ||
-    expId === 'app-anc-headphones' ||
-    expId === 'app-em-wave-3d' ||
-    expId === 'q-doubleslit' ||
-    expId === 'q-machzehnder' ||
-    expId === 'q-tunnel' ||
-    expId === 'nuc-well' ||
-    expId === 'ast-redshift' ||
-    expId === 'em-rlc-ac' ||
-    expId === 'elec-nyquist' ||
-    expId === 'cap-ligo' ||
-    expId === 'found-wave-basics'
-  ) {
-    return 'wave';
-  }
-  if (
-    expId === 'ef-circle-kepler' ||
-    expId === 'ef-rotation' ||
-    expId === 'ef-gyroscope' ||
-    expId === 'ef-looping' ||
-    expId === 'ef-grav-potential' ||
-    expId === 'em-bldc-motor' ||
-    expId === 'ast-exoplanet' ||
-    expId === 'ast-swingby-lagrange' ||
-    expId === 'ast-tides-roche' ||
-    expId === 'cap-aurora' ||
-    expId === 'cap-cern-detector' ||
-    expId === 'ef-coriolis' ||
-    expId === 'ef-cavendish' ||
-    expId === 'em-fadenstrahl' ||
-    expId === 'em-cyclotron' ||
-    expId === 'em-induction' ||
-    expId === 'nuc-bohr' ||
-    expId === 'app-mri-pet' ||
-    expId === 'app-mrt-scanner' ||
-    expId === 'ast-blackhole' ||
-    expId === 'ast-hohmann' ||
-    expId === 'th-car-brake'
-  ) {
-    return 'orbit';
-  }
-  if (
-    expId === 'ef-fall' ||
-    expId === 'ef-throw' ||
-    expId === 'ef-incline' ||
-    expId === 'ef-track' ||
-    expId === 'ef-collision' ||
-    expId === 'ast-rocket' ||
-    expId === 'aero-airfoil' ||
-    expId === 'aero-rto-brake' ||
-    expId === 'app-ice-brake' ||
-    expId === 'app-crumple-zone' ||
-    expId === 'cap-highspeed-train' ||
-    expId === 'cap-car-highway' ||
-    expId === 'cap-rocket-orbit' ||
-    expId === 'found-energy-skate'
-  ) {
-    return 'fall';
-  }
-  if (
-    expId === 'nuc-fission' ||
-    expId === 'nuc-fusion' ||
-    expId === 'nuc-decay' ||
-    expId === 'nuc-laser' ||
-    expId === 'nuc-franckhertz' ||
-    expId === 'th-ideal-gas' ||
-    expId === 'th-pv-process' ||
-    expId === 'th-blackbody' ||
-    expId === 'th-heat-pump' ||
-    expId === 'th-greenhouse' ||
-    expId === 'ast-hrd' ||
-    expId === 'app-induction-cooktop' ||
-    expId === 'app-solar-led' ||
-    expId === 'app-led-diode'
-  ) {
-    return 'pulse';
-  }
-  return 'beam';
+  const cached = thumbCache.get(expId);
+  if (cached) return cached;
+  const arch = EXP_TO_ARCH[expId] ?? 'circuit-board';
+  const svg = buildArchetype(arch, expId);
+  thumbCache.set(expId, svg);
+  return svg;
 }

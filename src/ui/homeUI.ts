@@ -13,6 +13,7 @@ import { store } from '../state/store';
 import { renderLegalFooterHtml } from './legalUI';
 import {
   mountHomeHeroAnimation,
+  renderAnatomyWordmarkSvg,
   renderDomainAnatomySvg,
   renderHomeHeroInstrumentSvg,
 } from './anatomy/domainInstruments';
@@ -130,7 +131,8 @@ export function renderHomeView(container: HTMLElement): void {
         <section class="home-hero-anatomy">
           <div class="home-hero-major">
             <div class="home-hero-copy">
-              <h1>Physik Lab</h1>
+              <h1 class="sr-only">Physik Lab</h1>
+              <div class="home-wordmark-plate" aria-hidden="true">${renderAnatomyWordmarkSvg()}</div>
               <p class="home-lead">Simulationen, Formeln und Zusammenhänge.</p>
             </div>
             <div class="home-hero-bottom">

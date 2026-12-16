@@ -657,3 +657,127 @@ const DOMAIN_FIG_NUM: Record<DomainId, string> = {
 export function getDomainFigCode(domain: DomainId): string {
   return DOMAIN_FIG_NUM[domain];
 }
+
+// ============================================================================
+// 3D ISOMETRIC ANATOMY WORDMARK OBJECT ("PHYSIK LAB" ON MACHINED NAMEPLATE)
+// ============================================================================
+
+const WORDMARK_GLYPHS: Record<string, Array<[number, number, number, number]>> = {
+  // Each letter in a 3x5 unit grid: [gx, gy, gw, gh]
+  P: [
+    [0, 0, 1, 5],
+    [1, 0, 2, 1],
+    [1, 2, 2, 1],
+    [2, 1, 1, 1],
+  ],
+  H: [
+    [0, 0, 1, 5],
+    [2, 0, 1, 5],
+    [1, 2, 1, 1],
+  ],
+  Y: [
+    [0, 0, 1, 2.5],
+    [2, 0, 1, 2.5],
+    [1, 2, 1, 3],
+  ],
+  S: [
+    [0, 0, 3, 1],
+    [0, 1, 1, 1],
+    [0, 2, 3, 1],
+    [2, 3, 1, 1],
+    [0, 4, 3, 1],
+  ],
+  I: [[1, 0, 1, 5]],
+  K: [
+    [0, 0, 1, 5],
+    [1, 2, 1, 1],
+    [2, 0, 1, 2],
+    [2, 3, 1, 2],
+  ],
+  L: [
+    [0, 0, 1, 5],
+    [1, 4, 2, 1],
+  ],
+  A: [
+    [0, 1, 1, 4],
+    [2, 1, 1, 4],
+    [1, 0, 1, 1],
+    [1, 2, 1, 1],
+  ],
+  B: [
+    [0, 0, 1, 5],
+    [1, 0, 1.8, 1],
+    [1, 2, 1.8, 1],
+    [1, 4, 1.8, 1],
+    [2, 1, 1, 1],
+    [2, 3, 1, 1],
+  ],
+};
+
+let cachedWordmarkSvg: string | null = null;
+
+export function renderAnatomyWordmarkSvg(): string {
+  if (cachedWordmarkSvg) return cachedWordmarkSvg;
+  const W = 520;
+  const H = 132;
+  const plate: k.Plan = { x: -124, y: -26, w: 248, d: 52, r: 4 };
+  const P = k.fitProjection(
+    [...k.boxCorners(plate, -8, 11)],
+    W,
+    H,
+    { pad: 10, azimuth: 38, elevation: 28 }
+  );
+
+  const out: string[] = [benchBase(plate, 6.5, 3, P, true)];
+  const letters = ['P', 'H', 'Y', 'S', 'I', 'K', ' ', 'L', 'A', 'B'];
+  const unit = 4.6;
+  const pitch = 21.5;
+  const startX = -102;
+  const baseY = -12;
+
+  letters.forEach((ch, idx) => {
+    if (ch === ' ') {
+      // Engraved divider bar between PHYSIK and LAB
+      const divX = startX + idx * pitch + 5;
+      out.push(
+        S(k.slabOf({ x: divX, y: baseY + 2, w: 2.2, d: 19, r: 0.6 }, 0, 6.5, P, 2, 0.35), {
+          tone: 'mid',
+        })
+      );
+      return;
+    }
+    const isLab = idx >= 7;
+    const rects = WORDMARK_GLYPHS[ch] ?? [];
+    const gx0 = startX + idx * pitch;
+    for (const [rx, ry, rw, rh] of rects) {
+      out.push(
+        S(
+          k.slabOf(
+            {
+              x: gx0 + rx * unit,
+              y: baseY + ry * unit,
+              w: rw * unit - 0.35,
+              d: rh * unit - 0.35,
+              r: 0.55,
+            },
+            0,
+            isLab ? 9.2 : 7.8,
+            P,
+            2,
+            0.55
+          ),
+          { tone: 'hi', lit: isLab }
+        )
+      );
+    }
+  });
+
+  cachedWordmarkSvg = k.figureSvg({
+    width: W,
+    height: H,
+    label: 'Physik Lab',
+    body: out.join(''),
+    className: 'anatomy-wordmark-svg',
+  });
+  return cachedWordmarkSvg;
+}
