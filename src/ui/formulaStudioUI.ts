@@ -14,6 +14,7 @@ import {
   solveFormulaForVariable,
 } from '../physics/cas/formulaEngine';
 import { store } from '../state/store';
+import { getDomainFigCode, renderDomainAnatomySvg, renderFormulaBenchSvg } from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { formatScientificGerman, katexToHtml, renderRichMath } from './katexHelper';
 
@@ -141,10 +142,14 @@ export function renderFormulaStudio(container: HTMLElement): void {
   setSafeHtml(
     container,
     `
+    <div class="fref-shell iso">
     <div class="fref-header">
-      <div>
-        <div class="fref-kicker">Formelsammlung &amp; Verstehen · ohne Simulation</div>
-        <h1 class="fref-title">Formeln &amp; Wissen</h1>
+      <div class="fref-header-brand">
+        <div class="fref-header-anatomy" aria-hidden="true">${renderFormulaBenchSvg('fref-header-anatomy-svg')}</div>
+        <div>
+          <div class="fref-kicker">Formelsammlung &amp; Verstehen · ohne Simulation</div>
+          <h1 class="fref-title">Formeln &amp; Wissen</h1>
+        </div>
       </div>
       <div class="fref-header-right">
         <span class="mono fref-counter">${filtered.length} von ${ALL_FORMULAS.length} Formeln</span>
@@ -198,16 +203,31 @@ export function renderFormulaStudio(container: HTMLElement): void {
 
       <div class="fref-detail-col">
         <div class="studio-surface fref-hero-card">
-          <div class="fref-meta-badges">
-            <span class="badge">${escapeAttr(domainMeta?.title ?? '')}</span>
-            ${expSpec ? `<span class="badge">${escapeAttr(cleanTopicGroupLabel(expSpec.topicGroup))}</span>` : ''}
-            ${abiRelevant ? '<span class="badge badge-abi"><span class="abi-dot"></span> Abiturrelevant</span>' : ''}
+          <div class="fref-hero-anatomy">
+            <div class="fref-hero-main">
+              <div class="fref-meta-badges">
+                <span class="badge">${escapeAttr(domainMeta?.title ?? '')}</span>
+                ${expSpec ? `<span class="badge">${escapeAttr(cleanTopicGroupLabel(expSpec.topicGroup))}</span>` : ''}
+                ${abiRelevant ? '<span class="badge badge-abi"><span class="abi-dot"></span> Abiturrelevant</span>' : ''}
+              </div>
+              <h2 class="fref-formula-heading">${renderRichMath(selected.name)}</h2>
+              <div class="formula-box fref-formula-display">${katexToHtml(selected.latex, true)}</div>
+            </div>
+
+            <div class="iso-plate fref-anatomy-plate" id="fs-anatomy-plate" tabindex="0" role="button" aria-label="3D-Apparatur zu ${escapeAttr(expSpec?.shortTitle ?? selected.name)} in Simulation öffnen">
+              <div class="iso-plate-corners" aria-hidden="true">
+                <span class="iso-plate-corner" data-corner="fig">${getDomainFigCode(selected.domain)}</span>
+                <span class="iso-plate-corner" data-corner="title">${escapeAttr(DOMAIN_SHORT[selected.domain].toUpperCase())}</span>
+                <span class="iso-plate-corner" data-corner="hint">TIPPEN · SIMULATION</span>
+                <span class="iso-plate-corner" data-corner="readout">${selected.variables.length} GRÖSSEN</span>
+              </div>
+              ${renderDomainAnatomySvg(selected.domain, 'fref-plate-anatomy-svg')}
+            </div>
           </div>
-          <h2 class="fref-formula-heading">${renderRichMath(selected.name)}</h2>
-          <div class="formula-box fref-formula-display">${katexToHtml(selected.latex, true)}</div>
 
           <div class="fref-vars-section">
             <div class="card-label">Größen &amp; SI-Einheiten (DIN 1301)</div>
+            <div class="constants-table-wrap">
             <table class="constants-table">
               <thead>
                 <tr><th>Zeichen</th><th>Physikalische Größe</th><th>SI-Einheit</th><th>Zerlegung</th></tr>
@@ -226,6 +246,7 @@ export function renderFormulaStudio(container: HTMLElement): void {
                   .join('')}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
 
@@ -434,6 +455,7 @@ export function renderFormulaStudio(container: HTMLElement): void {
         }
       </div>
     </div>
+    </div>
   `
   );
 
@@ -556,9 +578,18 @@ export function renderFormulaStudio(container: HTMLElement): void {
     });
   });
 
-  container.querySelector('#fs-open-lab')?.addEventListener('click', () => {
+  const openSelectedExp = () => {
     store.selectExperiment(selected.experimentId);
     store.update({ mode: 'lab' });
+  };
+  container.querySelector('#fs-open-lab')?.addEventListener('click', openSelectedExp);
+  const anatomyPlate = container.querySelector('#fs-anatomy-plate') as HTMLElement | null;
+  anatomyPlate?.addEventListener('click', openSelectedExp);
+  anatomyPlate?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openSelectedExp();
+    }
   });
 
   const mf = container.querySelector('#fs-mathfield') as MathFieldEl | null;

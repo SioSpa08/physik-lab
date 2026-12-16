@@ -173,8 +173,9 @@ body {
 #app {
   display: flex;
   flex-direction: column;
-  width: 100vw;
+  width: 100%;
   height: 100vh;
+  height: 100dvh;
 }
 
 /* ==================== TOP INSTRUMENT BAR (Spacious 3-Item Main Nav) ==================== */
@@ -3655,7 +3656,8 @@ math-field {
     border-bottom: 1px solid var(--border-hairline);
   }
   .studio-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: 276px minmax(0, 1fr);
+    gap: 14px;
   }
   .mindmap-shell {
     grid-template-columns: minmax(0, 1.618fr) minmax(260px, 320px);
@@ -5000,8 +5002,276 @@ math-field {
   padding: 6px 0 2px;
 }
 
-@media (max-width: 980px) {
+/* ==================== ANATOMY 3D PLATES FOR NON-SIM PAGES (Formeln, Mindmap, Themen) ==================== */
+.iso-plate {
+  touch-action: pan-y;
+}
+
+.fref-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fref-header-brand {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.fref-header-anatomy {
+  width: 112px;
+  flex-shrink: 0;
+  padding: 4px 6px;
+  background: var(--anatomy-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  --anatomy-paper: var(--anatomy-card);
+}
+
+.fref-header-anatomy-svg {
+  width: 100%;
+  height: auto;
+}
+
+.fref-hero-anatomy {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(220px, 0.8fr);
+  gap: 16px;
+  align-items: stretch;
+}
+
+.fref-hero-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.fref-anatomy-plate {
+  padding: 28px 12px 26px;
+  min-height: 158px;
+}
+
+.fref-plate-anatomy-svg {
+  width: 100%;
+  max-height: 108px;
+}
+
+.constants-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Mindmap Anatomy Patchbay Emblem & Selected Node 3D Apparatus Plate */
+.mm-rig-emblem {
+  width: 68px;
+  flex-shrink: 0;
+  padding: 2px 4px;
+  background: var(--anatomy-card);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  --anatomy-paper: var(--anatomy-card);
+}
+
+.mm-rig-emblem-svg {
+  width: 100%;
+  height: auto;
+}
+
+.mm-inspector-plate {
+  padding: 26px 12px 24px;
+  min-height: 142px;
+  margin-bottom: 4px;
+}
+
+.mm-inspector-anatomy-svg {
+  width: 100%;
+  max-height: 98px;
+}
+
+.mindmap-canvas-wrap,
+.viewport-wrap canvas {
+  touch-action: none;
+}
+
+/* Themen Filtered Single-Domain Anatomy 3D Showcase Banner */
+.library-domain-anatomy-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(220px, 280px);
+  gap: 16px;
+  align-items: center;
+  padding: 16px 18px;
+  margin-bottom: 18px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--dom-accent, var(--border-strong));
+  border-radius: var(--radius-md);
+}
+
+.library-domain-anatomy-copy h2 {
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  margin: 0 0 6px;
+}
+
+.library-domain-anatomy-sub {
+  font-size: 12px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  margin: 0;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.library-domain-anatomy-plate {
+  padding: 22px 10px 20px;
+  min-height: 122px;
+  cursor: default;
+}
+
+.library-domain-plate-svg {
+  width: 100%;
+  max-height: 88px;
+}
+
+/* ==================== IPAD LANDSCAPE, PORTRAIT & TOUCH ADAPTATION ==================== */
+@supports (padding: max(0px)) {
+  .topbar {
+    padding-left: max(14px, env(safe-area-inset-left));
+    padding-right: max(14px, env(safe-area-inset-right));
+  }
+  .fullmode-panel {
+    padding-bottom: max(28px, env(safe-area-inset-bottom));
+  }
+}
+
+/* iPad Landscape (1024px–1194px — iPad 10th, iPad Air 11", iPad Pro 11") */
+@media (max-width: 1194px) {
+  .topbar {
+    padding: 0 12px;
+    gap: 10px;
+  }
+  .topbar .keycap,
+  .topbar .nav-btn-label {
+    display: none;
+  }
+  .mode-btn {
+    padding: 0 11px;
+    font-size: 12.5px;
+    gap: 6px;
+  }
+  .home-hero-anatomy {
+    grid-template-columns: minmax(0, 1fr) minmax(320px, 1fr);
+    gap: var(--fib-3);
+    padding: var(--fib-3);
+  }
+  .sim-library-grid {
+    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    gap: 16px;
+  }
+  .fref-hero-anatomy {
+    grid-template-columns: minmax(0, 1.1fr) minmax(200px, 0.9fr);
+  }
+  .mindmap-toolbar {
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+  .mindmap-filter-row {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    min-width: 0;
+  }
+  .mindmap-filter-row::-webkit-scrollbar {
+    display: none;
+  }
+  .mindmap-filter-row .chip,
+  .mindmap-filter-row .search-input {
+    flex-shrink: 0;
+  }
+}
+
+/* iPad Portrait (768px–960px — iPad Mini, iPad Air, iPad Pro Portrait) */
+@media (max-width: 960px) {
   .home-hero-anatomy {
     grid-template-columns: 1fr;
+  }
+  .home-hero-plate {
+    min-height: 260px;
+  }
+  .studio-grid {
+    grid-template-columns: 1fr;
+  }
+  .formula-list-card {
+    max-height: 290px;
+  }
+  .fref-hero-anatomy,
+  .library-domain-anatomy-hero {
+    grid-template-columns: 1fr;
+  }
+  .domain-tabs-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding-bottom: 2px;
+  }
+  .domain-tabs-bar::-webkit-scrollbar {
+    display: none;
+  }
+  .domain-tab-btn {
+    flex-shrink: 0;
+  }
+  .mindmap-canvas-wrap {
+    height: 48dvh;
+    min-height: 360px;
+  }
+  .viewport-wrap {
+    height: 48dvh;
+    min-height: 340px;
+  }
+  .topbar-actions span {
+    display: none;
+  }
+  .brand-title {
+    font-size: 13.5px;
+  }
+  .mode-btn {
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
+/* iPad Touch / Apple Pencil ergonomics (coarse pointers) */
+@media (pointer: coarse) {
+  .mode-btn,
+  .subtab-btn,
+  .domain-tab-btn {
+    min-height: 40px;
+  }
+  .icon-btn,
+  .seg-btn,
+  .chip,
+  .inline-filter-btn,
+  .sim-card-action,
+  .formula-row-btn {
+    min-height: 38px;
+  }
+  .search-input,
+  .select-input {
+    min-height: 38px;
+    font-size: 14px;
+  }
+  input[type='range']::-webkit-slider-thumb {
+    width: 20px;
+    height: 20px;
   }
 }

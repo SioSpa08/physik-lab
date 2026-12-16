@@ -251,12 +251,14 @@ export function mountHomeHeroAnimation(plateEl: HTMLElement): () => void {
     hovering = false;
   };
 
+  plateEl.addEventListener('pointerdown', onMove);
   plateEl.addEventListener('pointermove', onMove);
   plateEl.addEventListener('pointerleave', onLeave);
 
   if (reduced) {
     applyU(0.62);
     return () => {
+      plateEl.removeEventListener('pointerdown', onMove);
       plateEl.removeEventListener('pointermove', onMove);
       plateEl.removeEventListener('pointerleave', onLeave);
     };
@@ -276,6 +278,7 @@ export function mountHomeHeroAnimation(plateEl: HTMLElement): () => void {
 
   return () => {
     cancelAnimationFrame(rafId);
+    plateEl.removeEventListener('pointerdown', onMove);
     plateEl.removeEventListener('pointermove', onMove);
     plateEl.removeEventListener('pointerleave', onLeave);
   };
@@ -508,4 +511,132 @@ export function renderDomainAnatomySvg(domain: DomainId, className = 'domain-ana
   });
   domainSvgCache.set(domain, svg);
   return className === 'domain-anatomy-svg' ? svg : svg.replace('domain-anatomy-svg', className);
+}
+
+// ============================================================================
+// NON-SIM PAGE SIGNATURE 3D-ISOMETRIC INSTRUMENTS (Formeln & Mindmap)
+// ============================================================================
+
+let cachedFormulaBenchSvg: string | null = null;
+let cachedMindmapRigSvg: string | null = null;
+
+/**
+ * Isometric SI Calibration & Formula Reference Bench (Formeln & Wissen header emblem).
+ * Features beveled metrology slab, standard reference cylinder, Vernier scale bar & formula easel.
+ */
+export function renderFormulaBenchSvg(className = 'fref-anatomy-svg'): string {
+  if (!cachedFormulaBenchSvg) {
+    const P = DOM_P;
+    const at = (p: k.Point3) => k.iso(p, P);
+    const out: string[] = [benchBase(DOM_PLATE, 6, 3.2, P, true)];
+
+    // Standard SI reference weight cylinder (left, stepped knob)
+    out.push(S(k.cylinder(-34, -4, 13, 0, 18, P, 32, 0.5), { tone: 'mid' }));
+    out.push(S(k.cylinder(-34, -4, 5.5, 18, 4.5, P, 22, 0.35), { tone: 'hi', lit: true }));
+    out.push(L(k.knurl(-34, -4, 5.5, 18, 22.5, 18, P), { tone: 'lo' }));
+
+    // Precision Vernier caliper rail across front
+    out.push(S(k.slabOf({ x: -12, y: 12, w: 60, d: 7, r: 1 }, 0, 2.5, P, 3, 0.3), { tone: 'mid' }));
+    const vTicks = k.topTicks(-8, 44, 4, 5, 13, 2.5, [1.5, 3.2], P);
+    out.push(L(vTicks.minor, { tone: 'lo' }), L(vTicks.major, { tone: 'hi' }));
+    // Sliding Vernier jaw carriage (lit)
+    out.push(S(k.slabOf({ x: 8, y: 9, w: 14, d: 13, r: 1.5 }, 2.5, 7, P, 3, 0.35), { tone: 'hi' }));
+
+    // Upright calibration formula easel / glass reference plate (back right)
+    out.push(S(k.slabOf({ x: 4, y: -22, w: 42, d: 6, r: 1.2 }, 0, 28, P, 3, 0.4), { tone: 'hi', lit: true }));
+    // Engraved formula rule lines on front face of easel
+    for (const zLine of [22, 16, 10]) {
+      out.push(L(k.segment([10, -16, zLine], [zLine === 10 ? 30 : 40, -16, zLine], P), { tone: zLine === 22 ? 'lit' : 'mid' }));
+    }
+    // Measurement probe cable connecting SI cylinder to caliper
+    out.push(W(at([-21, -2, 8]), at([8, 14, 7]), { tone: 'blue', flow: true }));
+
+    cachedFormulaBenchSvg = k.figureSvg({
+      width: DOM_W,
+      height: DOM_H,
+      label: 'Isometrische SI-Kalibrierbank für Formeln und Naturkonstanten',
+      body: out.join(''),
+      className: 'fref-anatomy-svg',
+    });
+  }
+  return className === 'fref-anatomy-svg'
+    ? cachedFormulaBenchSvg
+    : cachedFormulaBenchSvg.replace('fref-anatomy-svg', className);
+}
+
+/**
+ * Isometric 3x3 Physics Domain Interconnect Patchbay (Mindmap signature 3D emblem).
+ * 9 raised solid discipline nodes linked by physical isometric patch cables with live flow.
+ */
+export function renderMindmapRigSvg(className = 'mm-anatomy-svg'): string {
+  if (!cachedMindmapRigSvg) {
+    const P = DOM_P;
+    const at = (p: k.Point3) => k.iso(p, P);
+    const out: string[] = [benchBase(DOM_PLATE, 6, 3.2, P, false)];
+
+    const xs = [-36, 0, 36];
+    const ys = [-18, 2, 22];
+    const nodes: Array<{ x: number; y: number; h: number; lit?: boolean }> = [];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        nodes.push({
+          x: xs[c],
+          y: ys[r],
+          h: r === 1 && c === 1 ? 15 : 8 + ((r + c) % 3) * 2.5,
+          lit: r === 1 && c === 1,
+        });
+      }
+    }
+    nodes.sort((a, b) => k.depthOf([a.x, a.y, 0], P) - k.depthOf([b.x, b.y, 0], P));
+
+    // Routed deck traces between blocks
+    const links: Array<[number, number, number, number, 'blue' | 'green' | 'red']> = [
+      [-36, -18, 0, 2, 'blue'],
+      [0, -18, 0, 2, 'green'],
+      [0, 2, 36, -18, 'blue'],
+      [0, 2, 36, 2, 'red'],
+      [-36, 2, 0, 22, 'green'],
+      [0, 2, 36, 22, 'blue'],
+    ];
+    for (const [x1, y1, x2, y2, tone] of links) {
+      out.push(W(at([x1, y1, 10]), at([x2, y2, 10]), { tone, flow: true }));
+    }
+
+    for (const n of nodes) {
+      out.push(
+        S(k.slabOf({ x: n.x - 10, y: n.y - 7, w: 20, d: 14, r: 2 }, 0, n.h, P, 3, 0.4), {
+          tone: n.lit ? 'hi' : 'mid',
+          lit: n.lit,
+        })
+      );
+      out.push(D([at([n.x, n.y, n.h + 0.5])], { size: n.lit ? 1.5 : 1.0, tone: n.lit ? 'hi' : 'mid', pulse: n.lit }));
+    }
+
+    cachedMindmapRigSvg = k.figureSvg({
+      width: DOM_W,
+      height: DOM_H,
+      label: 'Isometrische Physik-Vernetzungsmatrix mit 9 Fachbereichen',
+      body: out.join(''),
+      className: 'mm-anatomy-svg',
+    });
+  }
+  return className === 'mm-anatomy-svg'
+    ? cachedMindmapRigSvg
+    : cachedMindmapRigSvg.replace('mm-anatomy-svg', className);
+}
+
+const DOMAIN_FIG_NUM: Record<DomainId, string> = {
+  ef: 'FIG 01',
+  rel: 'FIG 02',
+  if1: 'FIG 03',
+  if2: 'FIG 04',
+  if3: 'FIG 05',
+  if4: 'FIG 06',
+  thermo: 'FIG 07',
+  astro: 'FIG 08',
+  aero: 'FIG 09',
+};
+
+export function getDomainFigCode(domain: DomainId): string {
+  return DOMAIN_FIG_NUM[domain];
 }

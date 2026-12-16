@@ -10,6 +10,7 @@ import {
   type PathwayId,
 } from '../physics/curriculum/connectors';
 import { store } from '../state/store';
+import { getDomainFigCode, renderDomainAnatomySvg, renderMindmapRigSvg } from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { katexToHtml, renderRichMath } from './katexHelper';
 
@@ -295,9 +296,10 @@ export function renderMindmapView(container: HTMLElement): void {
   setSafeHtml(
     container,
     `
-    <div class="mindmap-stage-col">
+    <div class="mindmap-stage-col iso">
       <div class="mindmap-toolbar">
         <div class="mindmap-filter-row">
+          <div class="mm-rig-emblem" aria-hidden="true">${renderMindmapRigSvg('mm-rig-emblem-svg')}</div>
           <input id="mm-search-input" class="search-input" style="width:180px;padding:3px 8px;font-size:11.5px;" type="search" placeholder="Knoten suchen" value="${escapeAttr(mmSearch)}" />
           ${MINDMAP_PATHWAYS.map(
             (p) =>
@@ -305,9 +307,9 @@ export function renderMindmapView(container: HTMLElement): void {
           ).join('')}
         </div>
         <div class="tool-segment" style="flex-shrink:0;">
-          <button class="seg-btn" id="mm-zoom-out">−</button>
+          <button class="seg-btn" id="mm-zoom-out" aria-label="Rauszoomen">−</button>
           <span class="zoom-pct" id="mm-zoom-pct">${Math.round(pz.scale * 100)}%</span>
-          <button class="seg-btn" id="mm-zoom-in">+</button>
+          <button class="seg-btn" id="mm-zoom-in" aria-label="Reinzoomen">+</button>
           <button class="seg-btn" id="mm-zoom-fit">Übersicht</button>
         </div>
       </div>
@@ -327,7 +329,17 @@ export function renderMindmapView(container: HTMLElement): void {
       </div>
     </div>
 
-    <aside class="mindmap-inspector">
+    <aside class="mindmap-inspector iso">
+      <div class="iso-plate mm-inspector-plate" id="mm-inspector-plate" tabindex="0" role="button" aria-label="${escapeAttr(selExp.shortTitle)} in 3D-Simulation öffnen">
+        <div class="iso-plate-corners" aria-hidden="true">
+          <span class="iso-plate-corner" data-corner="fig">${getDomainFigCode(selExp.domain)}</span>
+          <span class="iso-plate-corner" data-corner="title">${escapeAttr((DOMAINS.find((d) => d.id === selExp.domain)?.code ?? selExp.domain).toUpperCase())}</span>
+          <span class="iso-plate-corner" data-corner="hint">TIPPEN · SIMULATION</span>
+          <span class="iso-plate-corner" data-corner="readout">${selectedLinks.length} LINKS</span>
+        </div>
+        ${renderDomainAnatomySvg(selExp.domain, 'mm-inspector-anatomy-svg')}
+      </div>
+
       <div>
         <div class="badge-row" style="margin-bottom:6px;">
           <span class="badge">${DOMAINS.find((d) => d.id === selExp.domain)?.title ?? ''}</span>
@@ -476,6 +488,53 @@ export function renderMindmapView(container: HTMLElement): void {
     wrap.addEventListener('mousemove', onMove);
     wrap.addEventListener('mouseup', onUp);
     wrap.addEventListener('mouseleave', onUp);
+
+    // iPad / Touch: 1-finger pan + 2-finger pinch-to-zoom (preserving node tap)
+    let touchPanning = false;
+    let pinchStartDist = 0;
+    let pinchStartScale = pz.scale;
+    const distBetween = (t1: Touch, t2: Touch) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    wrap.addEventListener(
+      'touchstart',
+      (e) => {
+        if (e.touches.length === 2) {
+          touchPanning = false;
+          pinchStartDist = distBetween(e.touches[0], e.touches[1]);
+          pinchStartScale = pz.scale;
+        } else if (e.touches.length === 1 && !(e.target as Element).closest('[data-mm-node]')) {
+          touchPanning = true;
+          dragStartX = e.touches[0].clientX;
+          dragStartY = e.touches[0].clientY;
+          dragOrigTx = pz.tx;
+          dragOrigTy = pz.ty;
+        }
+      },
+      { passive: true }
+    );
+    wrap.addEventListener(
+      'touchmove',
+      (e) => {
+        if (e.touches.length === 2 && pinchStartDist > 10) {
+          e.preventDefault();
+          const ratio = distBetween(e.touches[0], e.touches[1]) / pinchStartDist;
+          pz.scale = Math.max(0.5, Math.min(2.2, pinchStartScale * ratio));
+          applyTransform();
+        } else if (e.touches.length === 1 && touchPanning) {
+          e.preventDefault();
+          pz.tx = dragOrigTx + (e.touches[0].clientX - dragStartX) * 1.45;
+          pz.ty = dragOrigTy + (e.touches[0].clientY - dragStartY) * 1.45;
+          applyTransform();
+        }
+      },
+      { passive: false }
+    );
+    const endTouch = () => {
+      touchPanning = false;
+      pinchStartDist = 0;
+    };
+    wrap.addEventListener('touchend', endTouch);
+    wrap.addEventListener('touchcancel', endTouch);
   }
 
   container.querySelectorAll<SVGGElement>('[data-mm-node]').forEach((g) => {
@@ -495,8 +554,17 @@ export function renderMindmapView(container: HTMLElement): void {
     });
   });
 
-  container.querySelector('#mm-open-exp')?.addEventListener('click', () => {
+  const openSelectedLab = () => {
     store.selectExperiment(selectedId, undefined, 'lab');
+  };
+  container.querySelector('#mm-open-exp')?.addEventListener('click', openSelectedLab);
+  const mmPlate = container.querySelector('#mm-inspector-plate') as HTMLElement | null;
+  mmPlate?.addEventListener('click', openSelectedLab);
+  mmPlate?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      openSelectedLab();
+    }
   });
 
   container.querySelector('#mm-open-formula')?.addEventListener('click', () => {

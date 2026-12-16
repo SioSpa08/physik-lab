@@ -16,7 +16,7 @@ import {
 import { DOMAIN_ACCENTS } from '../physics/curriculum/connectors';
 import { store, type TopicSubTab } from '../state/store';
 import { escapeAttr, setSafeHtml } from './domSafe';
-import { renderDomainAnatomySvg } from './anatomy/domainInstruments';
+import { getDomainFigCode, renderDomainAnatomySvg } from './anatomy/domainInstruments';
 import { katexToHtml, renderRichMath } from './katexHelper';
 import { renderExperimentThumbnailSvg } from './simThumbnails';
 
@@ -207,9 +207,29 @@ export function renderTopicsLibrary(container: HTMLElement): void {
   } else if (q) {
     bodyHtml = renderItemsGrid(filtered);
   } else if (domain !== 'all') {
+    const domMeta = DOMAINS.find((d) => d.id === domain);
+    const domAcc = ACCENTS[DOMAIN_ACCENTS[domain]].hex;
     const coreItems = filtered.filter((e) => !isApplication(e));
     const appItems = filtered.filter((e) => isApplication(e));
     const groups = Array.from(new Set(coreItems.map((e) => e.topicGroup)));
+    const domainBannerHtml = domMeta
+      ? `
+        <section class="library-domain-anatomy-hero" style="--dom-accent:${domAcc};">
+          <div class="library-domain-anatomy-copy">
+            <span class="anatomy-kicker">${getDomainFigCode(domain)} · FACHBEREICH</span>
+            <h2>${domMeta.title}</h2>
+            <p class="library-domain-anatomy-sub">${groups.map(cleanTopicGroupLabel).join(' · ')}</p>
+          </div>
+          <div class="iso-plate library-domain-anatomy-plate" aria-hidden="true">
+            <div class="iso-plate-corners">
+              <span class="iso-plate-corner" data-corner="fig">${getDomainFigCode(domain)}</span>
+              <span class="iso-plate-corner" data-corner="readout">${filtered.length} SIM</span>
+            </div>
+            ${renderDomainAnatomySvg(domain, 'library-domain-plate-svg')}
+          </div>
+        </section>
+      `
+      : '';
     const coreHtml = groups
       .map((tg) => {
         const items = coreItems.filter((e) => e.topicGroup === tg);
@@ -240,7 +260,7 @@ export function renderTopicsLibrary(container: HTMLElement): void {
           </section>
         `
         : '';
-    bodyHtml = `${coreHtml}${appHtml}`;
+    bodyHtml = `${domainBannerHtml}${coreHtml}${appHtml}`;
   } else {
     bodyHtml = DOMAINS.map((dom) => {
       const domExps = filtered.filter((e) => e.domain === dom.id);
