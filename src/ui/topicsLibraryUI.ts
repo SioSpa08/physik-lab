@@ -18,6 +18,7 @@ import { store, type TopicSubTab } from '../state/store';
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { getDomainFigCode, renderDomainAnatomySvg } from './anatomy/domainInstruments';
 import { katexToHtml, renderRichMath } from './katexHelper';
+import { renderLegalFooterHtml } from './legalUI';
 import { renderExperimentThumbnailSvg } from './simThumbnails';
 
 function renderExperimentCard(exp: ExperimentSpec): string {
@@ -404,6 +405,7 @@ export function renderTopicsLibrary(container: HTMLElement): void {
       <div class="library-content">
         ${bodyHtml}
       </div>
+      ${renderLegalFooterHtml()}
     </div>
   `
   );

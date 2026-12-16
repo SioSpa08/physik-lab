@@ -1,5 +1,13 @@
-import 'mathlive';
+import { MathfieldElement } from 'mathlive';
 import { CONST, NATURAL_CONSTANTS, SI_PREFIXES } from '../physics/constants';
+
+// DSGVO: Prevent MathLive from ever attempting external CDN fetches for sounds or fonts
+try {
+  MathfieldElement.soundsDirectory = null;
+  MathfieldElement.fontsDirectory = null;
+} catch {
+  // Ignore in non-DOM test environments
+}
 import { ALL_FORMULAS, DOMAINS, EXPERIMENT_BY_ID } from '../physics/curriculum/catalog';
 import {
   cleanTopicGroupLabel,
@@ -17,6 +25,7 @@ import { store } from '../state/store';
 import { getDomainFigCode, renderDomainAnatomySvg, renderFormulaBenchSvg } from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { formatScientificGerman, katexToHtml, renderRichMath } from './katexHelper';
+import { renderLegalFooterHtml } from './legalUI';
 
 interface MathFieldEl extends HTMLElement {
   value: string;
@@ -455,6 +464,7 @@ export function renderFormulaStudio(container: HTMLElement): void {
         }
       </div>
     </div>
+    ${renderLegalFooterHtml()}
     </div>
   `
   );

@@ -78,7 +78,7 @@
   --anatomy-green: #2eb886;
   --anatomy-blue: #4ca8e0;
   --anatomy-weight: 0.65px;
-  --anatomy-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --anatomy-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
 }
 
 [data-theme='daylight'] {
@@ -147,7 +147,7 @@ body {
   height: 100%;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
   font-size: 13px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -156,7 +156,7 @@ body {
 }
 
 .mono {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-variant-numeric: tabular-nums;
 }
 
@@ -5312,4 +5312,167 @@ math-field {
     width: 20px;
     height: 20px;
   }
+}
+
+/* ==================== LEGAL FOOTER & ACCESSIBLE DSGVO / LICENSE MODAL ==================== */
+.legal-footer {
+  margin-top: 28px;
+  padding: 14px 2px 6px;
+  border-top: 1px solid var(--border-hairline);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.legal-footer-compact {
+  margin-top: 10px;
+  padding: 10px 0 2px;
+  justify-content: flex-start;
+  gap: 6px 8px;
+  font-size: 11px;
+}
+
+.legal-footer-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.legal-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+}
+
+.legal-sep {
+  opacity: 0.45;
+}
+
+.legal-link-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 2px 0;
+  font: inherit;
+  color: var(--text-secondary);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  transition: color 120ms ease, text-decoration-color 120ms ease;
+}
+
+.legal-link-btn:hover,
+.legal-link-btn:focus-visible {
+  color: var(--text-primary);
+  text-decoration-color: var(--text-primary);
+}
+
+.legal-modal {
+  width: min(720px, calc(100vw - 28px));
+  max-height: min(84dvh, 760px);
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.legal-tabbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--bg-recessed);
+}
+
+.legal-tab-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  padding: 6px 11px;
+  border-radius: var(--radius-xs);
+  cursor: pointer;
+}
+
+.legal-tab-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.legal-tab-btn.active {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border-color: var(--border-strong);
+}
+
+.legal-modal-body {
+  padding: 16px 18px 20px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.legal-section h3 {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin: 0 0 6px;
+}
+
+.legal-section p {
+  margin: 0;
+}
+
+.legal-section code {
+  font-family: var(--anatomy-mono);
+  font-size: 11.5px;
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+}
+
+.legal-list {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.legal-storage-row {
+  margin-top: 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.legal-storage-status {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.legal-mit-note {
+  margin-top: 10px;
+  font-family: var(--anatomy-mono);
+  font-size: 10.5px;
+  line-height: 1.5;
+  color: var(--text-muted);
 }

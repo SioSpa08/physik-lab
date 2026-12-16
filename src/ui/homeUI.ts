@@ -11,6 +11,7 @@ import {
 } from '../physics/curriculum/catalogTypes';
 import { DOMAIN_ACCENTS, PHYSICS_CONNECTORS } from '../physics/curriculum/connectors';
 import { store } from '../state/store';
+import { renderLegalFooterHtml } from './legalUI';
 import {
   mountHomeHeroAnimation,
   renderDomainAnatomySvg,
@@ -266,6 +267,7 @@ export function renderHomeView(container: HTMLElement): void {
           </div>
         </footer>
       </div>
+      ${renderLegalFooterHtml()}
     </div>
   `
   );

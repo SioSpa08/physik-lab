@@ -16,6 +16,7 @@ import { renderFormulaStudio } from './ui/formulaStudioUI';
 import { renderHomeView } from './ui/homeUI';
 import { ICONS } from './ui/icons';
 import { katexToHtml, renderRichMath } from './ui/katexHelper';
+import { closeLegalModal, isLegalModalOpen, mountLegalDialog, renderLegalFooterHtml } from './ui/legalUI';
 import {
   renderActiveConfigStrip,
   renderCoordLegend,
@@ -241,8 +242,10 @@ function bootstrap(): void {
           <div class="shortcut-row"><kbd class="keycap">?</kbd><span>Diese Übersicht öffnen / schließen</span></div>
           <div class="shortcut-row"><kbd class="keycap">Esc</kbd><span>Menüs, Ebenen oder Suche schließen</span></div>
         </div>
+        ${renderLegalFooterHtml(true)}
       </div>
     </div>
+    <div class="shortcuts-backdrop hidden" id="legal-backdrop" role="dialog" aria-modal="true" aria-labelledby="legal-modal-title"></div>
   `
   );
 
@@ -252,6 +255,8 @@ function bootstrap(): void {
   const shortcutsBackdropEl = document.getElementById('shortcuts-backdrop')!;
   const shortcutsOpenBtn = document.getElementById('btn-shortcuts-open') as HTMLButtonElement;
   const shortcutsCloseBtn = document.getElementById('btn-shortcuts-close') as HTMLButtonElement;
+  const legalBackdropEl = document.getElementById('legal-backdrop')!;
+  mountLegalDialog(legalBackdropEl);
   const topicsPanelEl = document.getElementById('topics-panel')!;
   const mindmapPanelEl = document.getElementById('mindmap-panel')!;
   const topicSubbarEl = document.getElementById('topic-subbar')!;
@@ -841,6 +846,11 @@ function bootstrap(): void {
     }
 
     if (e.key === 'Escape') {
+      if (isLegalModalOpen()) {
+        e.preventDefault();
+        closeLegalModal();
+        return;
+      }
       if (!shortcutsBackdropEl.classList.contains('hidden')) {
         e.preventDefault();
         setShortcutsOpen(false);

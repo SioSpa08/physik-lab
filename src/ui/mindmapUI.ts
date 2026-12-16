@@ -13,6 +13,7 @@ import { store } from '../state/store';
 import { getDomainFigCode, renderDomainAnatomySvg, renderMindmapRigSvg } from './anatomy/domainInstruments';
 import { escapeAttr, setSafeHtml } from './domSafe';
 import { katexToHtml, renderRichMath } from './katexHelper';
+import { renderLegalFooterHtml } from './legalUI';
 
 interface PanZoomState {
   scale: number;
@@ -402,6 +403,7 @@ export function renderMindmapView(container: HTMLElement): void {
               </div>`
         }
       </div>
+      ${renderLegalFooterHtml(true)}
     </aside>
   `
   );
