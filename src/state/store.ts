@@ -532,7 +532,6 @@ class AppStore {
   public selectExperiment(expId: string, presetParams?: ParamValues, subTab?: TopicSubTab): void {
     const aliases: Record<string, string> = {
       'th-car-brake': 'cap-car-highway',
-      'app-ice-brake': 'cap-highspeed-train',
       'ast-rocket': 'cap-rocket-orbit',
       'th-greenhouse': 'cap-climate-albedo',
     };

@@ -2122,17 +2122,56 @@ export function createIceBrakeRuntime(): ExperimentRuntime {
         ]),
       ];
 
-      // Glowing eddy-current vortex rings induced inside the front steel rail while moving!
+      // Glowing eddy-current vortex rings induced inside BOTH steel rails while moving!
+      const trails: Trail3D[] = [];
       if (!stopped && f.fEddyN > 5000) {
-        for (let k = 0; k < 3; k++) {
+        const eddyScale = 0.14 + Math.min(0.1, (f.fEddyN / 220000) * 0.1);
+        for (const rz of [-0.72, 0.72] as const) {
+          for (let k = 0; k < 4; k++) {
+            const xOff = -0.68 + k * 0.45 + ((t * Math.min(3, vMs * 0.08)) % 0.45) - 0.22;
+            bodies.push({
+              id: `ice-eddy-${rz > 0 ? 'f' : 'b'}-${k}`,
+              kind: 'torus',
+              position: [xOff, 0.43, rz],
+              rotation: [Math.PI / 2, 0, 0],
+              scale: [eddyScale, eddyScale, 0.038],
+              material: 'glow:lorentz',
+              layer: 'fieldVectors',
+            });
+          }
+          // 3D magnetic field-line arches across the dynamic air gap from N/S poles into rail
+          for (let p = 0; p < 3; p++) {
+            const x0 = -0.72 + p * 0.48;
+            const x1 = x0 + 0.48;
+            const yPole = 0.45 + gapVis;
+            trails.push({
+              id: `ice-bfield-${rz > 0 ? 'f' : 'b'}-${p}`,
+              points: [
+                [x0, yPole, rz],
+                [x0 + 0.12, 0.39, rz],
+                [x0 + 0.24, 0.36, rz],
+                [x0 + 0.36, 0.39, rz],
+                [x1, yPole, rz],
+              ],
+              accent: 'magnetic',
+              layer: 'fieldVectors',
+            });
+          }
+        }
+      }
+
+      // Glowing friction sparks when mechanical disc brake takes over (< 50 km/h)
+      if (!stopped && f.handoverActive) {
+        for (let sp = 0; sp < 6; sp++) {
+          const sx = -1.45 + (sp % 2) * 2.9 - ((t * 4.5 + sp * 0.23) % 0.9);
+          const sy = 0.46 + ((sp * 0.17 + t * 2.1) % 0.28);
           bodies.push({
-            id: `ice-eddy-${k}`,
-            kind: 'torus',
-            position: [-0.55 + k * 0.55, 0.43, 0.72],
-            rotation: [Math.PI / 2, 0, 0],
-            scale: [0.16, 0.16, 0.035],
-            material: 'glow:lorentz',
-            layer: 'micro',
+            id: `ice-spark-${sp}`,
+            kind: 'sphere',
+            position: [sx, sy, sp < 3 ? 0.76 : -0.76],
+            scale: [0.035, 0.035, 0.035],
+            material: 'glow:positive',
+            layer: 'apparatus',
           });
         }
       }
@@ -2181,7 +2220,7 @@ export function createIceBrakeRuntime(): ExperimentRuntime {
         time: t,
         bodies,
         vectors,
-        trails: [],
+        trails,
         annotations: [
           { id: 'ann-ice-shoe', position: [0, 0.92, 0.95], title: `Linear-Wirbelstrombremse ($B = ${bTesla.toFixed(2).replace('.', ',')}\\,\\text{T}$, Luftspalt $${airGapMm}\\,\\text{mm}$)`, detail: 'Alternierende N/S-Pole induzieren Wirbelströme in der Schiene, deren Gegenfeld nach Lenz berührungslos bremst.' },
           { id: 'ann-ice-rail', position: [-1.4, 0.56, 0.85], title: `Schienentemperatur ($${railTempC.toFixed(0)}\\,^\\circ\\text{C}$)`, detail: 'Die gesamte abgebaute Bewegungsenergie wird über ohmsche Wirbelstromwärme direkt in die Stahlschiene abgeführt.' },
