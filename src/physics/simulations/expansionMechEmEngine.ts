@@ -602,19 +602,114 @@ export function createLoopingRuntime(): ExperimentRuntime {
       const fNormalShow = detached ? 0 : Math.max(0, st.fNormal);
       const gFactor = fNormalShow / Math.max(1, st.fGravity);
 
+      // Build HD-3D Achterbahn-Looping apparatus on laboratory bench (all bases >= 0!)
+      const sc = 0.92 / cfg.radiusM; // normalize loop radius to 0.92 m in 3D space!
+      const baseY = 0.24;
+      const to3d = (xM: number, yM: number, zOff: number): Vec3 => [xM * sc, baseY + yM * sc, zOff];
+
+      // Continuous 3D track trails (twin rails) with slight helix Z-offset so entry ramp and exit track never intersect the loop!
+      const railL: Vec3[] = [];
+      const railR: Vec3[] = [];
+      const totalS = cfg.rampLen + cfg.loopLen + cfg.exitLen;
+      for (let i = 0; i <= 76; i++) {
+        const si = (i / 76) * totalS;
+        const p = trackStateAt(si, cfg);
+        const zC = si <= cfg.rampLen ? -0.26 : si <= cfg.rampLen + cfg.loopLen ? -0.26 + ((si - cfg.rampLen) / cfg.loopLen) * 0.52 : 0.26;
+        railL.push(to3d(p.x, p.y, zC - 0.1));
+        railR.push(to3d(p.x, p.y, zC + 0.1));
+      }
+
+      const carZ = detached
+        ? 0
+        : sTrack <= cfg.rampLen
+          ? -0.26
+          : sTrack <= cfg.rampLen + cfg.loopLen
+            ? -0.26 + ((sTrack - cfg.rampLen) / cfg.loopLen) * 0.52
+            : 0.26;
+      const carPos = to3d(carX, carY, carZ);
+      const carRotZ = detached ? 0 : st.inLoop ? st.theta : Math.atan2(st.ty, st.tx);
+
+      // Inward normal direction toward loop center (0, R) when inside loop
+      const nDir: Vec3 = st.inLoop ? [-Math.sin(st.theta), Math.cos(st.theta), 0] : [0, 1, 0];
+      const hTop3d = baseY + cfg.h0 * sc;
+      const hMin3d = baseY + cfg.hReqR * cfg.radiusM * sc;
+
+      const bodies: SceneBody3D[] = [
+        // Heavy laboratory baseplate + structural pillars
+        { id: 'lp-base', kind: 'box', position: [0, 0.08, 0], scale: [5.6, 0.16, 1.85], material: 'matteObsidian', layer: 'apparatus' },
+        { id: 'lp-start-tower', kind: 'cylinder', position: [-2.4 * cfg.radiusM * sc, (baseY + hTop3d) * 0.5 - 0.08, -0.26], scale: [0.1, Math.max(0.4, hTop3d - 0.16), 0.1], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-mid-pillar', kind: 'cylinder', position: [-1.15 * cfg.radiusM * sc, 0.52, -0.26], scale: [0.08, 0.78, 0.08], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-exit-pillar', kind: 'cylinder', position: [1.55 * cfg.radiusM * sc, 0.19, 0.26], scale: [0.08, 0.12, 0.08], material: 'darkSteel', layer: 'apparatus' },
+        // Twin machined aluminum circular loop arches
+        { id: 'lp-ring-back', kind: 'torus', position: [0, baseY + 0.92, -0.1], rotation: [0, 0, 0], scale: [0.92, 0.92, 0.28], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'lp-ring-front', kind: 'torus', position: [0, baseY + 0.92, 0.1], rotation: [0, 0, 0], scale: [0.92, 0.92, 0.28], material: 'brushedAlu', layer: 'apparatus' },
+        { id: 'lp-ring-brace-l', kind: 'cylinder', position: [-0.95, baseY + 0.48, 0], scale: [0.06, 0.96, 0.06], material: 'darkSteel', layer: 'apparatus' },
+        { id: 'lp-ring-brace-r', kind: 'cylinder', position: [0.95, baseY + 0.48, 0], scale: [0.06, 0.96, 0.06], material: 'darkSteel', layer: 'apparatus' },
+        // Height measuring rod showing minimum safe height h_min = 2.5 R!
+        { id: 'lp-ruler-post', kind: 'cylinder', position: [-2.68, 1.9, -0.58], scale: [0.035, 3.6, 0.035], material: 'brushedAlu', layer: 'measuring' },
+        { id: 'lp-hmin-marker', kind: 'box', position: [-2.44, hMin3d, -0.58], scale: [0.48, 0.035, 0.08], material: 'glow:lorentz', layer: 'measuring' },
+        { id: 'lp-h0-marker', kind: 'box', position: [-2.44, hTop3d, -0.58], scale: [0.48, 0.035, 0.08], material: cfg.loopOk ? 'glow:motion' : 'glow:lorentz', layer: 'measuring' },
+        // Metallic roller-coaster car riding the rails
+        { id: 'lp-car-body', kind: 'box', position: carPos, rotation: [0, 0, carRotZ], scale: [0.28, 0.13, 0.22], material: detached ? 'glow:lorentz' : 'enamelRed', layer: 'apparatus' },
+        { id: 'lp-car-cabin', kind: 'sphere', position: [carPos[0], carPos[1] + 0.05, carPos[2]], scale: [0.1, 0.09, 0.11], material: 'brass', layer: 'apparatus' },
+      ];
+
       return {
         experimentId: 'ef-looping',
         time: t,
-        bodies: ANCHOR_2D('ef-looping'),
-        vectors: [],
-        trails: [],
-        cameraPresets: [
-          { id: 'overview', label: 'Looping 2D', position: [0, 5, 0.01], target: [0, 0, 0] },
-          { id: 'energy', label: 'Energiebalken', position: [0, 4, 0.01], target: [0, 0, 0] },
+        bodies,
+        vectors: [
+          {
+            id: 'vec-lp-fg',
+            origin: carPos,
+            dir: [0, -1, 0],
+            length: 0.55,
+            accent: 'neutral',
+            label: '\\vec{F}_{\\text{G}}',
+            layer: 'forceVectors',
+            formula: 'F_{\\text{G}} = m \\cdot g',
+            magnitudeText: `${(st.fGravity / 1000).toFixed(1).replace('.', ',')} kN`,
+          },
+          ...(fNormalShow > 10
+            ? [
+                {
+                  id: 'vec-lp-fn',
+                  origin: carPos,
+                  dir: nDir,
+                  length: Math.min(1.15, 0.25 + (fNormalShow / Math.max(1, st.fGravity)) * 0.28),
+                  accent: 'lorentz' as const,
+                  label: '\\vec{F}_{\\text{N}}',
+                  layer: 'forceVectors' as const,
+                  formula: 'F_{\\text{N}} = \\frac{m v^2}{R} - m g \\cos\\theta',
+                  magnitudeText: `${(fNormalShow / 1000).toFixed(1).replace('.', ',')} kN`,
+                },
+              ]
+            : []),
+          {
+            id: 'vec-lp-v',
+            origin: carPos,
+            dir: detached ? [detachVx / Math.max(1, vNow), detachVy / Math.max(1, vNow), 0] : [st.tx, st.ty, 0],
+            length: Math.min(0.95, 0.2 + vNow * 0.025),
+            accent: 'motion',
+            label: '\\vec{v}',
+            layer: 'kinematicVectors',
+            magnitudeText: `${vNow.toFixed(1).replace('.', ',')} m/s`,
+          },
         ],
-        coordinateLegend: { xAxis: '+x: Strecke [m]', yAxis: '+y: Höhe [m]' },
-        defaultView: '2d',
-        only2D: true,
+        trails: [
+          { id: 'lp-rail-l', points: railL, accent: 'electric', layer: 'trajectory' },
+          { id: 'lp-rail-r', points: railR, accent: 'electric', layer: 'trajectory' },
+        ],
+        cameraPresets: [
+          { id: 'overview', label: 'Looping 3D Gesamt', position: [0.4, 2.35, 5.2], target: [-0.25, 1.35, 0] },
+          { id: 'apex', label: 'Scheitelpunkt (2R)', position: [0.8, 2.55, 2.4], target: [0, baseY + 1.84, 0] },
+          { id: 'side', label: 'Seitenansicht', position: [-0.2, 1.6, 5.6], target: [-0.2, 1.3, 0] },
+        ],
+        annotations: [
+          { id: 'ann-lp-top', position: [0, baseY + 1.98, 0], title: 'Scheitelpunkt (y = 2R)', detail: 'Hier muss F_Z = m·v²/R ≥ m·g gelten — sonst hebt der Wagen ab!' },
+          { id: 'ann-lp-hmin', position: [-2.35, hMin3d + 0.14, -0.58], title: `Mindesthöhe h_min = ${cfg.hReqR.toFixed(2).replace('.', ',')} R`, detail: 'Reibungsfrei exakt 2,5 R (2 R Höhe + 0,5 R Bewegungsenergie).' },
+        ],
+        coordinateLegend: { xAxis: '+x: Bahnstrecke', yAxis: '+y: Höhe h [m]', zAxis: '+z: Spurbreite' },
         view2D: {
           kind: 'expansion2D',
           title: 'Looping & Achterbahn: Energieerhaltung & Zentripetalkraft',

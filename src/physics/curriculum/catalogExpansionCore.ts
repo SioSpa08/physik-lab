@@ -1356,7 +1356,7 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
     experimentsList: ['3D-Tragfläche mit helikalen Randwirbelzöpfen', 'Wieselsberger-Bodeneffekt & Winglet-Einsparung'],
     presets: [
       { id: 'flare-ge', label: 'Landung im Bodeneffekt (h = 0,2 b)', description: 'Runway dämpft Randwirbel drastisch → Flugzeug „schwebt“ länger!', params: { heightSpanFrac: 0.2, aspectRatio: 10, winglets: true, cL: 1.1 } },
-      { id: 'cruise-no-wl', label: 'Reiseflug ohne Winglets', description: 'Kräftige Randwirbel erzeugen hohen induzierten Widerstand c_W,i', params: { heightSpanFrac: 1.4, aspectRatio: 7, winglets: false, cL: 0.9 } },
+      { id: 'cruise-no-wl', label: 'Reiseflug ohne Winglets', description: 'Kräftige Randwirbel erzeugen hohen induzierten Widerstand', params: { heightSpanFrac: 1.4, aspectRatio: 7, winglets: false, cL: 0.9 } },
     ],
     params: [
       { key: 'heightSpanFrac', label: 'Höhe / Spannweite $h/b$', unit: '', kind: 'range', min: 0.08, max: 1.5, step: 0.02, defaultValue: 0.25 },

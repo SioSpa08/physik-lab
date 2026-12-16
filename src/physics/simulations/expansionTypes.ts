@@ -46,7 +46,18 @@ export type Expansion2DSpec = {
     | 'capCern'
     | 'capEvPowertrain'
     | 'capTrain'
-    | 'capCarHighway';
+    | 'capCarHighway'
+    | 'capPowergrid'
+    | 'capRocketOrbit'
+    | 'capWindTurbine2d'
+    | 'capClimateAlbedo'
+    | 'capMedicalImaging'
+    | 'foundOhmWater'
+    | 'foundForces2d'
+    | 'foundLever2d'
+    | 'foundEnergySkate2d'
+    | 'foundWaveBasics2d'
+    | 'foundHeatCond2d';
   // 1. Mechanik
   rotation2d?: {
     mode: 'pirouette' | 'race';
@@ -470,12 +481,14 @@ export type Expansion2DSpec = {
     solved: boolean;
   };
   capEvPowertrain?: {
-    mode: 'drive' | 'charge';
+    mode: 'drive' | 'charge' | 'dynamic';
     evModel: 'compact400' | 'longrange400' | 'perf800';
     evLabel: string;
     uPackV: number;
     capKwh: number;
     chargerKw: number;
+    roadCoilKw: number;
+    pRoadIndKw: number;
     speedKmh: number;
     gradePct: number;
     socPct: number;
@@ -531,6 +544,122 @@ export type Expansion2DSpec = {
     fBrakeKn: number;
     discTempC: number;
     stopDistM: number;
+    time: number;
+  };
+  // 11. New Komplettsimulationen (+5)
+  capPowergrid?: {
+    solarMw: number;
+    windMw: number;
+    loadMw: number;
+    gridKv: number;
+    pLossMw: number;
+    storageActionMw: number; // + = pumping (storing), - = turbine (generating)
+    reservoirPct: number;
+    freqHz: number;
+    blackout: boolean;
+    time: number;
+  };
+  capRocketOrbit?: {
+    stage: 1 | 2 | 'orbit';
+    altKm: number;
+    vKms: number;
+    pitchDeg: number;
+    qDynKpa: number;
+    maxQKpa: number;
+    gLoad: number;
+    fuelPct: number;
+    orbitReached: boolean;
+    trajPts: Array<[number, number]>;
+    time: number;
+  };
+  capWindTurbine2d?: {
+    windMs: number;
+    bladeRadiusM: number;
+    pitchDeg: number;
+    cp: number;
+    tsr: number;
+    pWindMw: number;
+    pElecMw: number;
+    rpm: number;
+    stormBrake: boolean;
+    time: number;
+  };
+  capClimateAlbedo?: {
+    co2Ppm: number;
+    albedo: number;
+    iceFrac: number;
+    tempC: number;
+    forcingWm2: number;
+    year: number;
+    tippingActive: boolean;
+    tempHist: Array<[number, number]>;
+    time: number;
+  };
+  capMedicalImaging?: {
+    modality: 'xray' | 'ultrasound' | 'mri';
+    kvPeak: number;
+    freqMhz: number;
+    b0Tesla: number;
+    boneAtten: number;
+    tissueAtten: number;
+    lungAtten: number;
+    usReflectPct: number;
+    mriContrast: number;
+    doseMsv: number;
+    resolutionMm: number;
+    time: number;
+  };
+  // 12. New Grundlagen- & Verständnis-Simulationen (+6)
+  foundOhmWater?: {
+    voltageV: number;
+    resistanceOhm: number;
+    currentA: number;
+    powerW: number;
+    time: number;
+  };
+  foundForces2d?: {
+    f1N: number;
+    ang1Deg: number;
+    f2N: number;
+    ang2Deg: number;
+    fResN: number;
+    resDeg: number;
+    balanced: boolean;
+  };
+  foundLever2d?: {
+    m1Kg: number;
+    r1M: number;
+    m2Kg: number;
+    r2M: number;
+    tau1Nm: number;
+    tau2Nm: number;
+    tiltDeg: number;
+    balanced: boolean;
+  };
+  foundEnergySkate2d?: {
+    xPos: number;
+    yPos: number;
+    vMs: number;
+    ePotJ: number;
+    eKinJ: number;
+    eThermJ: number;
+    eTotJ: number;
+    gravity: number;
+  };
+  foundWaveBasics2d?: {
+    waveType: 'transverse' | 'longitudinal';
+    freqHz: number;
+    lambdaM: number;
+    ampM: number;
+    cMs: number;
+    time: number;
+  };
+  foundHeatCond2d?: {
+    material: 'copper' | 'iron' | 'glass';
+    tHotC: number;
+    tColdC: number;
+    tempsC: number[];
+    fluxWm2: number;
     time: number;
   };
 };

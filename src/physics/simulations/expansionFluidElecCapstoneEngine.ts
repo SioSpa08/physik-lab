@@ -1397,19 +1397,22 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
   };
 
   const calc = (params: ParamValues) => {
-    const mode: 'drive' | 'charge' = str(params, 'mode', 'drive') === 'charge' ? 'charge' : 'drive';
+    const rawM = str(params, 'mode', 'drive');
+    const mode: 'drive' | 'charge' | 'dynamic' =
+      rawM === 'charge' ? 'charge' : rawM === 'dynamic' ? 'dynamic' : 'drive';
     const rawModel = str(params, 'evModel', 'longrange400');
     const evModel: keyof typeof EV_FLEET =
       rawModel === 'compact400' || rawModel === 'perf800' ? rawModel : 'longrange400';
     const ev = EV_FLEET[evModel];
     const speedKmh = Math.max(10, Math.min(200, num(params, 'speedKmh', 110)));
     const gradePct = Math.max(-12, Math.min(12, num(params, 'gradePct', 0)));
-    const initSocPct = Math.max(5, Math.min(98, num(params, 'socPct', mode === 'charge' ? 20 : 78)));
+    const initSocPct = Math.max(5, Math.min(98, num(params, 'socPct', mode === 'charge' ? 20 : mode === 'dynamic' ? 45 : 78)));
     const initTempC = Math.max(-15, Math.min(45, num(params, 'battTempC', 20)));
     const chargerKw = Math.max(11, Math.min(350, num(params, 'chargerKw', 250)));
+    const roadCoilKw = Math.max(10, Math.min(140, num(params, 'roadCoilKw', 55)));
 
-    const socPct = mode === 'charge' ? liveSocPct : initSocPct;
-    const battTempC = mode === 'charge' ? liveBattTempC : initTempC;
+    const socPct = mode === 'charge' || mode === 'dynamic' ? liveSocPct : initSocPct;
+    const battTempC = mode === 'charge' || mode === 'dynamic' ? liveBattTempC : initTempC;
     const vMs = speedKmh / 3.6;
 
     const rIntOhm = ev.rIntBase * (battTempC < 15 ? 1 + (15 - battTempC) * 0.062 : 1);
@@ -1428,6 +1431,7 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
     let pLossRintKw = 0;
     let pRegenKw = 0;
     let pChargeKw = 0;
+    let pRoadIndKw = 0;
     let iChargeA = 0;
     let timeTo80Min = 0;
 
@@ -1435,9 +1439,8 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
       pChargeKw = evalChargePowerKw(socPct, battTempC, chargerKw, ev);
       iChargeA = (pChargeKw * 1000) / Math.max(200, uPackV);
       pLossRintKw = (iChargeA * iChargeA * rIntOhm) / 1000;
-      pLossInvMotKw = pChargeKw * 0.045; // AC/DC charger & BMS conversion losses
+      pLossInvMotKw = pChargeKw * 0.045;
       pBattKw = -(Math.max(0, pChargeKw - pLossRintKw - pLossInvMotKw));
-      // Numerical estimate of remaining minutes from current SoC to 80%
       if (socPct < 80) {
         let mins = 0;
         for (let s = socPct; s < 80; s += 2) {
@@ -1446,6 +1449,19 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
         }
         timeTo80Min = mins;
       }
+    } else if (mode === 'dynamic') {
+      // Dynamic Wireless Power Transfer (DWPT) induction road coils while driving!
+      const etaInd = 0.88 * (speedKmh > 140 ? Math.max(0.74, 1 - (speedKmh - 140) * 0.003) : 1);
+      pRoadIndKw = roadCoilKw * etaInd;
+      const pDriveNeedKw = pWheelKw >= 0 ? pWheelKw / 0.91 + auxKw : -Math.max(0, Math.abs(pWheelKw) * 0.8 - auxKw);
+      pLossInvMotKw = pWheelKw >= 0 ? pWheelKw * (1 / 0.91 - 1) + roadCoilKw * (1 - etaInd) : Math.abs(pWheelKw) * 0.2 + roadCoilKw * (1 - etaInd);
+      pRegenKw = pWheelKw < 0 ? Math.max(0, Math.abs(pWheelKw) * 0.8 - auxKw) : 0;
+      const netDcKw = pDriveNeedKw - pRoadIndKw; // negative => battery CHARGES while driving!
+      const iPackA = (Math.abs(netDcKw) * 1000) / Math.max(200, uPackV);
+      iChargeA = netDcKw < 0 ? iPackA : 0;
+      pLossRintKw = (iPackA * iPackA * rIntOhm) / 1000;
+      pBattKw = netDcKw + pLossRintKw;
+      pChargeKw = Math.max(0, -pBattKw);
     } else if (pWheelKw >= 0) {
       const etaDrivetrain = 0.91;
       const pElecMotorKw = pWheelKw / etaDrivetrain;
@@ -1465,13 +1481,13 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
     }
 
     const usableKwh = ev.capKwh * (socPct / 100);
-    const kwhPer100km = mode === 'drive' && pBattKw > 0.5 ? (pBattKw / speedKmh) * 100 : 0;
+    const kwhPer100km = mode !== 'charge' && pBattKw > 0.5 ? (pBattKw / speedKmh) * 100 : 0;
     const rangeKm =
       mode === 'charge'
         ? (usableKwh / 18.5) * 100
-        : pBattKw > 0.5
-          ? Math.min(1200, (usableKwh / pBattKw) * speedKmh)
-          : 1200;
+        : pBattKw <= 0.4
+          ? 1200
+          : Math.min(1200, (usableKwh / pBattKw) * speedKmh);
 
     return {
       mode,
@@ -1480,6 +1496,8 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
       uPackV,
       capKwh: ev.capKwh,
       chargerKw,
+      roadCoilKw,
+      pRoadIndKw,
       speedKmh,
       gradePct,
       socPct,
@@ -1522,12 +1540,18 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
       }
       if (mode === 'charge' && liveSocPct < 99.5) {
         const c = calc(params);
-        // Accelerated charging timeline: 1 sim second ≈ 1.8 real minutes so CC-CV taper is vividly observable!
         const dtHours = (dt * 108) / 3600;
         const dSoc = ((Math.max(0, -c.pBattKw) * dtHours) / c.capKwh) * 100;
         liveSocPct = Math.min(100, liveSocPct + dSoc);
-        // Battery self-heating from I²R_i vs active liquid cooling towards 32 °C
         const dTemp = (c.pLossRintKw * 0.45 - (liveBattTempC - 28) * 0.08) * dt;
+        liveBattTempC = Math.max(-15, Math.min(46, liveBattTempC + dTemp));
+      } else if (mode === 'dynamic') {
+        const c = calc(params);
+        // Live driving energy balance: 1 sim second ≈ 3.5 real minutes on the induction highway!
+        const dtHours = (dt * 210) / 3600;
+        const dSoc = ((-c.pBattKw * dtHours) / c.capKwh) * 100;
+        liveSocPct = Math.max(2, Math.min(100, liveSocPct + dSoc));
+        const dTemp = (c.pLossRintKw * 0.35 - (liveBattTempC - 26) * 0.08) * dt;
         liveBattTempC = Math.max(-15, Math.min(46, liveBattTempC + dTemp));
       }
     },
@@ -1569,7 +1593,9 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
           title:
             c.mode === 'charge'
               ? `E-Auto Schnellladen (CC-CV): ${c.evLabel} an ${c.chargerKw} kW-Ladesäule`
-              : `E-Auto Antriebsstrang: ${c.evLabel} — Akku-R_i, Motor, Rekuperation & Luftwiderstand`,
+              : c.mode === 'dynamic'
+                ? `Induktives Laden während der Fahrt (DWPT): ${c.roadCoilKw} kW Fahrbahnspulen @ ${c.speedKmh} km/h`
+                : `E-Auto Antriebsstrang: ${c.evLabel} — Akku-R_i, Motor, Rekuperation & Luftwiderstand`,
           variant: 'capEvPowertrain',
           capEvPowertrain: {
             mode: c.mode,
@@ -1578,6 +1604,8 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
             uPackV: c.uPackV,
             capKwh: c.capKwh,
             chargerKw: c.chargerKw,
+            roadCoilKw: c.roadCoilKw,
+            pRoadIndKw: c.pRoadIndKw,
             speedKmh: c.speedKmh,
             gradePct: c.gradePct,
             socPct: c.socPct,
@@ -1597,7 +1625,19 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
           },
         },
         statusBadge:
-          c.mode === 'charge'
+          c.mode === 'dynamic'
+            ? c.pBattKw < -0.5
+              ? {
+                  label: `LÄDT WÄHREND DER FAHRT! Netto +${Math.abs(c.pBattKw).toFixed(1).replace('.', ',')} kW → SoC ${c.socPct.toFixed(1).replace('.', ',')} %`,
+                  detail: `Induktionsfahrbahn (${c.pRoadIndKw.toFixed(0)} kW) übertrifft Fahrbedarf bei ${c.speedKmh} km/h → theoretisch unbegrenzte Reichweite!`,
+                  tone: 'ok',
+                }
+              : {
+                  label: `Teil-Entladung trotz Induktionsspur: −${c.pBattKw.toFixed(1).replace('.', ',')} kW · SoC ${c.socPct.toFixed(1).replace('.', ',')} %`,
+                  detail: `Bei ${c.speedKmh} km/h ist P_Luft (${c.pAeroKw.toFixed(1).replace('.', ',')} kW) größer als Fahrbahn-Induktion (${c.pRoadIndKw.toFixed(0)} kW)`,
+                  tone: 'warn',
+                }
+            : c.mode === 'charge'
             ? {
                 label:
                   c.socPct >= 80
@@ -1646,22 +1686,31 @@ export function createCapEvPowertrainRuntime(): ExperimentRuntime {
           c.mode === 'charge'
             ? [
                 { label: 'Ladeleistung', value: c.pChargeKw.toFixed(1).replace('.', ','), unit: 'kW', accent: 'motion' },
-                { label: 'Ladestrom I', value: c.iChargeA.toFixed(0), unit: 'A', accent: 'electric' },
-                { label: 'SoC / U_Pack', value: `${c.socPct.toFixed(1).replace('.', ',')} % · ${c.uPackV.toFixed(0)}`, unit: 'V', accent: 'magnetic' },
-                { label: 'I²·R_i / 80 %', value: `${c.pLossRintKw.toFixed(1).replace('.', ',')} kW · ${c.timeTo80Min.toFixed(0)}`, unit: 'min', accent: 'lorentz' },
+                { label: 'Ladestrom $I$', value: c.iChargeA.toFixed(0), unit: 'A', accent: 'electric' },
+                { label: 'SoC / $U_{\\text{Pack}}$', value: `${c.socPct.toFixed(1).replace('.', ',')} % · ${c.uPackV.toFixed(0)}`, unit: 'V', accent: 'magnetic' },
+                { label: '$I^2 R_{\\text{i}}$ / 80 %', value: `${c.pLossRintKw.toFixed(1).replace('.', ',')} kW · ${c.timeTo80Min.toFixed(0)}`, unit: 'min', accent: 'lorentz' },
               ]
-            : [
-                { label: 'P_Akku', value: c.pBattKw.toFixed(1).replace('.', ','), unit: 'kW', accent: c.pBattKw < 0 ? 'motion' : 'electric' },
-                { label: 'P_Luft (v³)', value: c.pAeroKw.toFixed(1).replace('.', ','), unit: 'kW', accent: 'lorentz' },
-                { label: 'I²·R_i', value: c.pLossRintKw.toFixed(2).replace('.', ','), unit: 'kW', accent: 'magnetic' },
-                { label: 'Reichweite', value: c.rangeKm >= 1199 ? '>1200' : c.rangeKm.toFixed(0), unit: 'km', accent: 'motion' },
-              ],
-        causalStepIndex: c.mode === 'charge' ? (c.socPct >= 80 ? 2 : 1) : c.pRegenKw > 1 ? 2 : 1,
+            : c.mode === 'dynamic'
+              ? [
+                  { label: 'Induktion $P_{\\text{Ind}}$', value: `+${c.pRoadIndKw.toFixed(1).replace('.', ',')}`, unit: 'kW', accent: 'motion' },
+                  { label: 'Netto $P_{\\text{Akku}}$', value: `${c.pBattKw <= 0 ? '+' : '−'}${Math.abs(c.pBattKw).toFixed(1).replace('.', ',')}`, unit: 'kW', accent: c.pBattKw <= 0 ? 'motion' : 'lorentz' },
+                  { label: 'Live-SoC', value: c.socPct.toFixed(1).replace('.', ','), unit: '%', accent: 'electric' },
+                  { label: 'Luft $P_{\\text{Luft}}$', value: c.pAeroKw.toFixed(1).replace('.', ','), unit: 'kW', accent: 'magnetic' },
+                ]
+              : [
+                  { label: '$P_{\\text{Akku}}$', value: c.pBattKw.toFixed(1).replace('.', ','), unit: 'kW', accent: c.pBattKw < 0 ? 'motion' : 'electric' },
+                  { label: '$P_{\\text{Luft}} (v^3)$', value: c.pAeroKw.toFixed(1).replace('.', ','), unit: 'kW', accent: 'lorentz' },
+                  { label: '$I^2 R_{\\text{i}}$', value: c.pLossRintKw.toFixed(2).replace('.', ','), unit: 'kW', accent: 'magnetic' },
+                  { label: 'Reichweite', value: c.rangeKm >= 1199 ? '>1200' : c.rangeKm.toFixed(0), unit: 'km', accent: 'motion' },
+                ],
+        causalStepIndex: c.mode === 'charge' ? (c.socPct >= 80 ? 2 : 1) : c.mode === 'dynamic' ? 2 : c.pRegenKw > 1 ? 2 : 1,
         statusText:
           c.mode === 'charge'
-            ? `${c.evLabel} lädt: ${c.pChargeKw.toFixed(0)} kW (${c.iChargeA.toFixed(0)} A @ ${c.uPackV.toFixed(0)} V), SoC ${c.socPct.toFixed(1).replace('.', ',')} %, T_Akku ${c.battTempC.toFixed(0)} °C`
-            : `${c.speedKmh} km/h, Steigung ${c.gradePct} %, ${c.battTempC.toFixed(0)} °C → P_Akku = ${c.pBattKw.toFixed(1).replace('.', ',')} kW, Reichweite ${c.rangeKm.toFixed(0)} km`,
-        metrics: { pBattKw: c.pBattKw, pAeroKw: c.pAeroKw, pRegenKw: c.pRegenKw, rangeKm: c.rangeKm, pChargeKw: c.pChargeKw, socPct: c.socPct, timeTo80Min: c.timeTo80Min },
+            ? `${c.evLabel} lädt: ${c.pChargeKw.toFixed(0)} kW (${c.iChargeA.toFixed(0)} A @ ${c.uPackV.toFixed(0)} V), SoC ${c.socPct.toFixed(1).replace('.', ',')} %, Akku ${c.battTempC.toFixed(0)} °C`
+            : c.mode === 'dynamic'
+              ? `Induktiv-Autobahn (${c.speedKmh} km/h): +${c.pRoadIndKw.toFixed(1).replace('.', ',')} kW Spulen vs. ${(c.pAeroKw + c.pRollKw).toFixed(1).replace('.', ',')} kW Bedarf → SoC ${c.socPct.toFixed(1).replace('.', ',')} %`
+              : `${c.speedKmh} km/h, Steigung ${c.gradePct} %, ${c.battTempC.toFixed(0)} °C → Akkuleistung ${c.pBattKw.toFixed(1).replace('.', ',')} kW, Reichweite ${c.rangeKm.toFixed(0)} km`,
+        metrics: { pBattKw: c.pBattKw, pAeroKw: c.pAeroKw, pRegenKw: c.pRegenKw, pRoadIndKw: c.pRoadIndKw, rangeKm: c.rangeKm, pChargeKw: c.pChargeKw, socPct: c.socPct, timeTo80Min: c.timeTo80Min },
       };
     },
   };

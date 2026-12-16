@@ -72,13 +72,13 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
     abiturRelevant: false,
     topicGroup: 'Strömungsmechanik & Hydrodynamik',
     title: 'Laminar vs. Turbulent & Reynolds-Zahl',
-    shortTitle: 'Reynolds & c_W',
+    shortTitle: 'Reynolds & Strömungswiderstand',
     badges: ['EF-Basis', 'Experiment'],
-    experimentsList: ['Strömungskanal für Platte, Zylinder, Kugel & Tropfenprofil', 'Umschlag laminar → turbulent & c_W-Vergleich'],
+    experimentsList: ['Strömungskanal für Platte, Zylinder, Kugel & Tropfenprofil', 'Umschlag laminar → turbulent & Widerstandsbeiwert $c_{\\text{W}}$'],
     presets: [
-      { id: 'oil-laminar', label: 'Laminar (zähes Öl, Re < 2000)', description: 'Glatte Schichtenströmung ohne Nachlaufwirbel', params: { shape: 'sphere', vMs: 2.5, viscosityMul: 35 } },
-      { id: 'plate-wake', label: 'Turbulente Platte (c_W = 1,17)', description: 'Riesige Kármánsche Wirbelstraße hinter der scharfen Kante', params: { shape: 'plate', vMs: 18, viscosityMul: 1 } },
-      { id: 'teardrop', label: 'Tropfenprofil (c_W = 0,045)', description: 'Über 25-mal geringerer Luftwiderstand bei exakt gleicher Stirnfläche!', params: { shape: 'airfoil', vMs: 18, viscosityMul: 1 } },
+      { id: 'oil-laminar', label: 'Laminar (zähes Öl, $\\text{Re} < 2000$)', description: 'Glatte Schichtenströmung ohne Nachlaufwirbel', params: { shape: 'sphere', vMs: 2.5, viscosityMul: 35 } },
+      { id: 'plate-wake', label: 'Turbulente Platte ($c_{\\text{W}} = 1{,}17$)', description: 'Riesige Kármánsche Wirbelstraße hinter der scharfen Kante', params: { shape: 'plate', vMs: 18, viscosityMul: 1 } },
+      { id: 'teardrop', label: 'Tropfenprofil ($c_{\\text{W}} = 0{,}045$)', description: 'Über 25-mal geringerer Luftwiderstand bei exakt gleicher Stirnfläche!', params: { shape: 'airfoil', vMs: 18, viscosityMul: 1 } },
     ],
     params: [
       { key: 'shape', label: 'Körperform', unit: '', kind: 'select', defaultValue: 'sphere', options: [{ value: 'plate', label: 'Platte' }, { value: 'cylinder', label: 'Zylinder' }, { value: 'sphere', label: 'Kugel' }, { value: 'airfoil', label: 'Tropfenprofil' }] },
@@ -101,7 +101,7 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
     abiFocus: {
       operators: ['Vergleichen', 'Berechnen'],
       pitfalls: ['Der Strömungswiderstand wächst mit $v^2$, die benötigte Antriebsleistung $P = F_{\\text{W}} \\cdot v$ sogar mit $v^3$!'],
-      examTip: 'Vergleiche die 4 Balken im c_W-Diagramm bei gleicher Querschnittsfläche A.',
+      examTip: 'Vergleiche die 4 Balken im $c_{\\text{W}}$-Diagramm bei gleicher Querschnittsfläche $A$.',
     },
     formulas: [
       { id: 'fl-re-num', name: 'Reynolds-Zahl', latex: '\\text{Re} = \\frac{v \\cdot L}{\\nu}', variables: [{ symbol: 'Re', label: 'Reynolds-Zahl', unit: '' }, { symbol: 'v', label: 'Tempo', unit: 'm/s' }, { symbol: 'L', label: 'Char. Länge', unit: 'm' }, { symbol: 'nu', label: 'Kin. Viskosität', unit: 'm²/s' }], experimentId: 'fluid-reynolds', domain: 'aero' },
@@ -687,10 +687,11 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
       'Realistisches Wiederaufladen nach CC-CV-Ladekurve (Abregelung ab 80 % SoC, Coldgate-Drosselung bei Frost & $I^2 R_{\\text{i}}$-Erwärmung)',
     ],
     presets: [
-      { id: 'hpc-800v', label: '800-V-Schnellladen (15 → 80 % SoC)', description: '300-kW-HPC-Säule mit realistischem CC-Plateau & CV-Drosselung ab 80 %', params: { mode: 'charge', evModel: 'perf800', chargerKw: 300, socPct: 15, battTempC: 24, speedKmh: 110, gradePct: 0 } },
-      { id: 'coldgate', label: 'Winter-Laden −8 °C (Coldgate!)', description: 'Kalter Akku begrenzt Ladestrom wegen hohem Innenwiderstand R_i!', params: { mode: 'charge', evModel: 'longrange400', chargerKw: 250, socPct: 20, battTempC: -8, speedKmh: 110, gradePct: 0 } },
-      { id: 'autobahn', label: 'Autobahn 160 km/h (P_Luft ∝ v³!)', description: 'Luftwiderstand frisst fast 40 kW → Reichweite halbiert sich!', params: { mode: 'drive', evModel: 'longrange400', chargerKw: 250, speedKmh: 160, gradePct: 0, socPct: 80, battTempC: 20 } },
-      { id: 'alps-regen', label: 'Pass-Abfahrt −8 % (Rekuperation!)', description: 'Drehfeldmotor wird zum Generator und lädt den Akku bergab!', params: { mode: 'drive', evModel: 'longrange400', chargerKw: 250, speedKmh: 75, gradePct: -8, socPct: 60, battTempC: 20 } },
+      { id: 'dwpt-cruise', label: 'Induktive Autobahn (Laden bei 110 km/h!)', description: 'Fahrbahn-Induktionsspulen (55 kW) laden den Akku netto während der Fahrt auf!', params: { mode: 'dynamic', evModel: 'longrange400', roadCoilKw: 55, chargerKw: 250, speedKmh: 110, gradePct: 0, socPct: 45, battTempC: 22 } },
+      { id: 'hpc-800v', label: '800-V-Schnellladen (15 → 80 % SoC)', description: '300-kW-HPC-Säule mit realistischem CC-Plateau & CV-Drosselung ab 80 %', params: { mode: 'charge', evModel: 'perf800', roadCoilKw: 55, chargerKw: 300, socPct: 15, battTempC: 24, speedKmh: 110, gradePct: 0 } },
+      { id: 'coldgate', label: 'Winter-Laden −8 °C (Coldgate!)', description: 'Kalter Akku begrenzt Ladestrom wegen hohem Innenwiderstand R_i!', params: { mode: 'charge', evModel: 'longrange400', roadCoilKw: 55, chargerKw: 250, socPct: 20, battTempC: -8, speedKmh: 110, gradePct: 0 } },
+      { id: 'autobahn', label: 'Autobahn 160 km/h (P_Luft ∝ v³!)', description: 'Luftwiderstand frisst fast 40 kW → Reichweite halbiert sich!', params: { mode: 'drive', evModel: 'longrange400', roadCoilKw: 55, chargerKw: 250, speedKmh: 160, gradePct: 0, socPct: 80, battTempC: 20 } },
+      { id: 'alps-regen', label: 'Pass-Abfahrt −8 % (Rekuperation!)', description: 'Drehfeldmotor wird zum Generator und lädt den Akku bergab!', params: { mode: 'drive', evModel: 'longrange400', roadCoilKw: 55, chargerKw: 250, speedKmh: 75, gradePct: -8, socPct: 60, battTempC: 20 } },
     ],
     params: [
       {
@@ -701,7 +702,8 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
         defaultValue: 'drive',
         options: [
           { value: 'drive', label: 'Fahrt & Rekuperation' },
-          { value: 'charge', label: 'Wiederaufladen (CC-CV)' },
+          { value: 'dynamic', label: 'Induktiv laden (Fahrt)' },
+          { value: 'charge', label: 'Schnellladen (CC-CV)' },
         ],
       },
       {
@@ -717,8 +719,9 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
         ],
       },
       { key: 'chargerKw', label: 'Ladesäulen-Leistung', unit: 'kW', kind: 'range', min: 11, max: 350, step: 11, defaultValue: 250, visibleWhen: { mode: 'charge' } },
-      { key: 'speedKmh', label: 'Fahrtempo $v$', unit: 'km/h', kind: 'range', min: 20, max: 190, step: 5, defaultValue: 110, visibleWhen: { mode: 'drive' } },
-      { key: 'gradePct', label: 'Steigung / Gefälle', unit: '%', kind: 'range', min: -12, max: 12, step: 1, defaultValue: 0, visibleWhen: { mode: 'drive' } },
+      { key: 'roadCoilKw', label: 'Induktionsspur-Leistung', unit: 'kW', kind: 'range', min: 15, max: 120, step: 5, defaultValue: 55, visibleWhen: { mode: 'dynamic' } },
+      { key: 'speedKmh', label: 'Fahrtempo $v$', unit: 'km/h', kind: 'range', min: 20, max: 190, step: 5, defaultValue: 110, visibleWhen: { mode: ['drive', 'dynamic'] } },
+      { key: 'gradePct', label: 'Steigung / Gefälle', unit: '%', kind: 'range', min: -12, max: 12, step: 1, defaultValue: 0, visibleWhen: { mode: ['drive', 'dynamic'] } },
       { key: 'socPct', label: 'Start-Akkustand (SoC)', unit: '%', kind: 'range', min: 10, max: 95, step: 5, defaultValue: 78 },
       { key: 'battTempC', label: 'Akkutemperatur $T$', unit: '°C', kind: 'range', min: -15, max: 42, step: 1, defaultValue: 20 },
     ],

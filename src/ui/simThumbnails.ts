@@ -937,6 +937,39 @@ export function renderExperimentThumbnailSvg(expId: string): string {
     case 'cap-car-highway':
       art = `<path d="M 28 84 A 110 110 0 0 1 212 84" fill="none" stroke="${N}" stroke-width="14" stroke-opacity="0.3"/><rect x="102" y="34" width="36" height="16" rx="4" fill="${E}" fill-opacity="0.4" stroke="${E}" stroke-width="1.8"/><line x1="120" y1="50" x2="120" y2="82" stroke="${B}" stroke-width="2"/><polygon points="116,80 124,80 120,88" fill="${B}"/>`;
       break;
+    case 'cap-powergrid':
+      art = `<line x1="20" y1="84" x2="220" y2="84" stroke="${N}" stroke-opacity="0.4"/><polyline points="62,84 72,30 82,84" fill="none" stroke="${N}" stroke-width="1.6"/><polyline points="152,84 162,30 172,84" fill="none" stroke="${N}" stroke-width="1.6"/><path d="M 32 46 Q 72 34 117 48 T 208 42" fill="none" stroke="${E}" stroke-width="2.2"/><rect x="184" y="54" width="24" height="30" fill="${B}" fill-opacity="0.3" stroke="${B}"/>`;
+      break;
+    case 'cap-rocket-orbit':
+      art = `<path d="M 24 88 A 140 140 0 0 1 216 88" fill="none" stroke="${B}" stroke-width="2"/><path d="M 48 80 Q 82 28 194 24" fill="none" stroke="${E}" stroke-width="2.2"/><circle cx="194" cy="24" r="5" fill="${M}"/>`;
+      break;
+    case 'cap-wind-turbine':
+      art = `<line x1="120" y1="90" x2="120" y2="46" stroke="${N}" stroke-width="2.6"/><circle cx="120" cy="46" r="5" fill="${E}"/><line x1="120" y1="46" x2="120" y2="14" stroke="${M}" stroke-width="2.4"/><line x1="120" y1="46" x2="148" y2="62" stroke="${M}" stroke-width="2.4"/><line x1="120" y1="46" x2="92" y2="62" stroke="${M}" stroke-width="2.4"/>`;
+      break;
+    case 'cap-climate-albedo':
+      art = `<circle cx="96" cy="52" r="28" fill="${B}" fill-opacity="0.25" stroke="${B}" stroke-width="1.8"/><path d="M 76 32 Q 96 38 116 32" fill="none" stroke="#ffffff" stroke-width="3"/><polyline points="142,76 164,66 184,52 212,24" fill="none" stroke="${L}" stroke-width="2.2"/>`;
+      break;
+    case 'cap-medical-imaging':
+      art = `<ellipse cx="120" cy="52" rx="52" ry="34" fill="none" stroke="${B}" stroke-width="1.8"/><circle cx="120" cy="64" r="9" fill="${E}" fill-opacity="0.7"/><ellipse cx="96" cy="48" rx="14" ry="18" fill="${N}" fill-opacity="0.25"/><ellipse cx="144" cy="48" rx="14" ry="18" fill="${N}" fill-opacity="0.25"/><line x1="56" y1="52" x2="184" y2="52" stroke="${M}" stroke-width="1.6"/>`;
+      break;
+    case 'found-forces-3d':
+      art = `<line x1="54" y1="74" x2="152" y2="74" stroke="${E}" stroke-width="2.2"/><line x1="54" y1="74" x2="98" y2="24" stroke="${B}" stroke-width="2.2"/><line x1="98" y1="24" x2="196" y2="24" stroke="${N}" stroke-dasharray="3 3"/><line x1="152" y1="74" x2="196" y2="24" stroke="${N}" stroke-dasharray="3 3"/><line x1="54" y1="74" x2="196" y2="24" stroke="${L}" stroke-width="2.6"/>`;
+      break;
+    case 'found-lever-torque':
+      art = `<polygon points="120,56 106,84 134,84" fill="${N}" fill-opacity="0.6"/><line x1="36" y1="54" x2="204" y2="54" stroke="${B}" stroke-width="3"/><rect x="52" y="34" width="22" height="18" fill="${E}"/><rect x="156" y="28" width="28" height="24" fill="${L}"/>`;
+      break;
+    case 'found-energy-skate':
+      art = `<path d="M 38 22 Q 120 116 202 22" fill="none" stroke="${E}" stroke-width="2.4"/><circle cx="76" cy="56" r="8" fill="${M}"/><rect x="166" y="54" width="12" height="34" fill="${B}"/><rect x="184" y="66" width="12" height="22" fill="${M}"/>`;
+      break;
+    case 'found-wave-basics':
+      art = `<path d="M 24 52 Q 48 20 72 52 T 120 52 T 168 52 T 216 52" fill="none" stroke="${B}" stroke-width="2"/><circle cx="72" cy="52" r="5" fill="${L}"/><circle cx="120" cy="52" r="6" fill="${L}"/><circle cx="168" cy="52" r="5" fill="${L}"/>`;
+      break;
+    case 'found-heat-conduction':
+      art = `<rect x="28" y="32" width="26" height="40" fill="${L}" fill-opacity="0.7"/><rect x="186" y="32" width="26" height="40" fill="${B}" fill-opacity="0.7"/><rect x="54" y="42" width="132" height="20" fill="none" stroke="${N}" stroke-width="1.6"/><circle cx="76" cy="52" r="4.5" fill="${L}"/><circle cx="106" cy="52" r="4.5" fill="${E}"/><circle cx="136" cy="52" r="4.5" fill="${E}"/><circle cx="166" cy="52" r="4.5" fill="${B}"/>`;
+      break;
+    case 'found-ohm-water':
+      art = `<rect x="30" y="24" width="76" height="56" fill="none" stroke="${B}" stroke-width="3"/><rect x="134" y="24" width="76" height="56" fill="none" stroke="${E}" stroke-width="2"/><rect x="96" y="42" width="18" height="20" fill="${L}"/><rect x="202" y="42" width="16" height="20" fill="${L}"/>`;
+      break;
     default:
       art = `
         <circle cx="120" cy="52" r="24" fill="none" stroke="${B}" stroke-width="1.6"/>
@@ -961,7 +994,8 @@ function classifyThumbAnim(expId: string): 'wave' | 'orbit' | 'beam' | 'fall' | 
     expId === 'ast-redshift' ||
     expId === 'em-rlc-ac' ||
     expId === 'elec-nyquist' ||
-    expId === 'cap-ligo'
+    expId === 'cap-ligo' ||
+    expId === 'found-wave-basics'
   ) {
     return 'wave';
   }
@@ -1003,7 +1037,9 @@ function classifyThumbAnim(expId: string): 'wave' | 'orbit' | 'beam' | 'fall' | 
     expId === 'app-ice-brake' ||
     expId === 'app-crumple-zone' ||
     expId === 'cap-highspeed-train' ||
-    expId === 'cap-car-highway'
+    expId === 'cap-car-highway' ||
+    expId === 'cap-rocket-orbit' ||
+    expId === 'found-energy-skate'
   ) {
     return 'fall';
   }

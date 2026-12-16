@@ -141,10 +141,12 @@ export function renderTopicsLibrary(container: HTMLElement): void {
     const expGrade = exp.grade ?? inferGradeFromDomain(exp.domain);
     const app = isApplication(exp);
     const capstone = isCapstone(exp);
+    const found = isFoundation(exp);
     const abi = isAbiturRelevant(exp);
     if (grade !== 'all' && expGrade !== grade) return false;
     if (relFilter === 'abi' && !abi) return false;
-    if (relFilter === 'extension' && (abi || app || capstone)) return false;
+    if (relFilter === 'foundation' && !found) return false;
+    if (relFilter === 'extension' && (abi || app || capstone || found)) return false;
     if (relFilter === 'application' && !app) return false;
     if (relFilter === 'capstone' && !capstone) return false;
     if (domain !== 'all' && exp.domain !== domain && !(capstone && exp.linkedDomains?.includes(domain))) return false;
@@ -162,9 +164,10 @@ export function renderTopicsLibrary(container: HTMLElement): void {
 
   const filtered = EXPERIMENTS.filter(matchesFilter);
   const abiCount = EXPERIMENTS.filter((e) => isAbiturRelevant(e)).length;
+  const foundCount = EXPERIMENTS.filter((e) => isFoundation(e)).length;
   const appCount = EXPERIMENTS.filter((e) => isApplication(e)).length;
   const capstoneCount = EXPERIMENTS.filter((e) => isCapstone(e)).length;
-  const extCount = EXPERIMENTS.length - abiCount - appCount - capstoneCount;
+  const extCount = EXPERIMENTS.length - abiCount - foundCount - appCount - capstoneCount;
 
   // Subtopic links only when a specific physics discipline is selected
   const activeDomainItems =
@@ -172,10 +175,12 @@ export function renderTopicsLibrary(container: HTMLElement): void {
       ? getExperimentsByDomain(domain).filter((exp) => {
           const g = exp.grade ?? inferGradeFromDomain(exp.domain);
           const app = isApplication(exp);
+          const found = isFoundation(exp);
           const abi = isAbiturRelevant(exp);
           if (grade !== 'all' && g !== grade) return false;
           if (relFilter === 'abi' && !abi) return false;
-          if (relFilter === 'extension' && (abi || app)) return false;
+          if (relFilter === 'foundation' && !found) return false;
+          if (relFilter === 'extension' && (abi || app || found)) return false;
           if (relFilter === 'application' && !app) return false;
           return true;
         })
@@ -325,7 +330,11 @@ export function renderTopicsLibrary(container: HTMLElement): void {
                 <span class="abi-dot"></span>
                 <span>Abiturrelevant (${abiCount})</span>
               </button>
-              <button class="legend-abi-btn ${relFilter === 'extension' ? 'active' : ''}" data-lib-rel="extension" title="Nur Vertiefungs- & Grundlagenthemen (nicht abiturrelevant) anzeigen">
+              <button class="legend-abi-btn ${relFilter === 'foundation' ? 'active' : ''}" data-lib-rel="foundation" title="Interaktive Grundprinzipien &amp; Verständnis-Simulationen anzeigen">
+                <span class="found-dot"></span>
+                <span>Grundprinzipien (${foundCount})</span>
+              </button>
+              <button class="legend-abi-btn ${relFilter === 'extension' ? 'active' : ''}" data-lib-rel="extension" title="Nur Vertiefungsthemen anzeigen">
                 <span class="ext-dot"></span>
                 <span>Vertiefung (${extCount})</span>
               </button>

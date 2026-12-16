@@ -246,8 +246,8 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     }
   });
 
-  it('All 122 experiments across 9 clean disciplines & 7 Komplettsimulationen satisfy exact physics laws & didactic journeys', () => {
-    expect(EXPERIMENTS.length).toBe(122);
+  it('All 133 experiments across 9 clean disciplines & 12 Komplettsimulationen satisfy exact physics laws & didactic journeys', () => {
+    expect(EXPERIMENTS.length).toBe(133);
     expect(DOMAINS.length).toBe(9);
 
     // 1. Transformator: U_2 = U_1 * N_2 / N_1 (AC) and U_2 = 0 (DC)
@@ -466,9 +466,9 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     expect(ruClose.metrics.thetaDeg).toBeGreaterThan(120);
     expect(ruClose.metrics.thetaDeg).toBeGreaterThan(ruWide.metrics.thetaDeg);
 
-    // 7. Zero Mindmap box overlaps across all 122 nodes (NODE_W = 192, NODE_H = 48)
+    // 7. Zero Mindmap box overlaps across all 133 nodes (NODE_W = 192, NODE_H = 48)
     const entries = Object.entries(MINDMAP_LAYOUT);
-    expect(entries.length).toBe(122);
+    expect(entries.length).toBe(133);
     for (let i = 0; i < entries.length; i++) {
       for (let j = i + 1; j < entries.length; j++) {
         const [idA, a] = entries[i];
@@ -883,12 +883,13 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
       expect(exp.formulas.length, `Experiment ${exp.id} must have >= 1 formula`).toBeGreaterThanOrEqual(1);
     }
 
-    // 2. Every non-only2D experiment has rich HD-3D (>= 8 parts); all 43 inherently 2D labs strictly lock only2D = true!
+    // 2. Every non-only2D experiment has rich HD-3D (>= 8 parts); all 48 inherently 2D labs strictly lock only2D = true!
     const expectedOnly2D = new Set([
       'found-magnet',
       'found-current',
       'found-circuit-2d',
       'found-optics-lens',
+      'found-ohm-water',
       'th-car-brake',
       'th-heat-pump',
       'th-greenhouse',
@@ -900,8 +901,7 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
       'ast-hohmann',
       'aero-airfoil',
       'aero-rto-brake',
-      // 28 new native 2D precision labs
-      'ef-looping',
+      // Native 2D precision labs
       'em-kirchhoff',
       'em-rlc-ac',
       'wave-fourier',
@@ -930,6 +930,10 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
       'cap-ev-powertrain',
       'cap-highspeed-train',
       'cap-car-highway',
+      'cap-powergrid',
+      'cap-rocket-orbit',
+      'cap-climate-albedo',
+      'cap-medical-imaging',
     ]);
     for (const exp of EXPERIMENTS) {
       const rt = createExperimentRuntime(exp.id);
@@ -1012,18 +1016,21 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     expect(hohMars.metrics.transferDays).toBeLessThan(266);
   });
 
-  it('Expansion modules, 7 Komplettsimulationen, compressible wind tunnel, 5 aircraft & EV CC-CV charging accuracy invariants', () => {
-    // 1. Exactly 7 Komplettsimulationen (Capstones), each linking >= 3 domains & using natural titles (zero "Kombi:" prefix!)
+  it('Expansion modules, 12 Komplettsimulationen, compressible wind tunnel, EV in-motion charging & 6 new Grundlagen-3D labs', () => {
+    // 1. Exactly 12 Komplettsimulationen (Capstones), each linking >= 3 domains & using natural titles (zero "Kombi:" prefix!)
     const capstones = EXPERIMENTS.filter(isCapstone);
-    expect(capstones.length).toBe(7);
+    expect(capstones.length).toBe(12);
     for (const c of capstones) {
       expect((c.linkedDomains?.length ?? 0)).toBeGreaterThanOrEqual(3);
       expect(c.shortTitle.startsWith('Kombi:')).toBe(false);
     }
 
-    // 2. Looping: frictionless minimum height is strictly 2.5 R!
+    // 2. Looping: now upgraded to HD-3D + 2D (>= 10 bodies) & frictionless minimum height is strictly 2.5 R!
     const loop = createExperimentRuntime('ef-looping');
-    expect(loop.snapshot({ startHeightR: 2.55, radiusM: 10, muRoll: 0, massKg: 400 }).metrics.loopOk).toBe(1);
+    const loopSnap = loop.snapshot({ startHeightR: 2.55, radiusM: 10, muRoll: 0, massKg: 400 });
+    expect(loopSnap.only2D).toBeFalsy();
+    expect(loopSnap.bodies.length).toBeGreaterThanOrEqual(10);
+    expect(loopSnap.metrics.loopOk).toBe(1);
     expect(loop.snapshot({ startHeightR: 2.35, radiusM: 10, muRoll: 0, massKg: 400 }).metrics.loopOk).toBe(0);
 
     // 3. RLC AC: at f = f0 = 1/(2*pi*sqrt(L*C)), Z == R and phi == 0°!
@@ -1134,5 +1141,109 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     const pSkid = { scenario: 'curve', surface: 'ice', vTargetKmh: 95, curveRadiusM: 80, bankDeg: 0 };
     carHw.reset(pSkid);
     expect(carHw.snapshot(pSkid).metrics.skidding).toBe(1);
+
+    // 16. EV In-Motion Inductive Charging (DWPT): road coils 55 kW while driving 110 km/h net-charges SoC upward!
+    const evDyn = createExperimentRuntime('cap-ev-powertrain');
+    const pDyn = { mode: 'dynamic', evModel: 'longrange400', speedKmh: 110, gradePct: 0, roadCoilKw: 55, socPct: 40, battTempC: 22 };
+    evDyn.reset(pDyn);
+    const dyn0 = evDyn.snapshot(pDyn);
+    expect(dyn0.metrics.pRoadIndKw).toBeGreaterThan(40);
+    for (let i = 0; i < 60; i++) evDyn.step(0.1, pDyn);
+    expect(evDyn.snapshot(pDyn).metrics.socPct).toBeGreaterThan(40.2);
+
+    // 17. 5 New Flagship Komplettsimulationen physics invariants
+    // 17a. Powergrid: 380 kV has < 1/8th line losses of 110 kV; Dunkelflaute without storage triggers blackout
+    const pg = createExperimentRuntime('cap-powergrid');
+    const pg380 = pg.snapshot({ solarMw: 240, windMw: 320, loadMw: 480, gridKv: 380, autoStorage: true });
+    const pg110 = pg.snapshot({ solarMw: 240, windMw: 320, loadMw: 480, gridKv: 110, autoStorage: true });
+    expect(pg380.metrics.pLossMw).toBeLessThan(pg110.metrics.pLossMw * 0.14);
+    const pDunkel = { solarMw: 10, windMw: 20, loadMw: 750, gridKv: 380, autoStorage: false };
+    pg.reset(pDunkel);
+    for (let i = 0; i < 90; i++) pg.step(0.08, pDunkel);
+    expect(pg.snapshot(pDunkel).metrics.blackout).toBe(1);
+
+    // 17b. Rocket-to-Orbit: climbs into stable LEO orbit (alt >= 150 km, v >= 7.3 km/s) & experiences real Max-Q
+    const ro = createExperimentRuntime('cap-rocket-orbit');
+    const pRo = { thrustKn: 7200, ispS: 315, turnRate: 1.0, throttleMaxQ: true };
+    ro.reset(pRo);
+    for (let i = 0; i < 420; i++) ro.step(0.08, pRo);
+    const roEnd = ro.snapshot(pRo);
+    expect(roEnd.metrics.orbitReached).toBe(1);
+    expect(roEnd.metrics.maxQKpa).toBeGreaterThan(10);
+
+    // 17c. Offshore Wind Turbine (HD-3D + 2D): obeys Betz limit (c_p <= 16/27) & cuts out safely at 27 m/s storm!
+    const wt = createExperimentRuntime('cap-wind-turbine');
+    const wtNorm = wt.snapshot({ windMs: 11, bladeRadiusM: 65, pitchDeg: 2 });
+    expect(wtNorm.bodies.length).toBeGreaterThanOrEqual(12);
+    expect(wtNorm.metrics.cp).toBeGreaterThan(0.35);
+    expect(wtNorm.metrics.cp).toBeLessThanOrEqual(16 / 27);
+    const wtStorm = wt.snapshot({ windMs: 27, bladeRadiusM: 65, pitchDeg: 2 });
+    expect(wtStorm.metrics.stormBrake).toBe(1);
+    expect(wtStorm.metrics.pElecMw).toBe(0);
+
+    // 17d. Climate-Albedo System: ice-albedo feedback amplifies warming & lowers planetary albedo at 780 ppm CO2!
+    const clOn = createExperimentRuntime('cap-climate-albedo');
+    const clOff = createExperimentRuntime('cap-climate-albedo');
+    const pClOn = { co2Ppm: 780, iceFeedback: true, solarMul: 1.0 };
+    const pClOff = { co2Ppm: 780, iceFeedback: false, solarMul: 1.0 };
+    clOn.reset(pClOn);
+    clOff.reset(pClOff);
+    for (let i = 0; i < 180; i++) {
+      clOn.step(0.08, pClOn);
+      clOff.step(0.08, pClOff);
+    }
+    expect(clOn.snapshot(pClOn).metrics.tempC).toBeGreaterThan(clOff.snapshot(pClOff).metrics.tempC + 0.5);
+    expect(clOn.snapshot(pClOn).metrics.albedo).toBeLessThan(clOff.snapshot(pClOff).metrics.albedo);
+
+    // 17e. Medical Imaging: MRI & Ultrasound are zero-dose (0 mSv), X-ray has positive dose & strong bone attenuation
+    const med = createExperimentRuntime('cap-medical-imaging');
+    expect(med.snapshot({ modality: 'mri', b0Tesla: 3.0 }).metrics.doseMsv).toBe(0);
+    expect(med.snapshot({ modality: 'ultrasound', freqMhz: 5 }).metrics.doseMsv).toBe(0);
+    const medX = med.snapshot({ modality: 'xray', kvPeak: 80 });
+    expect(medX.metrics.doseMsv).toBeGreaterThan(0);
+    expect(medX.metrics.boneAtten).toBeGreaterThan(0.5);
+
+    // 18. 6 New Grundlagen-/Verständnis-Simulationen (5 HD-3D + 1 2D)
+    // 18a. Forces 3D: 6 N @ 0° + 8 N @ 90° = exact 10 N resultant!
+    const ff = createExperimentRuntime('found-forces-3d').snapshot({ f1N: 6, ang1Deg: 0, f2N: 8, ang2Deg: 90, showEquilibrant: true });
+    expect(ff.bodies.length).toBeGreaterThanOrEqual(8);
+    expect(ff.metrics.fResN).toBeCloseTo(10.0, 3);
+
+    // 18b. Lever Torque 3D: 4 kg * 1.2 m == 6 kg * 0.8 m => exact equilibrium!
+    const fl = createExperimentRuntime('found-lever-torque').snapshot({ m1Kg: 4, r1M: 1.2, m2Kg: 6, r2M: 0.8 });
+    expect(fl.bodies.length).toBeGreaterThanOrEqual(10);
+    expect(fl.metrics.balanced).toBe(1);
+
+    // 18c. Energy Skate 3D: frictionless U-track conserves total mechanical energy!
+    const fs = createExperimentRuntime('found-energy-skate');
+    const pFs = { massKg: 60, startHeightM: 3.5, friction: 0, planet: 'earth' };
+    fs.reset(pFs);
+    for (let i = 0; i < 60; i++) fs.step(0.03, pFs);
+    const fsSnap = fs.snapshot(pFs);
+    expect(fsSnap.bodies.length).toBeGreaterThanOrEqual(14);
+    expect(fsSnap.metrics.ePotJ + fsSnap.metrics.eKinJ).toBeCloseTo(fsSnap.metrics.eTotJ, 0);
+
+    // 18d. Wave Basics 3D: c = lambda * f exact!
+    const fw = createExperimentRuntime('found-wave-basics').snapshot({ waveType: 'transverse', lambdaM: 2.5, freqHz: 1.6, ampM: 0.35 });
+    expect(fw.bodies.length).toBeGreaterThanOrEqual(25);
+    expect(fw.metrics.cMs).toBeCloseTo(4.0, 4);
+
+    // 18e. Heat Conduction 3D: copper conducts much faster than glass!
+    const fhCu = createExperimentRuntime('found-heat-conduction');
+    const fhGl = createExperimentRuntime('found-heat-conduction');
+    fhCu.reset({ material: 'copper', tHotC: 150, tColdC: 20 });
+    fhGl.reset({ material: 'glass', tHotC: 150, tColdC: 20 });
+    for (let i = 0; i < 80; i++) {
+      fhCu.step(0.05, { material: 'copper', tHotC: 150, tColdC: 20 });
+      fhGl.step(0.05, { material: 'glass', tHotC: 150, tColdC: 20 });
+    }
+    expect(fhCu.snapshot({ material: 'copper', tHotC: 150, tColdC: 20 }).metrics.midTempC).toBeGreaterThan(
+      fhGl.snapshot({ material: 'glass', tHotC: 150, tColdC: 20 }).metrics.midTempC + 20
+    );
+
+    // 18f. Ohm Water Analogy 2D: I = U / R exact!
+    const fo = createExperimentRuntime('found-ohm-water').snapshot({ voltageV: 12, resistanceOhm: 6 });
+    expect(fo.metrics.currentA).toBeCloseTo(2.0, 4);
+    expect(fo.metrics.powerW).toBeCloseTo(24.0, 4);
   });
 });

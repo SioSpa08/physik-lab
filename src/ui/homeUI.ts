@@ -1,5 +1,5 @@
 import { ACCENTS } from '../design/tokens';
-import { DOMAINS, EXPERIMENT_BY_ID, EXPERIMENTS, getExperimentsByDomain } from '../physics/curriculum/catalog';
+import { ALL_FORMULAS, DOMAINS, EXPERIMENT_BY_ID, EXPERIMENTS, getExperimentsByDomain } from '../physics/curriculum/catalog';
 import {
   inferGradeFromDomain,
   isAbiturRelevant,
@@ -103,6 +103,7 @@ export function renderHomeView(container: HTMLElement): void {
   const q = homeSearchQuery.trim().toLowerCase();
   const appCount = EXPERIMENTS.filter(isApplication).length;
   const capstoneCount = EXPERIMENTS.filter(isCapstone).length;
+  const foundCount = EXPERIMENTS.filter(isFoundation).length;
 
   const quickMatches = q
     ? EXPERIMENTS.filter((exp) => {
@@ -120,18 +121,20 @@ export function renderHomeView(container: HTMLElement): void {
           <div class="home-hero-major">
             <div class="home-hero-copy">
               <h1>Physik Lab</h1>
-              <p class="home-lead">Interaktive Experimente, Grundprinzipien und Komplettsimulationen</p>
+              <p class="home-lead">Interaktive 3D- &amp; 2D-Simulationen, Grundprinzipien, Komplettsysteme und Formelsammlung</p>
             </div>
             <div class="home-hero-bottom">
               <div class="home-quick-actions">
                 <input id="home-search-input" class="search-input home-search-input" type="search" placeholder="Experiment, Formel oder Anwendung suchen" value="${escapeAttr(homeSearchQuery)}" />
                 <button class="icon-btn primary" id="home-open-topics">Themen (${EXPERIMENTS.length})</button>
+                <button class="icon-btn" id="home-open-formulas">Formeln (${ALL_FORMULAS.length})</button>
                 <button class="icon-btn" id="home-open-mindmap">Mindmap</button>
               </div>
               <div class="home-hero-metrics">
                 <span>${DOMAINS.length} Fachbereiche</span>
                 <span>${EXPERIMENTS.length} Simulationen</span>
-                <span>${appCount} Anwendungen</span>
+                <span>${capstoneCount} Komplettsimulationen</span>
+                <span>${ALL_FORMULAS.length} Formeln</span>
                 <span>${PHYSICS_CONNECTORS.length} Verbindungen</span>
               </div>
             </div>
@@ -218,21 +221,27 @@ export function renderHomeView(container: HTMLElement): void {
         <footer class="home-phi-footer">
           <div class="home-mindmap-strip">
             <span class="home-mindmap-strip-text">
-              ${DOMAINS.length} Fachbereiche · ${PHYSICS_CONNECTORS.length} physikalische Verbindungen
-            </span>
-            <button class="text-link-btn" id="home-all-mindmap">Mindmap öffnen →</button>
-          </div>
-          <div class="home-mindmap-strip">
-            <span class="home-mindmap-strip-text">
               <span class="capstone-dot"></span> ${capstoneCount} Komplettsimulationen (Gesamtsysteme aus mehreren Fachbereichen)
             </span>
             <button class="text-link-btn" id="home-open-capstones">Komplettsimulationen →</button>
           </div>
           <div class="home-mindmap-strip">
             <span class="home-mindmap-strip-text">
-              <span class="app-dot"></span> ${appCount} Anwendungsbeispiele aus Technik &amp; Alltag
+              <span class="abi-dot"></span> ${ALL_FORMULAS.length} Formeln mit Erklärungen, Herleitungen, WTR-Rechner &amp; Konstanten
             </span>
-            <button class="text-link-btn" id="home-open-apps">Anwendungen →</button>
+            <button class="text-link-btn" id="home-footer-formulas">Formeln &amp; Wissen →</button>
+          </div>
+          <div class="home-mindmap-strip">
+            <span class="home-mindmap-strip-text">
+              <span class="app-dot"></span> ${foundCount} Grundprinzipien &amp; ${appCount} Anwendungsbeispiele aus Technik &amp; Alltag
+            </span>
+            <button class="text-link-btn" id="home-open-foundations">Grundprinzipien →</button>
+          </div>
+          <div class="home-mindmap-strip">
+            <span class="home-mindmap-strip-text">
+              ${DOMAINS.length} Fachbereiche · ${PHYSICS_CONNECTORS.length} physikalische Verbindungen
+            </span>
+            <button class="text-link-btn" id="home-all-mindmap">Mindmap öffnen →</button>
           </div>
         </footer>
       </div>
@@ -281,6 +290,22 @@ export function renderHomeView(container: HTMLElement): void {
   });
   container.querySelector('#home-open-mindmap')?.addEventListener('click', () => {
     store.update({ mode: 'mindmap' });
+  });
+  container.querySelector('#home-open-formulas')?.addEventListener('click', () => {
+    store.update({ mode: 'formula', formulaScope: 'all', formulaTab: 'explain' });
+  });
+  container.querySelector('#home-footer-formulas')?.addEventListener('click', () => {
+    store.update({ mode: 'formula', formulaScope: 'all', formulaTab: 'explain' });
+  });
+  container.querySelector('#home-open-foundations')?.addEventListener('click', () => {
+    store.update({
+      mode: 'topics',
+      domainFilter: 'all',
+      subtopicFilter: 'all',
+      gradeFilter: 'all',
+      relevanceFilter: 'foundation',
+      librarySearch: '',
+    });
   });
   container.querySelector('#home-all-mindmap')?.addEventListener('click', () => {
     store.update({ mode: 'mindmap' });

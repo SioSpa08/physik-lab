@@ -106,12 +106,14 @@ export interface AppState {
   teachQuizChoice: number | null;
   // 3D Sandbox / Experimentierwerkbank state
   sandbox: SandboxState;
-  // Formula Workbench state (WTR-oriented, non-CAS)
+  // Formula Workbench & Reference Compendium state
   selectedFormulaId: string;
   selectedSolveVar: string;
   formulaSearch: string;
   formulaDomainFilter: DomainId | 'all';
   formulaScope: 'topic' | 'all';
+  formulaTab: 'explain' | 'solve' | 'constants';
+  formulaAbiturOnly: boolean;
   // Legacy Abi Trainer state (kept for module compatibility)
   abiDomainFilter: DomainId | 'all';
   abiTask: AbiTask;
@@ -209,7 +211,9 @@ class AppStore {
       selectedSolveVar: defaultFormula?.variables[0]?.symbol ?? 'U_{\\text{y}}',
       formulaSearch: '',
       formulaDomainFilter: 'all',
-      formulaScope: 'topic',
+      formulaScope: 'all',
+      formulaTab: 'explain',
+      formulaAbiturOnly: false,
       abiDomainFilter: 'all',
       abiTask: generateAbiTask('all'),
       abiShowSolution: false,

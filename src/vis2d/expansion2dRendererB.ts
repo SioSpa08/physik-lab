@@ -2,6 +2,7 @@ import { ACCENTS } from '../design/tokens';
 import type { Expansion2DSpec } from '../physics/simulations/expansionTypes';
 import { drawMathText } from './canvasMath';
 import { renderExpansion2DA } from './expansion2dRendererA';
+import { renderExpansion2DC } from './expansion2dRendererC';
 import {
   drawEnergySankeyPanel,
   drawFlowStreamlines,
@@ -22,6 +23,7 @@ export function renderExpansion2D(
   t: Palette
 ): void {
   if (renderExpansion2DA(ctx, w, h, spec, t)) return;
+  if (renderExpansion2DC(ctx, w, h, spec, t)) return;
 
   const x0 = 24;
   const y0 = 78;
@@ -1190,12 +1192,12 @@ export function renderExpansion2D(
       const roadY = y0 + topH - 28;
 
       ctx.save();
-      if (d.mode === 'drive') {
+      if (d.mode === 'drive' || d.mode === 'dynamic') {
         const slopeRad = -Math.atan(d.gradePct / 100) * 1.4;
         ctx.translate(carCx, roadY);
         ctx.rotate(slopeRad);
         // Road surface + scrolling dashes
-        ctx.strokeStyle = t.borderStrong;
+        ctx.strokeStyle = d.mode === 'dynamic' ? ACCENTS.electric.hex : t.borderStrong;
         ctx.lineWidth = 2.2;
         ctx.beginPath();
         ctx.moveTo(-iw * 0.44, 0);
@@ -1210,6 +1212,29 @@ export function renderExpansion2D(
         ctx.lineTo(iw * 0.42, 6);
         ctx.stroke();
         ctx.setLineDash([]);
+
+        // DWPT Embedded Road Induction Coils & Resonant Magnetic Coupling Waves!
+        if (d.mode === 'dynamic') {
+          const padStep = 76;
+          const padOff = (d.time * d.speedKmh * 1.6) % padStep;
+          for (let px = -iw * 0.4; px <= iw * 0.4; px += padStep) {
+            const xPad = px - padOff;
+            const nearCar = Math.abs(xPad) < 62;
+            ctx.fillStyle = nearCar ? 'rgba(229, 160, 36, 0.72)' : 'rgba(76, 168, 224, 0.28)';
+            ctx.fillRect(xPad - 20, 2, 40, 6);
+            if (nearCar) {
+              // Pulsing upward induction field arcs coupling into underfloor EV battery!
+              for (let r = 1; r <= 3; r++) {
+                const ph = (d.time * 4 + r * 0.33) % 1;
+                ctx.strokeStyle = `rgba(146, 208, 80, ${0.85 * (1 - ph)})`;
+                ctx.lineWidth = 1.6;
+                ctx.beginPath();
+                ctx.arc(xPad, 2, 8 + ph * 20, Math.PI * 1.15, Math.PI * 1.85);
+                ctx.stroke();
+              }
+            }
+          }
+        }
 
         // Aerodynamic drag streamlines over vehicle roof
         const nSt = 4;
@@ -1306,8 +1331,8 @@ export function renderExpansion2D(
       ctx.lineWidth = 1;
       ctx.strokeRect(-44, -9, 88, 11);
 
-      // Rotating wheels (spinning in drive mode)
-      const wheelRot = d.mode === 'drive' ? d.time * d.speedKmh * 0.14 : 0;
+      // Rotating wheels (spinning in drive & dynamic modes)
+      const wheelRot = d.mode !== 'charge' ? d.time * d.speedKmh * 0.14 : 0;
       for (const wx of [-48, 48]) {
         ctx.fillStyle = '#0b0e12';
         ctx.strokeStyle = '#94a3b8';
@@ -1333,7 +1358,9 @@ export function renderExpansion2D(
         ctx,
         d.mode === 'charge'
           ? `${d.evLabel} · SoC ${d.socPct.toFixed(1).replace('.', ',')} % · ${d.uPackV.toFixed(0)} V · ${d.iChargeA.toFixed(0)} A (${d.battTempC.toFixed(0)} °C)`
-          : `${d.evLabel} · ${d.speedKmh} km/h · Steigung ${d.gradePct} % · SoC ${d.socPct.toFixed(0)} %`,
+          : d.mode === 'dynamic'
+            ? `Induktionsspur +${d.pRoadIndKw.toFixed(0)} kW @ ${d.speedKmh} km/h · SoC ${d.socPct.toFixed(1).replace('.', ',')} % (${d.pBattKw < 0 ? 'lädt netto!' : 'entlädt'})`
+            : `${d.evLabel} · ${d.speedKmh} km/h · Steigung ${d.gradePct} % · SoC ${d.socPct.toFixed(0)} %`,
         x0 + 14,
         y0 + 19,
         MONO_SM,
@@ -1341,8 +1368,20 @@ export function renderExpansion2D(
         'left'
       );
 
-      // BOTTOM SANKEY: Charge power breakdown OR Drive powertrain breakdown!
-      if (d.mode === 'charge') {
+      // BOTTOM SANKEY: Charge, Dynamic DWPT, or Drive breakdown!
+      if (d.mode === 'dynamic') {
+        const maxD = Math.max(40, d.pRoadIndKw * 1.15, d.pAeroKw + d.pRollKw + Math.abs(d.pClimbKw) + 12);
+        drawEnergySankeyPanel(ctx, x0, botY, iw, botH, t, {
+          title: `Induktive Fahrbahn-Bilanz (Spulen ${d.roadCoilKw} kW → Empfänger +${d.pRoadIndKw.toFixed(1).replace('.', ',')} kW)`,
+          totalLabel: d.pBattKw < 0 ? `Netto +${Math.abs(d.pBattKw).toFixed(1).replace('.', ',')} kW` : `Netto −${d.pBattKw.toFixed(1).replace('.', ',')} kW`,
+          items: [
+            { label: 'Induktionsspur übertragen P_Ind', value: d.pRoadIndKw, max: maxD, unit: 'kW', accent: 'motion' },
+            { label: d.pBattKw < 0 ? 'Netto-Akku-Zuladung während Fahrt' : 'Netto-Akku-Entnahme', value: Math.abs(d.pBattKw), max: maxD, unit: 'kW', accent: d.pBattKw < 0 ? 'electric' : 'lorentz' },
+            { label: 'Luftwiderstand P_Luft (∝ v³)', value: d.pAeroKw, max: maxD, unit: 'kW', accent: 'lorentz' },
+            { label: 'Roll-, Steigungs- & Koppelverluste', value: d.pRollKw + Math.max(0, d.pClimbKw) + d.pLossInvMotKw, max: maxD, unit: 'kW', accent: 'magnetic' },
+          ],
+        });
+      } else if (d.mode === 'charge') {
         const maxC = Math.max(40, d.chargerKw);
         drawEnergySankeyPanel(ctx, x0, botY, iw, botH, t, {
           title: `CC-CV-Ladebilanz (${d.socPct >= 80 ? 'CV-Abregelung aktiv' : 'CC-Schnellladephase'})`,

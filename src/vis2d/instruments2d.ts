@@ -252,33 +252,48 @@ export function drawEnergySankeyPanel(
     drawMathText(ctx, opts.totalLabel, x + w - 10, y + 18, MONO_XS, 9, 'right');
   }
   const n = Math.max(1, opts.items.length);
-  const top = y + 32;
-  const rowH = Math.min(34, (h - 40) / n);
+  const availH = Math.max(40, h - 30);
+  const rowH = Math.min(34, availH / n);
+  const compact = rowH < 26;
+  const top = y + (compact ? 27 : 31);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(x + 1, y + 1, Math.max(1, w - 2), Math.max(1, h - 2));
+  ctx.clip();
   for (let i = 0; i < opts.items.length; i++) {
     const it = opts.items[i];
     const ry = top + i * rowH;
     const col = ACCENTS[it.accent].hex;
     const frac = Math.max(0, Math.min(1, Math.abs(it.value) / Math.max(1e-6, it.max)));
-    ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, it.label, x + 10, ry + 10, MONO_XS, 9.5, 'left');
-    ctx.fillStyle = col;
-    drawMathText(
-      ctx,
-      `${it.value.toFixed(Math.abs(it.value) >= 100 ? 0 : 1).replace('.', ',')} ${it.unit}`,
-      x + w - 10,
-      ry + 10,
-      MONO_XS,
-      9.5,
-      'right'
-    );
-    const barX = x + 10;
-    const barW = w - 20;
-    const barY = ry + 15;
-    ctx.fillStyle = t.bgCanvas;
-    ctx.fillRect(barX, barY, barW, 8);
-    ctx.fillStyle = col;
-    ctx.fillRect(barX, barY, barW * frac, 8);
+    const valStr = `${it.value.toFixed(Math.abs(it.value) >= 100 ? 0 : 1).replace('.', ',')} ${it.unit}`;
+    if (compact) {
+      // Single-line compact Swiss gauge row: [Label] [████░░░] [Value] -> ZERO vertical overlap!
+      const cy = ry + rowH * 0.5;
+      const barX = x + Math.max(150, Math.min(250, w * 0.44));
+      const barW = Math.max(40, w - (barX - x) - 72);
+      ctx.fillStyle = t.textSecondary;
+      drawMathText(ctx, it.label, x + 10, cy + 3, MONO_XS, 8.8, 'left');
+      ctx.fillStyle = t.bgCanvas;
+      ctx.fillRect(barX, cy - 3.5, barW, 7);
+      ctx.fillStyle = col;
+      ctx.fillRect(barX, cy - 3.5, barW * frac, 7);
+      ctx.fillStyle = col;
+      drawMathText(ctx, valStr, x + w - 10, cy + 3, MONO_XS, 8.8, 'right');
+    } else {
+      ctx.fillStyle = t.textSecondary;
+      drawMathText(ctx, it.label, x + 10, ry + 10, MONO_XS, 9.5, 'left');
+      ctx.fillStyle = col;
+      drawMathText(ctx, valStr, x + w - 10, ry + 10, MONO_XS, 9.5, 'right');
+      const barX = x + 10;
+      const barW = Math.max(10, w - 20);
+      const barY = ry + 15;
+      ctx.fillStyle = t.bgCanvas;
+      ctx.fillRect(barX, barY, barW, 8);
+      ctx.fillStyle = col;
+      ctx.fillRect(barX, barY, barW * frac, 8);
+    }
   }
+  ctx.restore();
 }
 
 /**

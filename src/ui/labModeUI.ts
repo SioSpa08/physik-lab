@@ -66,6 +66,10 @@ const PROMINENT_MODE_KEYS = new Set([
   'evModel',
   'driveAction',
   'scenario',
+  'modality',
+  'waveType',
+  'planet',
+  'material',
 ]);
 
 /**

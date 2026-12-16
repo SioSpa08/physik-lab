@@ -143,6 +143,21 @@ import {
   createTransistorRuntime,
   createVenturiRuntime,
 } from './expansionFluidElecCapstoneEngine';
+import {
+  createCapClimateAlbedoRuntime,
+  createCapMedicalImagingRuntime,
+  createCapPowergridRuntime,
+  createCapRocketOrbitRuntime,
+  createCapWindTurbineRuntime,
+} from './flagshipCapstonesEngine';
+import {
+  createFoundEnergySkateRuntime,
+  createFoundForces3dRuntime,
+  createFoundHeatConductionRuntime,
+  createFoundLeverTorqueRuntime,
+  createFoundOhmWaterRuntime,
+  createFoundWaveBasicsRuntime,
+} from './foundations3dEngine';
 
 export const SIMULATION_FACTORIES: Record<string, () => ExperimentRuntime> = {
   // 0. EF Fundament
@@ -296,6 +311,19 @@ export const SIMULATION_FACTORIES: Record<string, () => ExperimentRuntime> = {
   'cap-ev-powertrain': createCapEvPowertrainRuntime,
   'cap-highspeed-train': createCapTrainRuntime,
   'cap-car-highway': createCapCarHighwayRuntime,
+  'cap-powergrid': createCapPowergridRuntime,
+  'cap-rocket-orbit': createCapRocketOrbitRuntime,
+  'cap-wind-turbine': createCapWindTurbineRuntime,
+  'cap-climate-albedo': createCapClimateAlbedoRuntime,
+  'cap-medical-imaging': createCapMedicalImagingRuntime,
+
+  // Verständnis- & Grundlagen-Simulationen (5 HD-3D + 1 2D)
+  'found-forces-3d': createFoundForces3dRuntime,
+  'found-lever-torque': createFoundLeverTorqueRuntime,
+  'found-energy-skate': createFoundEnergySkateRuntime,
+  'found-wave-basics': createFoundWaveBasicsRuntime,
+  'found-heat-conduction': createFoundHeatConductionRuntime,
+  'found-ohm-water': createFoundOhmWaterRuntime,
 };
 
 export function createExperimentRuntime(experimentId: string): ExperimentRuntime {

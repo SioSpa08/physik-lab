@@ -12,7 +12,7 @@ export type DomainId =
   | 'aero';
 export type GradeLevel = 'EF' | 'Q1' | 'Q2';
 export type ExperimentCategory = 'foundation' | 'experiment' | 'application' | 'career' | 'capstone';
-export type RelevanceFilter = 'all' | 'abi' | 'extension' | 'application' | 'capstone';
+export type RelevanceFilter = 'all' | 'abi' | 'foundation' | 'extension' | 'application' | 'capstone';
 
 export function inferGradeFromDomain(domain: DomainId): GradeLevel {
   if (domain === 'ef' || domain === 'thermo') return 'EF';

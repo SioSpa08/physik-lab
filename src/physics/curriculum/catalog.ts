@@ -4,6 +4,7 @@ import { EXPERIMENTS_EF_EM } from './catalogEF_EM';
 import { EXPERIMENTS_EXPANSION_CORE } from './catalogExpansionCore';
 import { EXPERIMENTS_EXPANSION_NEW } from './catalogExpansionNew';
 import { EXPERIMENTS_EXTENDED } from './catalogExtended';
+import { EXPERIMENTS_FLAGSHIP_FOUNDATIONS } from './catalogFlagshipFoundations';
 import { EXPERIMENTS_NEW_DOMAINS } from './catalogNewDomains';
 import { EXPERIMENTS_WAVE_QN } from './catalogWave_QN';
 
@@ -86,6 +87,7 @@ export const EXPERIMENTS: ExperimentSpec[] = [
   ...EXPERIMENTS_NEW_DOMAINS,
   ...EXPERIMENTS_EXPANSION_CORE,
   ...EXPERIMENTS_EXPANSION_NEW,
+  ...EXPERIMENTS_FLAGSHIP_FOUNDATIONS,
 ].sort((a, b) => DOMAIN_ORDER[a.domain] - DOMAIN_ORDER[b.domain]);
 
 export const EXPERIMENT_BY_ID: Record<string, ExperimentSpec> = Object.fromEntries(

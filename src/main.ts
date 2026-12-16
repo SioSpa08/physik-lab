@@ -61,7 +61,7 @@ function exportSnapshotCsv(snap: ExperimentSnapshot): void {
 }
 
 function isTopicWorkspaceMode(mode: AppMode): boolean {
-  return mode === 'lab' || mode === 'teach' || mode === 'formula' || mode === 'sandbox';
+  return mode === 'lab' || mode === 'teach' || mode === 'sandbox' || (mode === 'formula' && store.get().formulaScope === 'topic');
 }
 
 function bootstrap(): void {
@@ -85,6 +85,7 @@ function bootstrap(): void {
       <nav class="mode-nav" aria-label="Hauptnavigation">
         <button class="mode-btn" data-nav="home">Startseite</button>
         <button class="mode-btn" data-nav="topics">Themen</button>
+        <button class="mode-btn" data-nav="formula">Formeln</button>
         <button class="mode-btn" data-nav="mindmap">Mindmap</button>
       </nav>
 
@@ -576,9 +577,15 @@ function bootstrap(): void {
     document.documentElement.setAttribute('data-theme', s.theme);
     themeBtn.textContent = s.theme === 'obsidian' ? 'Obsidian' : 'Daylight';
 
-    // Topbar 3-item active highlight (Home | Themen | Mindmap)
+    // Topbar 4-item active highlight (Startseite | Themen | Formeln | Mindmap)
     const activeTopNav =
-      s.mode === 'home' ? 'home' : s.mode === 'mindmap' ? 'mindmap' : 'topics';
+      s.mode === 'home'
+        ? 'home'
+        : s.mode === 'mindmap'
+          ? 'mindmap'
+          : s.mode === 'formula' && s.formulaScope === 'all'
+            ? 'formula'
+            : 'topics';
     app.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       btn.classList.toggle('active', btn.dataset.nav === activeTopNav);
     });
@@ -714,11 +721,15 @@ function bootstrap(): void {
     }
   };
 
-  // Topbar 3-item bindings
+  // Topbar 4-item bindings
   app.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      const target = btn.dataset.nav as 'home' | 'topics' | 'mindmap';
-      store.update({ mode: target });
+      const target = btn.dataset.nav as 'home' | 'topics' | 'formula' | 'mindmap';
+      if (target === 'formula') {
+        store.update({ mode: 'formula', formulaScope: 'all' });
+      } else {
+        store.update({ mode: target });
+      }
     });
   });
 
