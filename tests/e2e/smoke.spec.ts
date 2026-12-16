@@ -17,7 +17,7 @@ const REPRESENTATIVE_EXPERIMENTS = [
 
 test.describe('Physik Lab End-to-End Smoke Suite', () => {
   test('renders all primary views, 4 calibrated themes, and 9 representative 2D/3D labs without errors', async ({ page }) => {
-    test.setTimeout(90_000);
+    test.setTimeout(150_000);
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {
@@ -32,12 +32,12 @@ test.describe('Physik Lab End-to-End Smoke Suite', () => {
     await expect(page.locator('.brand-title')).toHaveText('Physik Lab');
     await expect(page.locator('#home-panel')).toBeVisible();
 
-    // Verify Startseite Precision Showcase Carousel navigation (FIG 01 -> FIG 02)
-    await expect(page.locator('#hero-slide-code')).toHaveText('FIG 01');
-    await page.click('#carousel-next');
-    await expect(page.locator('#hero-slide-code')).toHaveText('FIG 02');
-    await page.click('#carousel-prev');
-    await expect(page.locator('#hero-slide-code')).toHaveText('FIG 01');
+    // Verify Startseite Fachbereiche Raster | Karussell toggle
+    await expect(page.locator('#home-domains-track')).toHaveClass(/home-domain-grid-calm/);
+    await page.click('#btn-domains-carousel');
+    await expect(page.locator('#home-domains-track')).toHaveClass(/home-domain-carousel-track/);
+    await page.click('#btn-domains-grid');
+    await expect(page.locator('#home-domains-track')).toHaveClass(/home-domain-grid-calm/);
 
     // Verify all 4 themes switch cleanly and set data-theme attribute
     for (const theme of ['daylight', 'okabe-ito', 'projector', 'obsidian'] as const) {

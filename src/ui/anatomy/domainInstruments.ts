@@ -443,37 +443,37 @@ function buildDomainInstrumentBody(domain: DomainId): string {
       break;
     }
     case 'thermo': {
-      // Thermodynamik & Klima: Isometric Piston-Cylinder Calorimeter + Bourdon Pressure Gauge
-      out.push(S(k.cylinder(-16, 0, 18, 0, 24, P, 36, 0.6), { tone: 'mid' }));
-      out.push(L(k.ring(-16, 0, 15.5, 24, P, 32), { tone: 'lo' }));
-      // Sliding piston head + top handle knob (lit!)
-      out.push(S(k.cylinder(-16, 0, 14.5, 22, 6, P, 32, 0.4), { tone: 'hi', lit: true }));
-      out.push(S(k.cylinder(-16, 0, 3.2, 28, 12, P, 16), { tone: 'hi', crease: 'none' }));
-      out.push(S(k.cylinder(-16, 0, 7.5, 40, 3.5, P, 24), { tone: 'hi' }));
-      out.push(L(k.knurl(-16, 0, 7.5, 40, 43.5, 24, P), { tone: 'lo' }));
+      // Thermodynamik & Klima: Isometric Piston-Cylinder Calorimeter + Glowing Heater + Bourdon Gauge
+      out.push(S(k.slabOf({ x: -34, y: -16, w: 36, d: 32, r: 3 }, 0, 5, P, 3, 0.5), { tone: 'mid' }));
+      out.push(S(k.cylinder(-16, 0, 17, 5, 22, P, 36, 0.5), { tone: 'mid' }));
+      out.push(L(k.ring(-16, 0, 14.5, 27, P, 32), { tone: 'lo' }));
+      // Glowing heater coil ring under cylinder
+      out.push(L(k.ring(-16, 0, 18.5, 5.2, P, 32), { tone: 'red', flow: true }));
+      // Elevated sliding piston head + rod + knurled knob (lit!)
+      out.push(S(k.cylinder(-16, 0, 14, 24, 6, P, 32, 0.4), { tone: 'hi', lit: true }));
+      out.push(S(k.cylinder(-16, 0, 3.2, 30, 11, P, 16), { tone: 'hi', crease: 'none' }));
+      out.push(S(k.cylinder(-16, 0, 8, 41, 3.5, P, 24), { tone: 'hi' }));
+      out.push(L(k.knurl(-16, 0, 8, 41, 44.5, 24, P), { tone: 'lo' }));
       // Side Bourdon pressure gauge connected via copper tube
-      out.push(S(k.cylinder(30, 6, 14, 0, 13, P, 32, 0.5), { tone: 'hi' }));
-      const gTicks = k.radialTicks(30, 6, 11.5, 16, 4, 13, [1.2, 2.4], P, -1.3, 2.6);
+      out.push(S(k.cylinder(30, 6, 15, 0, 14, P, 32, 0.5), { tone: 'hi' }));
+      const gTicks = k.radialTicks(30, 6, 12.2, 16, 4, 14, [1.2, 2.5], P, -1.3, 2.6);
       out.push(L(gTicks.minor, { tone: 'lo' }), L(gTicks.major, { tone: 'hi' }));
-      out.push(L(k.lineOnTop([30, 6], [38, 1], 13.2, P), { tone: 'red' }));
-      out.push(W(at([2, 2, 10]), at([17, 6, 8]), { tone: 'red', flow: true }));
+      out.push(L(k.lineOnTop([30, 6], [39, 1], 14.2, P), { tone: 'red' }));
+      out.push(W(at([1, 2, 12]), at([16, 6, 9]), { tone: 'red', flow: true }));
       break;
     }
     case 'astro': {
-      // Astrophysik & Raumfahrt: Isometric Brass Orrery & Kepler Orbital Ring
-      out.push(S(k.cylinder(0, 0, 24, 0, 6, P, 40, 0.6), { tone: 'mid' }));
-      const orbTicks = k.radialTicks(0, 0, 22, 24, 4, 6, [1.2, 2.5], P);
-      out.push(L(orbTicks.minor, { tone: 'lo' }), L(orbTicks.major, { tone: 'mid' }));
-      // Outer brass orbital track
-      out.push(L(k.ring(0, 0, 34, 20, P, 44), { tone: 'blue', flow: true }));
-      out.push(L(k.ring(-6, 0, 22, 20, P, 36), { tone: 'lo', dashed: true }));
-      // Central sun pedestal & lit star core
-      out.push(S(k.cylinder(-6, 0, 3.4, 6, 14, P, 18), { tone: 'mid', crease: 'none' }));
-      out.push(S(k.cylinder(-6, 0, 8.5, 20, 8, P, 28, 0.6), { tone: 'hi', lit: true }));
-      // Orbiting planet on brass cantilever arm
-      out.push(L(k.segment([-6, 0, 20], [28, -14, 20], P), { tone: 'mid' }));
-      out.push(S(k.cylinder(28, -14, 4.8, 18, 5, P, 20), { tone: 'hi' }));
-      out.push(D([at([28, -14, 23.5])], { size: 1.5, tone: 'hi', pulse: true }));
+      // Astrophysik & Raumfahrt: Isometric Equatorial Fork-Mount Telescope aimed at Ringed Planet
+      out.push(S(k.cylinder(-22, 6, 14, 0, 5, P, 32, 0.5), { tone: 'mid' }));
+      out.push(S(k.slabOf({ x: -30, y: -2, w: 16, d: 16, r: 2 }, 5, 16, P, 3, 0.4), { tone: 'mid' }));
+      // Angled optical telescope tube & brass dew shield pointing upper-right
+      out.push(S(k.slabOf({ x: -24, y: -5, w: 42, d: 10, r: 4 }, 19, 10, P, 3, 0.4), { tone: 'hi', lit: true }));
+      out.push(L(k.segment([-24, 0, 24], [18, 0, 24], P), { tone: 'lo' }));
+      out.push(L(k.segment([18, 0, 24], [38, -14, 34], P), { tone: 'blue', dashed: true }));
+      // Ringed target planet & orbital arc on upper right
+      out.push(L(k.ring(36, -12, 18, 32, P, 36), { tone: 'blue', flow: true }));
+      out.push(S(k.cylinder(36, -12, 7.5, 29, 7, P, 24, 0.5), { tone: 'hi', lit: true }));
+      out.push(D([at([36, -12, 36.5])], { size: 1.5, tone: 'hi', pulse: true }));
       break;
     }
     case 'aero': {

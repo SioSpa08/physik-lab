@@ -102,9 +102,12 @@ export async function loadHeroModel(modelFile: string, glassNodeNames: string[] 
               mat.depthWrite = false;
               mat.color.setHex(0xd8e4ee);
             } else if (!isEmissive) {
+              mat.normalMap = null;
+              mat.bumpMap = null;
               mat.envMapIntensity = 1.45;
               mat.metalness = Math.min(mat.metalness, 0.78);
               mat.roughness = Math.max(mat.roughness, 0.24);
+              mat.needsUpdate = true;
             }
           }
         }

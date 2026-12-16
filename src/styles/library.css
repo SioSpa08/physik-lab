@@ -2369,6 +2369,26 @@ math-field {
   white-space: nowrap;
 }
 
+.home-band-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.home-domain-carousel-track {
+  display: flex;
+  gap: 14px;
+  padding: var(--fib-4) var(--fib-5);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: thin;
+}
+
+.home-domain-carousel-track .domain-card-calm {
+  flex: 0 0 320px;
+  scroll-snap-align: start;
+}
+
 /* Domain Cards Anatomy Bench Stage */
 .domain-card-anatomy {
   overflow: hidden;
@@ -2385,7 +2405,8 @@ math-field {
 
 .domain-anatomy-stage {
   position: relative;
-  padding: 14px 14px 8px;
+  padding: 16px 14px 10px;
+  min-height: 148px;
   background: var(--anatomy-card);
   border-bottom: 1px solid var(--border-hairline);
   border-top: 2px solid var(--dom-accent, var(--border-strong));

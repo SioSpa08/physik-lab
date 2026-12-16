@@ -34,6 +34,7 @@ export const HERO_REGISTRY: Record<string, HeroAssetSpec> = {
       'crt-pol-',
       'crt-iso-',
       'crt-screen-',
+      'crt-equip-',
     ],
   },
   'em-fadenstrahl': {
