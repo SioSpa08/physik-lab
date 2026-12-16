@@ -6,32 +6,36 @@
 
 :root,
 [data-theme='obsidian'] {
-  --bg-canvas: #0a0a0b;
-  --bg-surface: #111113;
-  --bg-elevated: #18181b;
-  --bg-recessed: #0d0d0f;
-  --bg-hover: #1e1e22;
-  --bg-panel-overlay: rgba(17, 17, 19, 0.94);
-  --bg-pin: rgba(10, 10, 11, 0.88);
+  --font-sans: 'IBM Plex Sans', 'Helvetica Neue', Helvetica, Arial, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --anatomy-ease: cubic-bezier(0.32, 0.72, 0, 1);
+
+  --bg-canvas: #0b0b0b;
+  --bg-surface: #131313;
+  --bg-elevated: #1b1b1b;
+  --bg-recessed: #0f0f0f;
+  --bg-hover: #222222;
+  --bg-panel-overlay: rgba(19, 19, 19, 0.95);
+  --bg-pin: rgba(11, 11, 11, 0.9);
   --bg-success-tint: rgba(46, 184, 134, 0.14);
   --bg-error-tint: rgba(224, 82, 99, 0.14);
   --bg-selection: rgba(255, 255, 255, 0.16);
   --bg-modal-backdrop: rgba(0, 0, 0, 0.65);
-  --border-hairline: #252320;
-  --border-strong: #3c3832;
-  --text-primary: #efece6;
-  --text-secondary: #aba69c;
-  --text-muted: #8b867d;
-  --accent-ui: #efece6;
-  --accent-ui-ink: #0a0a0b;
-  --accent-rule: #d5cfc4;
+  --border-hairline: #2a2a2a;
+  --border-strong: #3e3e3e;
+  --text-primary: #e6e6e6;
+  --text-secondary: #a3a3a3;
+  --text-muted: #858585;
+  --accent-ui: #e6e6e6;
+  --accent-ui-ink: #0b0b0b;
+  --accent-rule: #d4d4d4;
   --accent-brass: #c29a52;
-  --slider-track: #292724;
-  --slider-thumb: #efece6;
+  --slider-track: #2a2a2a;
+  --slider-thumb: #e6e6e6;
 
-  --radius-xs: 2px;
-  --radius-sm: 3px;
-  --radius-md: 4px;
+  --radius-xs: 0px;
+  --radius-sm: 0px;
+  --radius-md: 0px;
 
   /* Golden Ratio (φ = 1.618) & Fibonacci Spatial Rhythm Scale */
   --phi: 1.618;
@@ -54,32 +58,32 @@
   --accent-neutral: #949ba6;
 
   /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Obsidian) */
-  --anatomy-card: #111317;
-  --anatomy-text: #a4abb8;
-  --anatomy-strong: #eceff4;
-  --anatomy-muted: #8e98aa;
-  --anatomy-paper: #111317;
-  --anatomy-face: #1b1e25;
-  --anatomy-top: #1d2129;
-  --anatomy-shade-0: #0d0f13;
-  --anatomy-shade-1: #111419;
-  --anatomy-shade-2: #161920;
-  --anatomy-shade-3: #1b1f27;
-  --anatomy-lit-top: #282e39;
-  --anatomy-lit-shade: #1e232c;
-  --anatomy-hi: #d6dbe4;
-  --anatomy-mid: #6e7787;
-  --anatomy-lo: #3e4552;
-  --anatomy-faint: #272c36;
+  --anatomy-card: #131313;
+  --anatomy-text: #a3a3a3;
+  --anatomy-strong: #e6e6e6;
+  --anatomy-muted: #858585;
+  --anatomy-paper: #131313;
+  --anatomy-face: #1b1b1b;
+  --anatomy-top: #1c1c1c;
+  --anatomy-shade-0: #0f0f0f;
+  --anatomy-shade-1: #121212;
+  --anatomy-shade-2: #151515;
+  --anatomy-shade-3: #181818;
+  --anatomy-lit-top: #262626;
+  --anatomy-lit-shade: #1d1d1d;
+  --anatomy-hi: #d4d4d4;
+  --anatomy-mid: #6a6a6a;
+  --anatomy-lo: #3e3e3e;
+  --anatomy-faint: #2a2a2a;
   --anatomy-lit: #ffffff;
-  --anatomy-halo: #040507;
-  --anatomy-halo-opacity: 0.85;
-  --anatomy-dot: #e6ebf2;
+  --anatomy-halo: #050505;
+  --anatomy-halo-opacity: 0.9;
+  --anatomy-dot: #e6e6e6;
   --anatomy-red: #e05263;
   --anatomy-green: #2eb886;
   --anatomy-blue: #4ca8e0;
   --anatomy-weight: 0.65px;
-  --anatomy-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  --anatomy-mono: var(--font-mono);
 
   /* Print-PDF (DIN A4) & Offline QR paper tokens */
   --qr-paper: #ffffff;
@@ -93,27 +97,27 @@
 }
 
 [data-theme='daylight'] {
-  --bg-canvas: #f4f4f1;
-  --bg-surface: #fcfbf9;
-  --bg-elevated: #ecece7;
-  --bg-recessed: #f0f0eb;
-  --bg-hover: #e2e2db;
-  --bg-panel-overlay: rgba(252, 251, 249, 0.95);
-  --bg-pin: rgba(252, 251, 249, 0.94);
+  --bg-canvas: #f2f2ef;
+  --bg-surface: #fbfbfa;
+  --bg-elevated: #ffffff;
+  --bg-recessed: #ededea;
+  --bg-hover: #e4e4df;
+  --bg-panel-overlay: rgba(251, 251, 250, 0.96);
+  --bg-pin: rgba(251, 251, 250, 0.95);
   --bg-success-tint: rgba(46, 184, 134, 0.14);
   --bg-error-tint: rgba(224, 82, 99, 0.14);
-  --bg-selection: rgba(22, 24, 28, 0.12);
-  --bg-modal-backdrop: rgba(22, 24, 28, 0.45);
-  --border-hairline: #dadad3;
-  --border-strong: #b6b6ac;
-  --text-primary: #16181c;
-  --text-secondary: #434852;
-  --text-muted: #555b66;
-  --accent-ui: #16181c;
-  --accent-ui-ink: #fcfbf9;
-  --accent-rule: #16181c;
-  --slider-track: #cfcfc7;
-  --slider-thumb: #16181c;
+  --bg-selection: rgba(24, 24, 26, 0.12);
+  --bg-modal-backdrop: rgba(24, 24, 26, 0.45);
+  --border-hairline: #d4d4d6;
+  --border-strong: #b4b4b8;
+  --text-primary: #18181a;
+  --text-secondary: #57575a;
+  --text-muted: #68686d;
+  --accent-ui: #18181a;
+  --accent-ui-ink: #fbfbfa;
+  --accent-rule: #18181a;
+  --slider-track: #cfcfc9;
+  --slider-thumb: #18181a;
 
   /* Anatomy Isometric Four-Tone Solid Instrument Tokens (Daylight Paper) */
   --anatomy-card: #fbfbfa;
@@ -289,7 +293,7 @@ body {
   height: 100%;
   background: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'IBM Plex Sans', -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, sans-serif;
+  font-family: var(--font-sans);
   font-size: 13px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -298,7 +302,7 @@ body {
 }
 
 .mono {
-  font-family: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 

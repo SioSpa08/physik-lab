@@ -324,8 +324,8 @@
     "file": "ice3_complete.glb",
     "experimentId": "cap-highspeed-train",
     "phase": 5,
-    "triangles": 22720,
-    "sizeBytes": 189300,
+    "triangles": 23488,
+    "sizeBytes": 199200,
     "nodes": [
       "ICE_Trackbed_Slab",
       "ICE_Sleepers_Loop",
@@ -374,6 +374,67 @@
       "docs/blender-renders/ice3_overview.png",
       "docs/blender-renders/ice3_bogie_brake_macro.png",
       "docs/blender-renders/ice3_daylight_overview.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "xray_tube.glb",
+    "experimentId": "q-xray",
+    "phase": 5,
+    "triangles": 9660,
+    "sizeBytes": 263468,
+    "nodes": [
+      "XR_Base",
+      "XR_Stand_Left",
+      "XR_Stand_Right",
+      "XR_Glass_Envelope",
+      "XR_Cathode_Cup",
+      "XR_Filament_Helix",
+      "XR_Anode_Target",
+      "XR_Lead_Collimator"
+    ],
+    "materials": [
+      "Mat_Brushed_Copper",
+      "Mat_Stainless_Chrome",
+      "Mat_Bakelite_Dark",
+      "Mat_Aged_Brass",
+      "Mat_Terminal_Red",
+      "Mat_Terminal_Blue",
+      "Mat_Graphite_Steel",
+      "Mat_Tungsten_Hot",
+      "Mat_Borosilicate_Glass",
+      "Mat_Cast_Iron",
+      "Mat_Porcelain_White"
+    ],
+    "previews": [
+      "docs/blender-renders/bonus_xray_tube.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "tokamak_fusion.glb",
+    "experimentId": "nuc-fusion",
+    "phase": 5,
+    "triangles": 6860,
+    "sizeBytes": 169220,
+    "nodes": [
+      "TOK_Base",
+      "TOK_Central_Solenoid",
+      "TOK_Vacuum_Vessel",
+      "TOK_TF_Coils",
+      "TOK_PF_Coils",
+      "TOK_Plasma_Torus"
+    ],
+    "materials": [
+      "Mat_Cast_Iron",
+      "Mat_Copper_Winding",
+      "Mat_Aged_Brass",
+      "Mat_Tokamak_Plasma",
+      "Mat_Brushed_Copper",
+      "Mat_Stainless_Chrome"
+    ],
+    "previews": [
+      "docs/blender-renders/bonus_tokamak_fusion.png"
     ],
     "verified": true
   }

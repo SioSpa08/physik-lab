@@ -86,7 +86,7 @@
   border-right: 1px solid var(--border-hairline);
   background: transparent;
   color: var(--text-secondary);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 500;
   padding: 4px 7px;
@@ -111,7 +111,7 @@
 }
 
 .zoom-pct {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   color: var(--text-secondary);
   padding: 0 5px;
@@ -285,7 +285,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 3px 9px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   color: var(--text-secondary);
   border-bottom: 1px solid var(--border-hairline);
@@ -496,7 +496,7 @@
 }
 
 .telemetry-val {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
   color: var(--text-primary);
@@ -531,7 +531,7 @@
 }
 
 .active-config-tag {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
   color: var(--text-muted);
@@ -649,7 +649,7 @@
 }
 
 .preset-strip-label {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   color: var(--text-muted);
   margin-right: 2px;
@@ -678,7 +678,7 @@
 }
 
 .param-value {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-primary);
   white-space: nowrap;
@@ -759,7 +759,7 @@ select.lab-select {
 }
 
 .understand-topic-tag {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-muted);
 }
@@ -888,7 +888,7 @@ select.lab-select {
 }
 
 .badge {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
   padding: 2px 6px;
@@ -956,7 +956,7 @@ select.lab-select {
   border-radius: var(--radius-xs);
   background: var(--bg-recessed);
   border: 1px solid var(--border-hairline);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   display: grid;
   place-items: center;
@@ -1060,13 +1060,13 @@ select.lab-select {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   color: var(--text-secondary);
 }
 
 .meter-unit-readout {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 16px;
   font-weight: 600;
   color: var(--text-primary);
@@ -1104,7 +1104,7 @@ select.lab-select {
   border: 1px solid var(--border-hairline);
   background: var(--bg-recessed);
   color: var(--text-muted);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 500;
   padding: 5px 3px;
@@ -1422,7 +1422,7 @@ select.lab-select {
 }
 
 .stage-mode-label {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-muted);
   white-space: nowrap;
@@ -1486,7 +1486,7 @@ select.lab-select {
   background: var(--bg-panel-overlay);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--text-primary);
   pointer-events: none;
@@ -1644,7 +1644,7 @@ select.lab-select {
 }
 
 .measure-fit-summary strong {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--text-primary);
 }
@@ -1659,7 +1659,7 @@ select.lab-select {
 .measure-table {
   width: 100%;
   border-collapse: collapse;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
 }
 
@@ -1791,7 +1791,7 @@ select.lab-select {
 }
 
 .focus-slider-val {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-primary);
@@ -1903,7 +1903,7 @@ select.lab-select {
 }
 
 .capstone-domain-chip {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   padding: 2px 6px;
   background: var(--bg-elevated);
@@ -1977,7 +1977,7 @@ select.lab-select {
   border: 1px dashed transparent;
   border-radius: var(--radius-xs);
   color: var(--text-primary);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   font-size: 11.5px;
   font-weight: 600;
@@ -1999,7 +1999,7 @@ select.lab-select {
   color: var(--text-primary);
   border: 1px solid var(--accent-ui);
   border-radius: var(--radius-xs);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   text-align: right;
   outline: none;
@@ -2021,7 +2021,7 @@ select.lab-select {
 }
 
 .stage-scale-bar-label {
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 600;
   color: var(--text-primary);
@@ -2076,7 +2076,7 @@ select.lab-select {
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-xs);
-  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 

@@ -305,6 +305,27 @@ export class GraphCanvas {
       return;
     }
 
+    // Subtle millimeter sub-gridlines (20 subdivisions, skipping major 5er ticks)
+    ctx.save();
+    ctx.strokeStyle = t.borderHairline;
+    ctx.globalAlpha = 0.26;
+    ctx.lineWidth = 0.75;
+    for (let i = 1; i < 20; i++) {
+      if (i % 5 === 0) continue;
+      const ySub = Math.round(padT + (i / 20) * plotH) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(padL, ySub);
+      ctx.lineTo(padL + plotW, ySub);
+      ctx.stroke();
+
+      const xSub = Math.round(padL + (i / 20) * plotW) + 0.5;
+      ctx.beginPath();
+      ctx.moveTo(xSub, padT);
+      ctx.lineTo(xSub, padT + plotH);
+      ctx.stroke();
+    }
+    ctx.restore();
+
     // Subtle grid hairlines
     ctx.strokeStyle = t.borderHairline;
     ctx.lineWidth = 1;
@@ -396,10 +417,27 @@ export class GraphCanvas {
     }
 
     // Series curves + live point indicator marker
-    for (const s of plot.series) {
-      if (s.points.length < 2) continue;
+    plot.series.forEach((s, seriesIdx) => {
+      if (s.points.length < 2) return;
       const col = getAccentHex(s.accent, this.theme);
       const dash = getAccentDashPattern(s.accent, this.theme);
+
+      if (seriesIdx === 0) {
+        const baseY = Math.max(padT, Math.min(padT + plotH, mapY(0)));
+        ctx.save();
+        ctx.fillStyle = col;
+        ctx.globalAlpha = 0.07;
+        ctx.beginPath();
+        ctx.moveTo(mapX(s.points[0][0]), baseY);
+        for (let i = 0; i < s.points.length; i++) {
+          ctx.lineTo(mapX(s.points[i][0]), mapY(s.points[i][1]));
+        }
+        ctx.lineTo(mapX(s.points[s.points.length - 1][0]), baseY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+
       ctx.strokeStyle = col;
       ctx.lineWidth = 1.85 * metrics.lineWidthMul;
       ctx.lineJoin = 'round';
@@ -434,6 +472,19 @@ export class GraphCanvas {
       if (markerPt) {
         const mx = mapX(markerPt[0]);
         const my = mapY(markerPt[1]);
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.32;
+        ctx.lineWidth = 0.9;
+        ctx.setLineDash([2, 3]);
+        ctx.beginPath();
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx, padT + plotH);
+        ctx.moveTo(mx, my);
+        ctx.lineTo(padL, my);
+        ctx.stroke();
+        ctx.restore();
+
         ctx.fillStyle = col;
         ctx.beginPath();
         ctx.arc(mx, my, 3.2 * Math.min(1.35, metrics.lineWidthMul), 0, Math.PI * 2);
@@ -442,7 +493,7 @@ export class GraphCanvas {
         ctx.lineWidth = 1.1;
         ctx.stroke();
       }
-    }
+    });
 
     // Tektronix Dual-Cursor A & B markers
     const drawProbeCursor = (xVal: number, tag: string, col: string) => {
@@ -605,10 +656,33 @@ export class GraphCanvas {
   }
 
   private fmtAxis(val: number): string {
-    if (Math.abs(val) >= 1000) return `${(val / 1000).toFixed(1).replace('.', ',')}k`;
-    if (Math.abs(val) >= 10) return val.toFixed(1).replace('.', ',');
-    if (Math.abs(val) >= 1) return val.toFixed(2).replace('.', ',');
-    if (Math.abs(val) < 1e-4) return '0';
+    if (val === 0 || Math.abs(val) < 1e-15) return '0';
+    const abs = Math.abs(val);
+    if (abs >= 1e4 || abs < 1e-2) {
+      const exp = Math.floor(Math.log10(abs));
+      const mant = val / 10 ** exp;
+      const supMap: Record<string, string> = {
+        '-': '⁻',
+        '0': '⁰',
+        '1': '¹',
+        '2': '²',
+        '3': '³',
+        '4': '⁴',
+        '5': '⁵',
+        '6': '⁶',
+        '7': '⁷',
+        '8': '⁸',
+        '9': '⁹',
+      };
+      const expStr = String(exp)
+        .split('')
+        .map((c) => supMap[c] ?? c)
+        .join('');
+      return `${mant.toFixed(1).replace('.', ',')}·10${expStr}`;
+    }
+    if (abs >= 100) return val.toFixed(0);
+    if (abs >= 10) return val.toFixed(1).replace('.', ',');
+    if (abs >= 1) return val.toFixed(2).replace('.', ',');
     return val.toFixed(3).replace('.', ',');
   }
 }
