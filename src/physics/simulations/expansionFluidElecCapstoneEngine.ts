@@ -1,3 +1,4 @@
+import { buildTrainVoxelMask, Lbm3DSolver, type TrainShapeId } from '../cfd/lbm3d';
 import { CONST } from '../constants';
 import { rk45Integrate } from '../integrators/rk45';
 import { createPlanckBuoyancySim } from './planck2dLab';
@@ -1842,6 +1843,11 @@ export function createCapTrainRuntime(): ExperimentRuntime {
   let railTempC = 22;
   let histV: Array<[number, number]> = [[0, 0]];
   let lastAction = 'accel';
+  const lbm = new Lbm3DSolver(28, 12, 12);
+  let lastMaskKey = '';
+  const boxRefSolver = new Lbm3DSolver(28, 12, 12, buildTrainVoxelMask(28, 12, 12, 'boxfront', true, false));
+  boxRefSolver.step(12, 0.08, 0);
+  const boxRefCp = boxRefSolver.sampleCpProfileX(50);
 
   const MAX_TRACT_N = 300_000; // 300 kN starting tractive effort (wheel-rail μ≈0.18 on driven axles)
 
@@ -1873,6 +1879,14 @@ export function createCapTrainRuntime(): ExperimentRuntime {
     const rawStyle = str(params, 'flowStyle', 'streamlines');
     const flowStyle: 'streamlines' | 'vortices' | 'dense' =
       rawStyle === 'vortices' || rawStyle === 'dense' ? rawStyle : 'streamlines';
+    const rawShape = str(params, 'trainShape', 'ice3');
+    const trainShape: TrainShapeId = rawShape === 'shinkansen' || rawShape === 'boxfront' ? rawShape : 'ice3';
+    const pantographOn = bool(params, 'pantographOn', true);
+    const tunnelOn = bool(params, 'tunnelOn', false);
+    const sidewindKmh = Math.max(0, Math.min(80, num(params, 'sidewindKmh', 0)));
+    const probeX = Math.max(0, Math.min(50, num(params, 'probeX', 6)));
+    const rawPlot = str(params, 'plotMode', 'cp');
+    const plotMode: 'cp' | 'drag' | 'vtrain' = rawPlot === 'drag' || rawPlot === 'vtrain' ? rawPlot : 'cp';
     const turbulence = Math.max(0, Math.min(22, num(params, 'turbulence', 6.5)));
     const rhoMap: Record<string, number> = { air: 1.225, water: 998, helium: 0.178, oil: 870, co2: 1.98 };
     const rhoRatio = Math.min(25, (rhoMap[fluidMedium] ?? 1.225) / 1.225);
@@ -1894,6 +1908,12 @@ export function createCapTrainRuntime(): ExperimentRuntime {
       showFlow,
       fluidMedium,
       flowStyle,
+      trainShape,
+      pantographOn,
+      tunnelOn,
+      sidewindKmh,
+      probeX,
+      plotMode,
       turbulence,
       rhoRatio,
       vCurveMaxKmh,
@@ -1988,6 +2008,17 @@ export function createCapTrainRuntime(): ExperimentRuntime {
       if (histV.length === 0 || t - histV[histV.length - 1][0] >= 0.4) {
         histV.push([t, vMs * 3.6]);
         if (histV.length > 180) histV.shift();
+      }
+      const maskKey = `${cfg.trainShape}|${cfg.pantographOn}|${cfg.tunnelOn}`;
+      if (maskKey !== lastMaskKey) {
+        lastMaskKey = maskKey;
+        lbm.setSolidMask(buildTrainVoxelMask(28, 12, 12, cfg.trainShape, cfg.pantographOn, cfg.tunnelOn));
+        lbm.reset(0.08, Math.atan2(cfg.sidewindKmh / 3.6, Math.max(10, vMs)));
+        lbm.step(8);
+      } else {
+        const uLat = Math.max(0.03, Math.min(0.12, (vMs + cfg.headwindKmh / 3.6) / 1000));
+        const beta = Math.atan2(cfg.sidewindKmh / 3.6, Math.max(10, vMs));
+        lbm.step(2, uLat, beta);
       }
     },
     snapshot(params): ExperimentSnapshot {
@@ -2182,6 +2213,73 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           : []),
       ];
 
+      const lbmForces = lbm.getForces(1.225 * cfg.rhoRatio, Math.max(5, vRelMs), 10.5);
+      const probe = lbm.sampleProbe(cfg.probeX / 50, 0.45, 0.5, Math.max(5, vRelMs));
+      const probeSceneX = 11.5 - (cfg.probeX / 50) * 34.0;
+      bodies.push({
+        id: 'pitot-probe',
+        kind: 'sphere',
+        position: [probeSceneX, 2.35, 0],
+        scale: [0.22, 0.22, 0.22],
+        material: 'glow:lorentz',
+        layer: 'measuring',
+      });
+      if (cfg.tunnelOn) {
+        bodies.push(
+          { id: 'tunnel-arch-top', kind: 'box', position: [-6.5, 5.95, 0], scale: [34, 0.18, 6.8], material: 'labGlass', layer: 'housing' },
+          { id: 'tunnel-wall-l', kind: 'box', position: [-6.5, 3.0, -3.4], scale: [34, 5.9, 0.16], material: 'labGlass', layer: 'housing' },
+          { id: 'tunnel-wall-r', kind: 'box', position: [-6.5, 3.0, 3.4], scale: [34, 5.9, 0.16], material: 'labGlass', layer: 'housing' },
+        );
+      }
+
+      const cpProfile = lbm.sampleCpProfileX(50);
+      const dragCurve: Array<[number, number]> = [];
+      for (let vk = 50; vk <= 360; vk += 15) {
+        const vm = vk / 3.6;
+        dragCurve.push([vk, (0.5 * 1.225 * cfg.rhoRatio * lbmForces.cw * 10.5 * vm * vm) / 1000]);
+      }
+
+      const activePlot: ExperimentSnapshot['plot'] =
+        cfg.plotMode === 'cp'
+          ? {
+              title: 'Druckbeiwert c_p(x) entlang der Zuglänge (3D-LBM)',
+              xLabel: 'Zuglänge x [m]',
+              yLabel: 'Druckbeiwert c_p',
+              xMin: 0,
+              xMax: 50,
+              yMin: -0.7,
+              yMax: 1.05,
+              cursorX: cfg.probeX,
+              series: [
+                { id: 'cp-active', label: `${cfg.trainShape.toUpperCase()} (aktiv)`, accent: 'motion', points: cpProfile },
+                { id: 'cp-box', label: 'Regionalzug (Kastenfront)', accent: 'lorentz', points: boxRefCp },
+              ],
+            }
+          : cfg.plotMode === 'drag'
+            ? {
+                title: 'Aerodynamischer Widerstand F_W(v) [kN]',
+                xLabel: 'Tempo v [km/h]',
+                yLabel: 'Widerstand F_W [kN]',
+                xMin: 50,
+                xMax: 360,
+                yMin: 0,
+                yMax: Math.max(80, dragCurve[dragCurve.length - 1][1] * 1.1),
+                cursorX: vKmh,
+                series: [{ id: 'fw-v', label: 'F_W(v) [kN]', accent: 'lorentz', points: dragCurve }],
+              }
+            : {
+                title: 'Geschwindigkeitsverlauf v(t) des ICE-3 [km/h]',
+                xLabel: 'Zeit t [s]',
+                yLabel: 'Tempo v [km/h]',
+                xMin: Math.max(0, t - 120),
+                xMax: Math.max(120, t),
+                yMin: 0,
+                yMax: 380,
+                series: [{ id: 'vtrain', label: 'v(t) [km/h]', accent: phase === 'brake' ? 'lorentz' : 'electric', points: histV }],
+              };
+
+      const strouhalHz = cfg.pantographOn ? (0.2 * vRelMs) / 0.12 : 0;
+
       return {
         experimentId: 'cap-highspeed-train',
         time: t,
@@ -2231,21 +2329,12 @@ export function createCapTrainRuntime(): ExperimentRuntime {
             : phase === 'brake'
               ? { label: `VOLLBREMSUNG: ${vKmh.toFixed(0)} km/h (${Math.abs(f.aMs2).toFixed(2).replace('.', ',')} m/s²)`, detail: `Wirbelstrom ${(f.fEddyN / 1000).toFixed(0)} kN · Rückspeisung ${Math.abs(f.pElectricMw).toFixed(1).replace('.', ',')} MW`, tone: 'warn' }
               : { label: `${vKmh.toFixed(0)} km/h · Oberleitung ${f.pElectricMw >= 0 ? '+' : ''}${f.pElectricMw.toFixed(1).replace('.', ',')} MW`, detail: `F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN · F_Roll = ${(f.fRollN / 1000).toFixed(1).replace('.', ',')} kN`, tone: 'ok' },
-        plot: {
-          title: 'Geschwindigkeitsverlauf v(t) des 450-t-ICE-3 [km/h]',
-          xLabel: 'Zeit t [s]',
-          yLabel: 'Tempo v [km/h]',
-          xMin: Math.max(0, t - 120),
-          xMax: Math.max(120, t),
-          yMin: 0,
-          yMax: 350,
-          series: [{ id: 'vtrain', label: 'v(t) [km/h]', accent: phase === 'brake' ? 'lorentz' : 'electric', points: histV }],
-        },
+        plot: activePlot,
         readouts: [
           { label: 'Tempo v', value: vKmh.toFixed(0), unit: 'km/h', accent: 'motion' },
-          { label: 'F_Luft (v²)', value: (f.fAeroN / 1000).toFixed(1).replace('.', ','), unit: 'kN', accent: 'lorentz' },
-          { label: 'P_Oberleit.', value: f.pElectricMw.toFixed(1).replace('.', ','), unit: 'MW', accent: 'electric' },
-          { label: 'v_Kurve,max', value: cfg.vCurveMaxKmh.toFixed(0), unit: 'km/h', accent: curveOverSpeed ? 'lorentz' : 'magnetic' },
+          { label: 'Widerstand F_W', value: (lbmForces.dragN / 1000).toFixed(1).replace('.', ','), unit: 'kN', accent: 'lorentz' },
+          { label: 'Pitot c_p', value: `${probe.cp >= 0 ? '+' : ''}${probe.cp.toFixed(2).replace('.', ',')}`, unit: `(${probe.speed.toFixed(0)} m/s)`, accent: 'electric' },
+          { label: 'Beiwert c_W', value: lbmForces.cw.toFixed(2).replace('.', ','), unit: cfg.pantographOn ? `Sr=${strouhalHz.toFixed(0)}Hz` : '', accent: 'magnetic' },
         ],
         causalStepIndex: phase === 'brake' ? 2 : 1,
         statusText: `ICE-3 (450 t): ${vKmh.toFixed(0)} km/h · F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN · F_Wirbel = ${(f.fEddyN / 1000).toFixed(0)} kN · Schiene ${railTempC.toFixed(0)} °C`,

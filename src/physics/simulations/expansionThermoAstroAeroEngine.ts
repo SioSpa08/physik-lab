@@ -1337,20 +1337,20 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         },
         { id: 'tf-inlet-lip', kind: 'torus', position: [-1.52, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [outerR * 0.94, outerR * 0.94, 0.55], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
         // Central shaft + nose spinner cone
-        { id: 'tf-shaft', kind: 'cylinder', position: [0.1, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.12, 3.1, 0.12], material: 'enamelSilver', layer: 'apparatus' },
-        { id: 'tf-spinner', kind: 'cone', position: [-1.55, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.24, 0.42, 0.24], material: 'bakeliteDark', layer: 'apparatus' },
+        { id: 'tf-shaft', kind: 'cylinder', position: [0.1, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.12, 3.1 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 3.8, 0.12], material: 'enamelSilver', layer: 'apparatus' },
+        { id: 'tf-spinner', kind: 'cone', position: [-1.55 - Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.95, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.24, 0.42, 0.24], material: 'bakeliteDark', layer: 'apparatus' },
         // Cold-air multi-stage compressor (blue-steel)
-        { id: 'tf-comp-1', kind: 'cylinder', position: [-0.62, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.46, 0.38, 0.46], material: 'enamelBlue', layer: 'apparatus' },
-        { id: 'tf-comp-2', kind: 'cylinder', position: [-0.15, cy, 0], rotation: [fanAngle * 1.6, 0, Math.PI / 2], scale: [0.38, 0.42, 0.38], material: 'accent:magnetic', layer: 'apparatus' },
+        { id: 'tf-comp-1', kind: 'cylinder', position: [-0.62 - Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.3, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.46, 0.38, 0.46], material: 'enamelBlue', layer: 'apparatus' },
+        { id: 'tf-comp-2', kind: 'cylinder', position: [-0.15 - Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 0.65, cy, 0], rotation: [fanAngle * 1.6, 0, Math.PI / 2], scale: [0.38, 0.42, 0.38], material: 'accent:magnetic', layer: 'apparatus' },
         // Annular Combustor on apparatus layer (visible even without micro layer) + glowing plasma flame ring
         { id: 'tf-combustor', kind: 'hollowCylinder', position: [0.42, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.44, 0.56, 0.44], material: 'tungstenHot', geo: { innerRadius: 0.52, cutaway: true }, layer: 'apparatus' },
         { id: 'tf-flame-ring', kind: 'torus', position: [0.42, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [0.32, 0.32, 0.42], material: 'glow:electric', layer: 'micro' },
         // High & Low pressure Turbine stages rotating in SAME direction as connected shaft!
-        { id: 'tf-turb-1', kind: 'cylinder', position: [0.95, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.42, 0.3, 0.42], material: 'tungstenWarm', layer: 'apparatus' },
-        { id: 'tf-turb-2', kind: 'cylinder', position: [1.32, cy, 0], rotation: [fanAngle, 0, Math.PI / 2], scale: [0.48, 0.28, 0.48], material: 'brushedCopper', layer: 'apparatus' },
+        { id: 'tf-turb-1', kind: 'cylinder', position: [0.95 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 0.65, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.42, 0.3, 0.42], material: 'tungstenWarm', layer: 'apparatus' },
+        { id: 'tf-turb-2', kind: 'cylinder', position: [1.32 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.3, cy, 0], rotation: [fanAngle, 0, Math.PI / 2], scale: [0.48, 0.28, 0.48], material: 'brushedCopper', layer: 'apparatus' },
         // Exhaust core nozzle & center plug
-        { id: 'tf-nozzle', kind: 'hollowCylinder', position: [1.75, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.42, 0.55, 0.42], material: 'darkSteel', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
-        { id: 'tf-plug', kind: 'cone', position: [2.05, cy, 0], rotation: [0, 0, -Math.PI / 2], scale: [0.22, 0.58, 0.22], material: 'ironCore', layer: 'apparatus' },
+        { id: 'tf-nozzle', kind: 'hollowCylinder', position: [1.75 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.95, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.42, 0.55, 0.42], material: 'darkSteel', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
+        { id: 'tf-plug', kind: 'cone', position: [2.05 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.95, cy, 0], rotation: [0, 0, -Math.PI / 2], scale: [0.22, 0.58, 0.22], material: 'ironCore', layer: 'apparatus' },
       ];
 
       // 8 rotating Titanium Fan Blades at inlet (x = -1.25) strictly inside inner radius (0.86 * outerR)

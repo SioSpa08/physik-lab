@@ -1546,8 +1546,23 @@ export const EXPERIMENTS_EXPANSION_CORE: ExperimentSpec[] = [
         ],
       },
       { key: 'bypassRatio', label: 'Nebenstromverhältnis BPR', unit: ':1', kind: 'range', min: 0.5, max: 12, step: 0.5, defaultValue: 8.5 },
+      { key: 'opr', label: 'Gesamtverdichtung $\\Pi_{\\text{OPR}}$', unit: '', kind: 'range', min: 8, max: 50, step: 1, defaultValue: 32 },
       { key: 'throttlePct', label: 'Schubhebel', unit: '%', kind: 'range', min: 25, max: 100, step: 5, defaultValue: 85 },
       { key: 'vInMs', label: 'Fluggeschwindigkeit $v_{\\text{e}}$', unit: 'm/s', kind: 'range', min: 0, max: 250, step: 10, defaultValue: 80 },
+      { key: 'altitudeKm', label: 'Flughöhe $h$ (ISA)', unit: 'km', kind: 'range', min: 0, max: 15, step: 0.5, defaultValue: 11 },
+      { key: 'explodePct', label: 'Explosions-Abstand', unit: '%', kind: 'range', min: 0, max: 100, step: 5, defaultValue: 0 },
+      {
+        key: 'plotView',
+        label: 'Graph-Modus',
+        unit: '',
+        kind: 'select',
+        defaultValue: 'tsfc',
+        options: [
+          { value: 'tsfc', label: 'TSFC vs. BPR' },
+          { value: 'stations', label: 'Stationen-Profil (p_t & T_t)' },
+          { value: 'ts', label: 'T-s-Diagramm (Joule-Prozess)' },
+        ],
+      },
     ],
     understand: {
       summary: 'Ein Strahltriebwerk erzeugt Schub nach dem Impulssatz $F = \\dot{m}(v_{\\text{a}} - v_{\\text{e}})$. Im Turbofan treibt die Turbine zusätzlich einen großen Front-Bläser (Fan) für den kalten Mantelstrom an.',

@@ -685,7 +685,7 @@ export function createInductionCooktopRuntime(): ExperimentRuntime {
       }
     },
     snapshot(params): ExperimentSnapshot {
-      const mode = str(params, 'mode', 'cooktop') as 'cooktop' | 'iceBrake';
+      const mode = 'cooktop' as const;
       const matKey = str(params, 'material', 'ferriteSteel');
       const freqKhz = num(params, 'freqKhz', 25);
       const powerLevel = num(params, 'powerLevel', 7);
@@ -972,7 +972,7 @@ export function createInductionCooktopRuntime(): ExperimentRuntime {
                 { label: 'Bremsleistung $P$', value: ((brakingForceKn * vMs) / 1000).toFixed(2), unit: 'MW', accent: 'forceEl' },
                 { label: 'Luftspalt', value: '7,0', unit: 'mm', accent: 'magnetic' },
               ],
-        causalStepIndex: mode === 'iceBrake' ? 3 : powerW > 600 ? 2 : powerW === 0 ? 0 : 1,
+        causalStepIndex: powerW > 600 ? 2 : powerW === 0 ? 0 : 1,
         statusText:
           mode === 'cooktop'
             ? powerW === 0

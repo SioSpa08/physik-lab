@@ -530,8 +530,16 @@ class AppStore {
   }
 
   public selectExperiment(expId: string, presetParams?: ParamValues, subTab?: TopicSubTab): void {
-    const spec = EXPERIMENT_BY_ID[expId];
+    const aliases: Record<string, string> = {
+      'th-car-brake': 'cap-car-highway',
+      'app-ice-brake': 'cap-highspeed-train',
+      'ast-rocket': 'cap-rocket-orbit',
+      'th-greenhouse': 'cap-climate-albedo',
+    };
+    const resolvedId = EXPERIMENT_BY_ID[expId] ? expId : (aliases[expId] ?? expId);
+    const spec = EXPERIMENT_BY_ID[resolvedId];
     if (!spec) return;
+    expId = resolvedId;
     const nextParams = presetParams
       ? {
           ...this.state.paramsByExp,
