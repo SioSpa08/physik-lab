@@ -451,6 +451,41 @@ export function createMagnusRuntime(): ExperimentRuntime {
         straightRef.push([-2.6 + f * 5.2, 0.28 + 4 * 1.15 * f * (1 - f), 0]);
       }
 
+      const magnusTrails: Trail3D[] = [
+        { id: 'mg-curve', points: traj3d, accent: 'lorentz', layer: 'trajectory' },
+        { id: 'mg-ref', points: straightRef, accent: 'neutral', layer: 'measuring' },
+      ];
+      const spinNorm = Math.max(-1, Math.min(1, c.spinRpm / 1800));
+      for (let i = 0; i < 8; i++) {
+        const zOff = -0.7 + (i / 7) * 1.4;
+        const pts: Vec3[] = [];
+        const coRot = zOff * spinNorm > 0;
+        for (let s = 0; s <= 16; s++) {
+          const x = ballX + 1.2 - (s / 16) * 2.4;
+          const dx = x - ballX;
+          const near = Math.exp(-(dx * dx) / 0.28);
+          const zDeflect = zOff + Math.sign(zOff || 1) * near * (coRot ? 0.12 : 0.26) - (dx < 0 ? spinNorm * 0.22 * (-dx) : 0);
+          pts.push([x, ballY + (i % 2 === 0 ? 0.08 : -0.08), zDeflect]);
+        }
+        magnusTrails.push({ id: `mg-stream-${i}`, points: pts, accent: coRot ? 'electron' : 'electric', layer: 'fieldVectors' });
+        for (let k = 0; k < 2; k++) {
+          const u = (t * (coRot ? 1.35 : 0.85) + i * 0.23 + k * 0.5) % 1;
+          const x = ballX + 1.2 - u * 2.4;
+          const dx = x - ballX;
+          const near = Math.exp(-(dx * dx) / 0.28);
+          const zDeflect = zOff + Math.sign(zOff || 1) * near * (coRot ? 0.12 : 0.26) - (dx < 0 ? spinNorm * 0.22 * (-dx) : 0);
+          bodies.push({
+            id: `mg-flow-${i}-${k}`,
+            kind: 'cylinder',
+            position: [x, ballY + (i % 2 === 0 ? 0.08 : -0.08), zDeflect],
+            rotation: [0, 0, Math.PI / 2],
+            scale: [0.018, 0.2, 0.018],
+            material: coRot ? 'glow:electron' : 'glow:electric',
+            layer: 'fieldVectors',
+          });
+        }
+      }
+
       return {
         experimentId: 'fluid-magnus',
         time: t,
@@ -460,10 +495,7 @@ export function createMagnusRuntime(): ExperimentRuntime {
           { id: 'vec-mg-w', origin: [ballX, ballY, ballZ], dir: [0, c.spinRpm >= 0 ? 1 : -1, 0], length: Math.max(0.2, Math.abs(c.spinRpm) / 1800 * 0.9), accent: 'magnetic', label: '\\vec{\\omega}', layer: 'kinematicVectors' },
           { id: 'vec-mg-fm', origin: [ballX, ballY, ballZ], dir: [0, 0, c.fMagnusN >= 0 ? 1 : -1], length: Math.max(0.15, Math.abs(c.fMagnusN) * 0.28), accent: 'lorentz', label: '\\vec{F}_{\\text{Magnus}}', layer: 'forceVectors', formula: '\\vec{F}_{\\text{M}} \\propto \\vec{\\omega} \\times \\vec{v}', magnitudeText: `${Math.abs(c.fMagnusN).toFixed(2).replace('.', ',')} N` },
         ],
-        trails: [
-          { id: 'mg-curve', points: traj3d, accent: 'lorentz', layer: 'trajectory' },
-          { id: 'mg-ref', points: straightRef, accent: 'neutral', layer: 'measuring' },
-        ],
+        trails: magnusTrails,
         cameraPresets: [
           { id: 'overview', label: 'Bananenflanke 3D', position: [-3.8, 2.5, 3.6], target: [0.3, 0.9, 0] },
           { id: 'top', label: 'Draufsicht (Krümmung)', position: [0, 6.2, 0.05], target: [0, 0.6, 0] },

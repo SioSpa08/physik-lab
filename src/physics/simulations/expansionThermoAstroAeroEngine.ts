@@ -960,6 +960,36 @@ export function createGroundEffectRuntime(): ExperimentRuntime {
         trails.push({ id: `ge-vortex-${side > 0 ? 'r' : 'l'}`, points: pts, accent: side > 0 ? 'lorentz' : 'magnetic', layer: 'trajectory' });
       }
 
+      // 6 chordwise ground-cushion streamlines + 12 luminous airflow tracers
+      for (let i = 0; i < 6; i++) {
+        const xOff = -1.25 + i * 0.5;
+        const pts: Vec3[] = [];
+        for (let s = 0; s <= 18; s++) {
+          const z = -1.5 + (s / 18) * 3.4;
+          const overWing = z > -0.75 && z < 0.75 ? Math.exp(-Math.pow(z / 0.45, 2)) : 0;
+          const yBase = i % 2 === 0 ? wingY + 0.24 : Math.max(0.14, wingY - 0.16);
+          const y = i % 2 === 0 ? yBase + overWing * 0.16 : Math.max(0.12, yBase - overWing * 0.04);
+          pts.push([xOff, y, z]);
+        }
+        trails.push({ id: `ge-cushion-${i}`, points: pts, accent: i % 2 === 0 ? 'electron' : 'electric', layer: 'fieldVectors' });
+        for (let k = 0; k < 2; k++) {
+          const phase = ((t * 1.4 + i * 0.31 + k * 0.5) % 1);
+          const z = -1.5 + phase * 3.4;
+          const overWing = z > -0.75 && z < 0.75 ? Math.exp(-Math.pow(z / 0.45, 2)) : 0;
+          const yBase = i % 2 === 0 ? wingY + 0.24 : Math.max(0.14, wingY - 0.16);
+          const y = i % 2 === 0 ? yBase + overWing * 0.16 : Math.max(0.12, yBase - overWing * 0.04);
+          bodies.push({
+            id: `ge-flow-${i}-${k}`,
+            kind: 'cylinder',
+            position: [xOff, y, z],
+            rotation: [Math.PI / 2, 0, 0],
+            scale: [0.02, 0.24, 0.02],
+            material: i % 2 === 0 ? 'glow:electron' : 'glow:electric',
+            layer: 'fieldVectors',
+          });
+        }
+      }
+
       const geCurve: Array<[number, number]> = [];
       for (let i = 0; i <= 40; i++) {
         const hb = 0.06 + (i / 40) * 1.44;
@@ -1346,6 +1376,37 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         { id: 'tf-bypass-bot', points: [[-2.1, cy - outerR * 0.68, 0], [-1.2, cy - outerR * 0.72, 0], [0.8, cy - outerR * 0.72, 0], [2.4, cy - outerR * 0.55, 0]], accent: 'magnetic', layer: 'trajectory' },
         { id: 'tf-core-jet', points: [[0.4, cy, 0], [1.8, cy, 0], [3.1, cy, 0]], accent: 'electric', layer: 'trajectory' },
       ];
+
+      // 8 azimuthal 3D bypass & core streamlines + 16 luminous airflow tracers
+      const tfSpeed = Math.max(0.8, c.vExitEff / 280);
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * Math.PI * 2;
+        const isCore = i % 2 === 0;
+        const rIn = isCore ? 0.26 : outerR * 0.72;
+        const rOut = isCore ? 0.18 : outerR * 0.56;
+        const pts: Vec3[] = [];
+        for (let s = 0; s <= 16; s++) {
+          const u = s / 16;
+          const x = -2.4 + u * 5.4;
+          const r = u < 0.25 ? rIn * (1.15 - u * 0.6) : u > 0.7 ? rIn + (rOut - rIn) * ((u - 0.7) / 0.3) : rIn;
+          pts.push([x, cy + Math.sin(ang) * r, Math.cos(ang) * r]);
+        }
+        trails.push({ id: `tf-stream-${i}`, points: pts, accent: isCore ? 'lorentz' : 'electron', layer: 'fieldVectors' });
+        for (let k = 0; k < 2; k++) {
+          const u = (t * tfSpeed * (isCore ? 0.65 : 0.42) + i * 0.19 + k * 0.5) % 1;
+          const x = -2.4 + u * 5.4;
+          const r = u < 0.25 ? rIn * (1.15 - u * 0.6) : u > 0.7 ? rIn + (rOut - rIn) * ((u - 0.7) / 0.3) : rIn;
+          bodies.push({
+            id: `tf-flow-${i}-${k}`,
+            kind: 'cylinder',
+            position: [x, cy + Math.sin(ang) * r, Math.cos(ang) * r],
+            rotation: [0, 0, Math.PI / 2],
+            scale: [0.022, 0.26, 0.022],
+            material: x < -1.0 ? 'glow:magnetic' : isCore && x > 0.2 ? 'glow:lorentz' : 'glow:electron',
+            layer: 'fieldVectors',
+          });
+        }
+      }
 
       const bprCurve: Array<[number, number]> = [];
       let maxTsfc = 24;

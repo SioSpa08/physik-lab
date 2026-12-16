@@ -5,6 +5,8 @@ import type {
   ExperimentSnapshot,
   ParamValues,
   SceneBody3D,
+  Trail3D,
+  Vec3,
 } from './types';
 
 function num(p: ParamValues, key: string, fallback: number): number {
@@ -493,6 +495,39 @@ export function createCapWindTurbineRuntime(): ExperimentRuntime {
         }
       }
 
+      const wtTrails: Trail3D[] = [];
+      const wtFlowSpeed = Math.max(0.4, c.windMs * 0.08);
+      for (let i = 0; i < 8; i++) {
+        const ang0 = (i / 8) * Math.PI * 2;
+        const rIn = 0.72 + (i % 2) * 0.38;
+        const pts: Vec3[] = [];
+        for (let s = 0; s <= 18; s++) {
+          const u = s / 18;
+          const x = 3.4 - u * 6.8;
+          const behind = x < hubX ? Math.min(1, (hubX - x) / 2.6) : 0;
+          const r = rIn * (1 + behind * 0.38);
+          const swirl = ang0 - behind * 0.65;
+          pts.push([x, hubY + Math.sin(swirl) * r, Math.cos(swirl) * r]);
+        }
+        wtTrails.push({ id: `wt-stream-${i}`, points: pts, accent: i % 2 === 0 ? 'magnetic' : 'electron', layer: 'fieldVectors' });
+        for (let k = 0; k < 2; k++) {
+          const u = (t * wtFlowSpeed + i * 0.21 + k * 0.5) % 1;
+          const x = 3.4 - u * 6.8;
+          const behind = x < hubX ? Math.min(1, (hubX - x) / 2.6) : 0;
+          const r = rIn * (1 + behind * 0.38);
+          const swirl = ang0 - behind * 0.65;
+          bodies.push({
+            id: `wt-flow-${i}-${k}`,
+            kind: 'cylinder',
+            position: [x, hubY + Math.sin(swirl) * r, Math.cos(swirl) * r],
+            rotation: [0, 0, Math.PI / 2],
+            scale: [0.022, 0.26, 0.022],
+            material: x > hubX ? 'glow:magnetic' : 'glow:electron',
+            layer: 'fieldVectors',
+          });
+        }
+      }
+
       return {
         experimentId: 'cap-wind-turbine',
         time: t,
@@ -501,7 +536,7 @@ export function createCapWindTurbineRuntime(): ExperimentRuntime {
           { id: 'vec-wt-wind', origin: [2.2, hubY, 0], dir: [-1, 0, 0], length: Math.min(1.4, 0.35 + c.windMs * 0.045), accent: 'magnetic', label: '\\vec{v}_{\\text{Wind}}', layer: 'kinematicVectors', magnitudeText: `${c.windMs} m/s` },
           { id: 'vec-wt-thrust', origin: [hubX - 0.15, hubY, 0], dir: [-1, 0, 0], length: Math.min(1.25, 0.2 + c.fThrustKn / 1600), accent: 'lorentz', label: '\\vec{F}_{\\text{Schub}}', layer: 'forceVectors', magnitudeText: `${c.fThrustKn.toFixed(0)} kN` },
         ],
-        trails: [],
+        trails: wtTrails,
         cameraPresets: [
           { id: 'overview', label: 'Windrad 3D Gesamt', position: [3.8, 3.05, 5.4], target: [-0.25, 2.35, 0] },
           { id: 'nacelle', label: 'Gondel & Generator (Zoom)', position: [0.3, 2.9, 1.85], target: [-0.15, hubY, 0] },
