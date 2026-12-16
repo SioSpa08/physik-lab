@@ -91,8 +91,11 @@ export interface GhostSnapshot {
   fidelity: ModelFidelity;
 }
 
+export type LightingPreset = 'auto' | 'oppenheimer' | 'daylight' | 'darkroom';
+
 export interface AppState {
   theme: ThemeId;
+  lightingPreset: LightingPreset;
   fidelity: ModelFidelity;
   scaleMode: ScaleMode;
   unitSystem: UnitSystem;
@@ -234,6 +237,7 @@ class AppStore {
 
     this.state = {
       theme: initialTheme,
+      lightingPreset: 'auto',
       fidelity: initialFidelity,
       scaleMode: 'schematic',
       unitSystem: initialUnitSystem,

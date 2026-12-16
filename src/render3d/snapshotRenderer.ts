@@ -83,6 +83,7 @@ export class SnapshotRenderer {
   private beamGlowPool = new Map<string, { mesh: THREE.Mesh; sig: string }>();
   private heroModels = new Map<string, { group: THREE.Group | null; loading: boolean; spec: HeroAssetSpec }>();
   private activeHeroExpId: string | null = null;
+  private readonly onHeroLoaded?: () => void;
   private lastSyncMs = 0;
   private readonly raycaster = new THREE.Raycaster();
   private readonly rayNdc = new THREE.Vector2();
@@ -97,9 +98,10 @@ export class SnapshotRenderer {
   private readonly colorTrough = new THREE.Color(ACCENTS.electric.hex);
   private readonly colorCalm = new THREE.Color('#141c28');
 
-  constructor(root: THREE.Group, materials: MaterialRegistry) {
+  constructor(root: THREE.Group, materials: MaterialRegistry, onHeroLoaded?: () => void) {
     this.root = root;
     this.materials = materials;
+    this.onHeroLoaded = onHeroLoaded;
 
     // Precision CNC-turned chamfered cylinder profile (flat caps + crisp 45° beveled shoulders!)
     const cylProfile = [
@@ -350,6 +352,7 @@ export class SnapshotRenderer {
           if (grp) {
             grp.visible = this.activeHeroExpId === snapshot.experimentId;
             this.root.add(grp);
+            this.onHeroLoaded?.();
           }
           entry!.group = grp;
           entry!.loading = false;
@@ -364,7 +367,7 @@ export class SnapshotRenderer {
       activeHeroGroup = entry.group;
       if (activeHeroGroup) {
         activeHeroGroup.visible = true;
-        this.syncHeroAssetNodes(activeHeroGroup, heroSpec, snapshot, layers);
+        this.syncHeroAssetNodes(activeHeroGroup, heroSpec, snapshot, layers, cameraPos);
       }
     } else if (this.activeHeroExpId) {
       for (const item of this.heroModels.values()) {
@@ -697,13 +700,37 @@ export class SnapshotRenderer {
     heroGroup: THREE.Group,
     spec: HeroAssetSpec,
     snapshot: ExperimentSnapshot,
-    layers: VisualLayersState
+    layers: VisualLayersState,
+    cameraPos?: THREE.Vector3
   ): void {
     const planes = this.materials.getActiveClippingPlanes();
     for (const gName of spec.glassNodes) {
       const node = heroGroup.getObjectByName(gName);
       if (node) {
         node.visible = layers.cutawayMode !== 'hidden';
+        let targetOp = 0.34;
+        if (layers.cutawayMode === 'transparent') {
+          targetOp = 0.11;
+        } else if (layers.cutawayMode === 'solid') {
+          targetOp = 0.38;
+        } else if (cameraPos) {
+          node.getWorldPosition(this.tmpFocus);
+          const dist = cameraPos.distanceTo(this.tmpFocus);
+          const frac = THREE.MathUtils.clamp((dist - 1.4) / 3.0, 0, 1);
+          targetOp = THREE.MathUtils.lerp(0.12, 0.36, frac);
+        }
+        node.traverse((obj) => {
+          if (obj instanceof THREE.Mesh) {
+            const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+            for (const m of mats) {
+              if (m && 'opacity' in m) {
+                m.transparent = true;
+                m.opacity = targetOp;
+                m.depthWrite = false;
+              }
+            }
+          }
+        });
       }
     }
     if (spec.filamentNode) {

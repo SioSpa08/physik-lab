@@ -4,6 +4,8 @@ const REPRESENTATIVE_EXPERIMENTS = [
   'ef-fall',
   'ef-lightclock',
   'em-braun',
+  'em-fadenstrahl',
+  'em-millikan',
   'wave-ripple',
   'q-photo',
   'nuc-cloud-chamber',
@@ -15,6 +17,7 @@ const REPRESENTATIVE_EXPERIMENTS = [
 
 test.describe('Physik Lab End-to-End Smoke Suite', () => {
   test('renders all primary views, 4 calibrated themes, and 9 representative 2D/3D labs without errors', async ({ page }) => {
+    test.setTimeout(90_000);
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(`pageerror: ${err.message}`));
     page.on('console', (msg) => {

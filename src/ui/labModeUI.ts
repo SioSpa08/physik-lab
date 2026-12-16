@@ -434,6 +434,25 @@ export function renderLayerDrawer(container: HTMLElement, snap?: ExperimentSnaps
     </div>
 
     <div>
+      <div class="layer-section-title">Studio-Licht (HDRI)</div>
+      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;">
+        ${(
+          [
+            ['auto', 'Auto'],
+            ['oppenheimer', 'Oppenheimer'],
+            ['daylight', 'Hörsaal'],
+            ['darkroom', 'Dunkelkammer'],
+          ] as const
+        )
+          .map(
+            ([id, label]) =>
+              `<button class="layer-preset-btn ${s.lightingPreset === id ? 'active' : ''}" data-lighting-preset="${id}">${label}</button>`
+          )
+          .join('')}
+      </div>
+    </div>
+
+    <div>
       <div class="layer-section-title">Aktive Ebenen</div>
       <div class="layer-check-list">
         ${visibleToggles
@@ -487,6 +506,14 @@ export function renderLayerDrawer(container: HTMLElement, snap?: ExperimentSnaps
     const pct = Number(sliceInp.value);
     if (sliceVal) sliceVal.textContent = `${pct} %`;
     store.updateLayers({ cutawaySlice: pct / 100 });
+  });
+
+  container.querySelectorAll<HTMLButtonElement>('[data-lighting-preset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      store.update({
+        lightingPreset: btn.dataset.lightingPreset as 'auto' | 'oppenheimer' | 'daylight' | 'darkroom',
+      });
+    });
   });
 
   container.querySelectorAll<HTMLInputElement>('[data-layer-key]').forEach((chk) => {

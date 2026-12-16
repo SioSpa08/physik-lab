@@ -1,1 +1,323 @@
-[]
+[
+  {
+    "file": "studio_oppenheimer.hdr",
+    "experimentId": "studio-hdri",
+    "phase": 1,
+    "triangles": 0,
+    "sizeBytes": 131373,
+    "nodes": [],
+    "materials": [],
+    "previews": [
+      "docs/blender-renders/lighting_presets_comparison.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "studio_daylight.hdr",
+    "experimentId": "studio-hdri-daylight",
+    "phase": 1,
+    "triangles": 0,
+    "sizeBytes": 116143,
+    "nodes": [],
+    "materials": [],
+    "previews": [
+      "docs/blender-renders/lighting_presets_comparison.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "studio_darkroom.hdr",
+    "experimentId": "studio-hdri-darkroom",
+    "phase": 1,
+    "triangles": 0,
+    "sizeBytes": 93541,
+    "nodes": [],
+    "materials": [],
+    "previews": [
+      "docs/blender-renders/lighting_presets_comparison.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "millikan.glb",
+    "experimentId": "em-millikan",
+    "phase": 4,
+    "triangles": 9744,
+    "sizeBytes": 190216,
+    "nodes": [
+      "MIL_Tripod_Base",
+      "MIL_Chamber_Housing",
+      "MIL_Chamber_Glass",
+      "MIL_Plate_Top",
+      "MIL_Plate_Bottom",
+      "MIL_Spacer_Ring",
+      "MIL_Atomizer",
+      "MIL_Microscope",
+      "MIL_Lamp"
+    ],
+    "materials": [
+      "Mat_Aged_Brass",
+      "Mat_Rubber_Black",
+      "Mat_Borosilicate_Glass",
+      "Mat_Graphite_Steel",
+      "Mat_Stainless_Chrome",
+      "Mat_Porcelain_White",
+      "Mat_Cast_Iron"
+    ],
+    "previews": [
+      "docs/blender-renders/phase4_millikan.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "franck_hertz.glb",
+    "experimentId": "nuc-franck-hertz",
+    "phase": 4,
+    "triangles": 7416,
+    "sizeBytes": 164016,
+    "nodes": [
+      "FH_Base",
+      "FH_Oven_Shell",
+      "FH_Thermometer",
+      "FH_Glass_Tube",
+      "FH_Filament_Helix",
+      "FH_Cathode",
+      "FH_Grid_1",
+      "FH_Grid_2",
+      "FH_Anode"
+    ],
+    "materials": [
+      "Mat_Stainless_Chrome",
+      "Mat_Bakelite_Dark",
+      "Mat_Aged_Brass",
+      "Mat_Terminal_Red",
+      "Mat_Terminal_Blue",
+      "Mat_Porcelain_White",
+      "Mat_Tungsten_Hot",
+      "Mat_Borosilicate_Glass",
+      "Mat_Graphite_Steel"
+    ],
+    "previews": [
+      "docs/blender-renders/phase4_franck_hertz.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "cyclotron.glb",
+    "experimentId": "em-cyclotron",
+    "phase": 4,
+    "triangles": 6756,
+    "sizeBytes": 169484,
+    "nodes": [
+      "CYC_Magnet_Yoke",
+      "CYC_Field_Coils",
+      "CYC_Pole_Top",
+      "CYC_Pole_Bottom",
+      "CYC_Vacuum_Wall",
+      "CYC_Sight_Glass",
+      "CYC_Dee_Left",
+      "CYC_Dee_Right",
+      "CYC_RF_Feed",
+      "CYC_Exit_Port"
+    ],
+    "materials": [
+      "Mat_Brushed_Copper",
+      "Mat_Stainless_Chrome",
+      "Mat_Aged_Brass",
+      "Mat_Copper_Winding",
+      "Mat_Cast_Iron",
+      "Mat_Graphite_Steel",
+      "Mat_Porcelain_White",
+      "Mat_Borosilicate_Glass"
+    ],
+    "previews": [
+      "docs/blender-renders/phase4_cyclotron.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "mass_spec.glb",
+    "experimentId": "em-mass-spec",
+    "phase": 4,
+    "triangles": 3724,
+    "sizeBytes": 230620,
+    "nodes": [
+      "MS_Base",
+      "MS_Ion_Source",
+      "MS_Wien_Plates",
+      "MS_Wien_Glass",
+      "MS_Slit",
+      "MS_Analyzer_Chamber",
+      "MS_Magnet_Top",
+      "MS_Detector_Plate"
+    ],
+    "materials": [
+      "Mat_Aged_Brass",
+      "Mat_Bakelite_Dark",
+      "Mat_Ivory_Scale",
+      "Mat_Graphite_Steel",
+      "Mat_Porcelain_White",
+      "Mat_Cast_Iron",
+      "Mat_Stainless_Chrome",
+      "Mat_Borosilicate_Glass",
+      "Mat_Brushed_Copper"
+    ],
+    "previews": [
+      "docs/blender-renders/phase4_mass_spec.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "electron_diffraction.glb",
+    "experimentId": "q-bragg",
+    "phase": 4,
+    "triangles": 8824,
+    "sizeBytes": 171416,
+    "nodes": [
+      "DEB_Stand_Left",
+      "DEB_Stand_Right",
+      "DEB_Glass_Bulb",
+      "DEB_Gun_Assembly",
+      "DEB_Filament_Helix",
+      "DEB_Graphite_Holder",
+      "DEB_Phosphor_Screen"
+    ],
+    "materials": [
+      "Mat_Tungsten_Hot",
+      "Mat_Borosilicate_Glass",
+      "Mat_Aged_Brass",
+      "Mat_Graphite_Steel",
+      "Mat_Phosphor_P1",
+      "Mat_Cast_Iron",
+      "Mat_Stainless_Chrome"
+    ],
+    "previews": [
+      "docs/blender-renders/phase4_electron_diffraction.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "lab_kit.glb",
+    "experimentId": "lab-kit",
+    "phase": 1,
+    "triangles": 13440,
+    "sizeBytes": 313100,
+    "nodes": [
+      "Kit_Optical_Bench_1m",
+      "Kit_Bench_Carriage",
+      "Kit_Stand_Base_Heavy",
+      "Kit_Bosshead_Clamp",
+      "Kit_Tube_Clamp",
+      "Kit_PSU_Bakelite",
+      "Kit_Banana_Post_Red",
+      "Kit_Banana_Post_Blue",
+      "Kit_Ceramic_Insulator",
+      "Kit_Copper_Coil_Unit",
+      "Kit_Lens_Holder_Brass",
+      "Kit_Analog_Gauge",
+      "Kit_Analog_Gauge_Needle"
+    ],
+    "materials": [
+      "Mat_Terminal_Red",
+      "Mat_Bakelite_Dark",
+      "Mat_Aged_Brass",
+      "Mat_Ivory_Scale",
+      "Mat_Terminal_Blue",
+      "Mat_Graphite_Steel",
+      "Mat_Porcelain_White",
+      "Mat_Copper_Winding",
+      "Mat_Stainless_Chrome",
+      "Mat_Rubber_Black",
+      "Mat_Cast_Iron",
+      "Mat_Cork_Liner"
+    ],
+    "previews": [
+      "docs/blender-renders/phase1_lab_kit_sheet.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "braun_crt.glb",
+    "experimentId": "em-braun",
+    "phase": 2,
+    "triangles": 20096,
+    "sizeBytes": 339964,
+    "nodes": [
+      "CRT_Glass_Neck",
+      "CRT_Glass_Body",
+      "CRT_Gun_Base",
+      "CRT_Filament_Helix",
+      "CRT_Cathode_Cap",
+      "CRT_Wehnelt_Cup",
+      "CRT_Anode_Cylinder",
+      "CRT_Plate_Top",
+      "CRT_Plate_Bottom",
+      "CRT_Phosphor_Screen",
+      "CRT_Screen_Bezel",
+      "CRT_Stand_Left",
+      "CRT_Stand_Right",
+      "CRT_PSU_Unit",
+      "CRT_Cables"
+    ],
+    "materials": [
+      "Mat_Stainless_Chrome",
+      "Mat_Rubber_Black",
+      "Mat_Tungsten_Hot",
+      "Mat_Borosilicate_Glass",
+      "Mat_Bakelite_Dark",
+      "Mat_Porcelain_White",
+      "Mat_Mica_Spacer",
+      "Mat_Phosphor_P1",
+      "Mat_Brushed_Copper",
+      "Mat_Aged_Brass",
+      "Mat_Ivory_Scale",
+      "Mat_Terminal_Red",
+      "Mat_Terminal_Blue",
+      "Mat_Graphite_Steel",
+      "Mat_Cast_Iron"
+    ],
+    "previews": [
+      "docs/blender-renders/phase2_braun_overview.png",
+      "docs/blender-renders/phase2_braun_gun_macro.png",
+      "docs/blender-renders/phase2_braun_plates_macro.png"
+    ],
+    "verified": true
+  },
+  {
+    "file": "fadenstrahl.glb",
+    "experimentId": "em-fadenstrahl",
+    "phase": 3,
+    "triangles": 19824,
+    "sizeBytes": 231300,
+    "nodes": [
+      "FS_Bakelite_Base",
+      "FS_Bulb_Neck",
+      "FS_Glass_Bulb",
+      "FS_Helmholtz_Front",
+      "FS_Helmholtz_Back",
+      "FS_Gun_Stem",
+      "FS_Gun_Assembly",
+      "FS_Filament_Helix",
+      "FS_Mirror_Scale",
+      "FS_PSU_Unit"
+    ],
+    "materials": [
+      "Mat_Bakelite_Dark",
+      "Mat_Rubber_Black",
+      "Mat_Aged_Brass",
+      "Mat_Tungsten_Hot",
+      "Mat_Borosilicate_Glass",
+      "Mat_Graphite_Steel",
+      "Mat_Stainless_Chrome",
+      "Mat_Porcelain_White",
+      "Mat_Copper_Winding",
+      "Mat_Terminal_Red",
+      "Mat_Ivory_Scale"
+    ],
+    "previews": [
+      "docs/blender-renders/phase3_fadenstrahl_overview.png",
+      "docs/blender-renders/phase3_fadenstrahl_gun_macro.png"
+    ],
+    "verified": true
+  }
+]

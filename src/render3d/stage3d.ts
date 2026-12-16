@@ -14,6 +14,14 @@ import { MaterialRegistry } from './materials';
  * studio PMREM lighting, selective subtle bloom strictly on luminous physics objects,
  * and 3D->2D world projection for crisp Apple-style component callout pins.
  */
+export type StudioLightingPreset = 'oppenheimer' | 'daylight' | 'darkroom';
+
+const HDRI_FILE_MAP: Record<StudioLightingPreset, string> = {
+  oppenheimer: 'studio_oppenheimer.hdr',
+  daylight: 'studio_daylight.hdr',
+  darkroom: 'studio_darkroom.hdr',
+};
+
 export class Stage3D {
   public readonly scene: THREE.Scene;
   public readonly camera: THREE.PerspectiveCamera;
@@ -42,6 +50,10 @@ export class Stage3D {
   private dirty = true;
   private slowFrameStreak = 0;
   private contextLost = false;
+  private hemiLight: THREE.HemisphereLight;
+  private keyLight: THREE.DirectionalLight;
+  private rimLight: THREE.DirectionalLight;
+  private fillLight: THREE.DirectionalLight;
   private onContextStatus?: (status: 'lost' | 'restored') => void;
   private readonly onWebglLost = (e: Event) => {
     e.preventDefault();
@@ -105,34 +117,34 @@ export class Stage3D {
     this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = initialTheme === 'obsidian' ? 0.88 : 0.78;
-    void this.tryLoadStudioHdri();
 
     // Precision 3-point photographic Oppenheimer lab studio lighting
-    const hemi = new THREE.HemisphereLight(0xf4f2ec, 0x16181e, 0.54);
-    this.scene.add(hemi);
+    this.hemiLight = new THREE.HemisphereLight(0xf4f2ec, 0x16181e, 0.50);
+    this.scene.add(this.hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xfff2dc, 1.38);
-    keyLight.position.set(7.5, 12.5, 8.5);
-    keyLight.castShadow = true;
+    this.keyLight = new THREE.DirectionalLight(0xfff2dc, 1.38);
+    this.keyLight.position.set(7.5, 12.5, 8.5);
+    this.keyLight.castShadow = true;
     const shadowSize = this.isLiteGpu ? 1024 : 1536;
-    keyLight.shadow.mapSize.set(shadowSize, shadowSize);
-    keyLight.shadow.radius = this.isLiteGpu ? 1.0 : 2.2;
-    keyLight.shadow.camera.near = 1;
-    keyLight.shadow.camera.far = 38;
-    keyLight.shadow.camera.left = -9.5;
-    keyLight.shadow.camera.right = 9.5;
-    keyLight.shadow.camera.top = 9.5;
-    keyLight.shadow.camera.bottom = -9.5;
-    keyLight.shadow.bias = -0.00035;
-    this.scene.add(keyLight);
+    this.keyLight.shadow.mapSize.set(shadowSize, shadowSize);
+    this.keyLight.shadow.radius = this.isLiteGpu ? 1.0 : 2.2;
+    this.keyLight.shadow.camera.near = 1;
+    this.keyLight.shadow.camera.far = 38;
+    this.keyLight.shadow.camera.left = -9.5;
+    this.keyLight.shadow.camera.right = 9.5;
+    this.keyLight.shadow.camera.top = 9.5;
+    this.keyLight.shadow.camera.bottom = -9.5;
+    this.keyLight.shadow.bias = -0.00035;
+    this.scene.add(this.keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xbdd9f8, 0.68);
-    rimLight.position.set(-8.5, 7.2, -7.5);
-    this.scene.add(rimLight);
+    this.rimLight = new THREE.DirectionalLight(0xbdd9f8, 0.72);
+    this.rimLight.position.set(-8.5, 7.2, -7.5);
+    this.scene.add(this.rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xf0e4d4, 0.24);
-    fillLight.position.set(-5.0, 3.2, 7.5);
-    this.scene.add(fillLight);
+    this.fillLight = new THREE.DirectionalLight(0xf0e4d4, 0.24);
+    this.fillLight.position.set(-5.0, 3.2, 7.5);
+    this.scene.add(this.fillLight);
+    void this.tryLoadStudioHdri();
 
     // Seamless lab bench floor flush at y = 0
     this.floorMesh = new THREE.Mesh(
@@ -198,6 +210,7 @@ export class Stage3D {
     if (this.bloomPass) {
       this.bloomPass.strength = isLightTheme(theme) ? 0.06 : 0.18;
     }
+    void this.setLightingPreset(isLightTheme(theme) ? 'daylight' : 'oppenheimer');
     this.dirty = true;
   }
 
@@ -233,18 +246,57 @@ export class Stage3D {
   }
 
   private async tryLoadStudioHdri(): Promise<void> {
+    await this.setLightingPreset(isLightTheme(this.theme) ? 'daylight' : 'oppenheimer');
+  }
+
+  public async setLightingPreset(preset: StudioLightingPreset): Promise<void> {
+    if (preset === 'daylight') {
+      this.scene.environmentIntensity = 0.82;
+      this.renderer.toneMappingExposure = 1.02;
+      this.hemiLight.intensity = 0.92;
+      this.keyLight.color.setHex(0xffffff);
+      this.keyLight.intensity = 1.18;
+      this.rimLight.color.setHex(0xe4f0ff);
+      this.rimLight.intensity = 0.45;
+      this.fillLight.color.setHex(0xf8f8f6);
+      this.fillLight.intensity = 0.42;
+    } else if (preset === 'darkroom') {
+      this.scene.environmentIntensity = 0.42;
+      this.renderer.toneMappingExposure = 1.08;
+      this.hemiLight.intensity = 0.14;
+      this.keyLight.color.setHex(0xffe4bd);
+      this.keyLight.intensity = 0.52;
+      this.rimLight.color.setHex(0x9cc8ff);
+      this.rimLight.intensity = 0.95;
+      this.fillLight.color.setHex(0xffd7a8);
+      this.fillLight.intensity = 0.10;
+    } else {
+      this.scene.environmentIntensity = 0.90;
+      this.renderer.toneMappingExposure = 1.06;
+      this.hemiLight.intensity = 0.50;
+      this.keyLight.color.setHex(0xfff2dc);
+      this.keyLight.intensity = 1.38;
+      this.rimLight.color.setHex(0xbdd9f8);
+      this.rimLight.intensity = 0.72;
+      this.fillLight.color.setHex(0xf0e4d4);
+      this.fillLight.intensity = 0.24;
+    }
+    this.dirty = true;
+
+    const targetFile = HDRI_FILE_MAP[preset] ?? 'studio_oppenheimer.hdr';
     try {
       const mRes = await fetch('./models/manifest.json', { cache: 'no-cache' });
       if (!mRes.ok) return;
       const entries = (await mRes.json()) as Array<{ file?: string } | string>;
-      const hasHdri =
+      const hasFile = (name: string) =>
         Array.isArray(entries) &&
-        entries.some((e) => (typeof e === 'string' ? e : e?.file) === 'studio_oppenheimer.hdr');
-      if (!hasHdri) return;
+        entries.some((e) => (typeof e === 'string' ? e : e?.file) === name);
+      const chosen = hasFile(targetFile) ? targetFile : hasFile('studio_oppenheimer.hdr') ? 'studio_oppenheimer.hdr' : null;
+      if (!chosen) return;
 
       const { RGBELoader } = await import('three/examples/jsm/loaders/RGBELoader.js');
       const loader = new RGBELoader();
-      const tex = await loader.loadAsync('./models/studio_oppenheimer.hdr');
+      const tex = await loader.loadAsync(`./models/${chosen}`);
       tex.mapping = THREE.EquirectangularReflectionMapping;
       const nextEnv = this.pmremGenerator.fromEquirectangular(tex);
       tex.dispose();

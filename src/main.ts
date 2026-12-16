@@ -493,7 +493,9 @@ function bootstrap(): void {
             syncAllUI();
           }
         });
-        renderer3d = new SnapshotRendererCtor(stage.contentRoot, stage.materials);
+        renderer3d = new SnapshotRendererCtor(stage.contentRoot, stage.materials, () => {
+          stage?.markDirty();
+        });
         const s = store.get();
         if (s.mode === 'lab' || s.mode === 'teach' || s.mode === 'sandbox') {
           const preset = latestSnapshot.cameraPresets?.[0];
@@ -993,6 +995,9 @@ function bootstrap(): void {
     syncActiveAccentTheme(s.theme);
     if (themeSelectEl.value !== s.theme) themeSelectEl.value = s.theme;
     stage?.setTheme(s.theme);
+    if (s.lightingPreset !== 'auto') {
+      void stage?.setLightingPreset(s.lightingPreset);
+    }
     stage?.setCutawaySlice(s.layers.cutawaySlice);
     stage2d?.setTheme(s.theme);
     stage2d?.setColormap(s.colormap);
