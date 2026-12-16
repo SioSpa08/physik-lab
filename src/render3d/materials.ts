@@ -155,7 +155,7 @@ export class MaterialRegistry {
       new THREE.MeshStandardMaterial({
         color: 0xffd79a,
         emissive: 0xff8c24,
-        emissiveIntensity: 1.55,
+        emissiveIntensity: 1.95,
         metalness: 0.2,
         roughness: 0.25,
       })
@@ -274,7 +274,7 @@ export class MaterialRegistry {
       new THREE.MeshStandardMaterial({
         color: 0xc574ff,
         emissive: 0xa84dff,
-        emissiveIntensity: 1.15,
+        emissiveIntensity: 1.55,
         metalness: 0.0,
         roughness: 0.2,
         transparent: true,
@@ -360,7 +360,7 @@ export class MaterialRegistry {
         new THREE.MeshStandardMaterial({
           color: hex,
           emissive: hex,
-          emissiveIntensity: 1.12,
+          emissiveIntensity: 1.65,
           metalness: 0.08,
           roughness: 0.22,
         })
@@ -443,7 +443,7 @@ export class MaterialRegistry {
       mat = new THREE.MeshStandardMaterial({
         color: col,
         emissive: col,
-        emissiveIntensity: 1.15,
+        emissiveIntensity: 1.55,
         roughness: 0.2,
         metalness: 0.1,
       });

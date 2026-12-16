@@ -2824,3 +2824,138 @@ math-field {
 #print-protocol-root {
   display: none;
 }
+
+/* ==================== LERNZETTEL PANEL ==================== */
+.notes-shell {
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 20px 24px 40px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.notes-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.notes-toolbar-left,
+.notes-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.notes-count {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+.notes-search {
+  height: 30px;
+  min-width: 220px;
+  padding: 0 10px;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  font-family: inherit;
+  font-size: 12px;
+}
+
+.notes-domain-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.notes-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
+  gap: 12px;
+}
+
+.notes-card {
+  background: var(--bg-surface);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-xs);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.notes-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.notes-grade-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.notes-card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text-primary);
+  margin-top: 2px;
+}
+
+.notes-open-sim {
+  flex-shrink: 0;
+  font-size: 11px;
+}
+
+.notes-insight,
+.notes-summary,
+.notes-tip {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.notes-insight strong,
+.notes-tip strong {
+  color: var(--text-primary);
+}
+
+.notes-block {
+  border-top: 1px solid var(--border-hairline);
+  padding-top: 8px;
+}
+
+.notes-block-title {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 4px;
+}
+
+.notes-steps,
+.notes-list {
+  padding-left: 16px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-secondary);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.notes-latex {
+  margin-top: 3px;
+  color: var(--text-primary);
+}

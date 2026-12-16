@@ -717,6 +717,11 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
         realMaxH = maxHSim;
       }
 
+      const maxX = Math.max(14, vacRange, realRange, x);
+      const maxY = Math.max(6, vacMaxH, realMaxH, y);
+      const scaleX = Math.min(0.48, 8.6 / maxX);
+      const scaleY = Math.min(0.42, 4.4 / maxY);
+
       const vacPts2D: Array<[number, number]> = [];
       const vacPts3D: Vec3[] = [];
       for (let i = 0; i <= 50; i++) {
@@ -724,13 +729,13 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
         const px = v0x * tt;
         const py = Math.max(0, h0 + v0y * tt - 0.5 * gLoc * tt * tt);
         vacPts2D.push([px, py]);
-        vacPts3D.push([Math.min(5.4, -3.8 + px * 0.48), 0.20 + py * 0.42, -0.18]);
+        vacPts3D.push([-3.8 + px * scaleX, 0.20 + py * scaleY, -0.18]);
       }
 
-      const mountY = Math.max(0.36, 0.20 + h0 * 0.42);
-      const ballXScene = Math.min(5.4, Math.max(-5.2, -3.8 + x * 0.48));
-      const ballYScene = 0.20 + y * 0.42;
-      const landXScene = Math.min(5.2, -3.8 + realRange * 0.48);
+      const mountY = Math.max(0.36, 0.20 + h0 * scaleY);
+      const ballXScene = -3.8 + x * scaleX;
+      const ballYScene = 0.20 + y * scaleY;
+      const landXScene = -3.8 + realRange * scaleX;
 
       const bodies: SceneBody3D[] = [
         ...buildLabStand('launch-stand', -3.8, 0, Math.max(0.24, mountY - 0.12), 0.48),
@@ -765,11 +770,11 @@ export function createKinematicsRuntime(mode: 'track' | 'throw'): ExperimentRunt
           layer: 'measuring',
         });
       }
-      for (let mTick = 0; mTick <= 16; mTick += 2) {
-        const mx = -3.8 + mTick * 0.48;
-        if (mx > 5.2) break;
+      const tickCount = 8;
+      for (let i = 0; i <= tickCount; i++) {
+        const mx = -3.8 + (i / tickCount) * (maxX * scaleX);
         bodies.push({
-          id: `range-tick-${mTick}`,
+          id: `range-tick-${i}`,
           kind: 'box',
           position: [mx, 0.055, 0.16],
           scale: [0.03, 0.015, 0.12],

@@ -54,6 +54,10 @@ test.describe('Physik Lab End-to-End Smoke Suite', () => {
     await expect(page.locator('#formula-panel')).toBeVisible();
     await expect(page.locator('#formula-panel')).not.toContainText('wird geladen');
 
+    await page.click('[data-nav="notes"]');
+    await expect(page.locator('#notes-panel')).toBeVisible();
+    await expect(page.locator('#notes-panel')).toContainText('Lernzettel');
+
     await page.click('[data-nav="mindmap"]');
     await expect(page.locator('#mindmap-panel')).toBeVisible();
     await expect(page.locator('#mm-svg')).toBeVisible();

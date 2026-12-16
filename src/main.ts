@@ -141,6 +141,7 @@ function bootstrap(): void {
         <button class="mode-btn" data-nav="home">${ICONS.home}<span>Startseite</span></button>
         <button class="mode-btn" data-nav="topics">${ICONS.topics}<span>Themen</span></button>
         <button class="mode-btn" data-nav="formula">${ICONS.formula}<span>Formeln</span></button>
+        <button class="mode-btn" data-nav="notes">${ICONS.exam}<span>Lernzettel</span></button>
         <button class="mode-btn" data-nav="mindmap">${ICONS.mindmap}<span>Mindmap</span></button>
         <button class="mode-btn" data-nav="abi">${ICONS.exam}<span>Klausur</span></button>
       </nav>
@@ -237,6 +238,17 @@ function bootstrap(): void {
                 <button class="seg-btn" data-stage-view="2d" title="2D-Ansicht (2)">2D</button>
               </div>
               <button class="icon-btn" id="btn-layers-toggle" title="Ebenen und Transparenz (L)" aria-expanded="false" aria-controls="layer-drawer">${ICONS.layers}<span>Ebenen</span></button>
+              <div class="theme-dropdown" id="lighting-dropdown">
+                <button type="button" class="theme-dropdown-trigger" id="lighting-dropdown-btn" aria-haspopup="menu" aria-expanded="false" aria-label="Studio-Licht wählen" title="Studio-Licht (HDRI)">
+                  <span id="lighting-dropdown-label">Studio</span>
+                  <span class="theme-caret" aria-hidden="true">▾</span>
+                </button>
+                <div class="theme-dropdown-menu hidden" id="lighting-dropdown-menu" role="menu" aria-label="Studio-Licht">
+                  <button type="button" class="theme-dropdown-item active" role="menuitemradio" aria-checked="true" data-lighting-option="oppenheimer"><span class="theme-item-text">Studio</span><span class="theme-item-check" aria-hidden="true">✓</span></button>
+                  <button type="button" class="theme-dropdown-item" role="menuitemradio" aria-checked="false" data-lighting-option="daylight"><span class="theme-item-text">Hörsaal</span><span class="theme-item-check" aria-hidden="true"></span></button>
+                  <button type="button" class="theme-dropdown-item" role="menuitemradio" aria-checked="false" data-lighting-option="darkroom"><span class="theme-item-text">Dunkelkammer</span><span class="theme-item-check" aria-hidden="true"></span></button>
+                </div>
+              </div>
               <div class="tool-segment" id="zoom-capsule" role="group" aria-label="3D Zoom">
                 <button class="seg-btn" id="btn-zoom-out" title="Rauszoomen" aria-label="Rauszoomen">−</button>
                 <span class="zoom-pct" id="zoom-pct">100%</span>
@@ -309,6 +321,7 @@ function bootstrap(): void {
       </section>
 
       <section class="fullmode-panel hidden" id="formula-panel"></section>
+      <section class="fullmode-panel hidden" id="notes-panel"></section>
       <section class="fullmode-panel hidden" id="abi-panel"></section>
     </main>
     <div id="print-protocol-root" aria-hidden="true"></div>
@@ -397,6 +410,7 @@ function bootstrap(): void {
   const rightTabBarEl = document.getElementById('right-tab-bar')!;
   const rightBodyEl = document.getElementById('right-body')!;
   const formulaPanelEl = document.getElementById('formula-panel')!;
+  const notesPanelEl = document.getElementById('notes-panel')!;
   const abiPanelEl = document.getElementById('abi-panel')!;
   const cmdBackdropEl = document.getElementById('cmd-backdrop')!;
   const themeDropdownEl = document.getElementById('theme-dropdown')!;
@@ -404,6 +418,10 @@ function bootstrap(): void {
   const themeDropdownMenu = document.getElementById('theme-dropdown-menu')!;
   const themeDropdownLabel = document.getElementById('theme-dropdown-label')!;
   const themeDropdownSwatch = themeDropdownBtn.querySelector('.theme-swatch') as HTMLElement;
+  const lightingDropdownEl = document.getElementById('lighting-dropdown')!;
+  const lightingDropdownBtn = document.getElementById('lighting-dropdown-btn') as HTMLButtonElement;
+  const lightingDropdownMenu = document.getElementById('lighting-dropdown-menu')!;
+  const lightingDropdownLabel = document.getElementById('lighting-dropdown-label')!;
   const inspectorBtn = document.getElementById('btn-inspector-toggle')!;
   const shareQrBtn = document.getElementById('btn-share-qr')!;
   const protocolExportBtn = document.getElementById('btn-protocol-export')!;
@@ -1030,6 +1048,17 @@ function bootstrap(): void {
       if (checkEl) checkEl.textContent = isActive ? '✓' : '';
     });
     stage?.setTheme(s.theme);
+    const lightLabels: Record<string, string> = { oppenheimer: 'Studio', daylight: 'Hörsaal', darkroom: 'Dunkelkammer', auto: 'Studio' };
+    const activeLight = s.lightingPreset === 'auto' ? 'oppenheimer' : s.lightingPreset;
+    lightingDropdownLabel.textContent = lightLabels[activeLight] ?? 'Studio';
+    lightingDropdownMenu.querySelectorAll<HTMLButtonElement>('[data-lighting-option]').forEach((item) => {
+      const optId = item.dataset.lightingOption;
+      const isActive = optId === activeLight;
+      item.classList.toggle('active', isActive);
+      item.setAttribute('aria-checked', String(isActive));
+      const checkEl = item.querySelector('.theme-item-check');
+      if (checkEl) checkEl.textContent = isActive ? '✓' : '';
+    });
     if (s.lightingPreset !== 'auto') {
       void stage?.setLightingPreset(s.lightingPreset);
     }
@@ -1117,6 +1146,7 @@ function bootstrap(): void {
     mindmapPanelEl.classList.toggle('hidden', s.mode !== 'mindmap');
     labSplitEl.classList.toggle('hidden', !isStageMode);
     formulaPanelEl.classList.toggle('hidden', s.mode !== 'formula');
+    notesPanelEl.classList.toggle('hidden', s.mode !== 'notes');
     abiPanelEl.classList.toggle('hidden', s.mode !== 'abi');
 
     if (inTopic) {
@@ -1150,6 +1180,8 @@ function bootstrap(): void {
       ensureMindmapLoaded();
     } else if (s.mode === 'formula') {
       ensureFormulaLoaded();
+    } else if (s.mode === 'notes') {
+      void import('./ui/notesUI').then(({ renderNotesPanel }) => renderNotesPanel(notesPanelEl));
     } else if (s.mode === 'abi') {
       ensureAbiTrainerLoaded();
     } else if (isStageMode) {
@@ -1513,6 +1545,32 @@ function bootstrap(): void {
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') closeThemeMenu();
+  });
+
+  const closeLightingMenu = () => {
+    lightingDropdownMenu.classList.add('hidden');
+    lightingDropdownBtn.setAttribute('aria-expanded', 'false');
+  };
+  lightingDropdownBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = lightingDropdownMenu.classList.toggle('hidden') === false;
+    lightingDropdownBtn.setAttribute('aria-expanded', String(open));
+  });
+  lightingDropdownMenu.querySelectorAll<HTMLButtonElement>('[data-lighting-option]').forEach((item) => {
+    item.addEventListener('click', () => {
+      const next = item.dataset.lightingOption as 'oppenheimer' | 'daylight' | 'darkroom';
+      if (next) {
+        store.update({ lightingPreset: next });
+        void stage?.setLightingPreset(next);
+      }
+      closeLightingMenu();
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!lightingDropdownEl.contains(e.target as Node)) closeLightingMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeLightingMenu();
   });
 
   fidelityCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-fidelity]').forEach((btn) => {

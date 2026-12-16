@@ -1385,39 +1385,108 @@ export function renderExpansion2D(
       const d = spec.capReentry;
       if (!d) return;
       const leftW = iw * 0.64;
-      drawSwissCard(ctx, x0, y0, leftW - 10, ih, t, d.outcome === 'burnup' || d.outcome === 'skip' ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
-      const padL = 44;
-      const padB = 30;
-      const gw = leftW - 10 - padL - 18;
-      const gh = ih - 58;
-      const mapV = (v: number) => x0 + padL + (v / 11.5) * gw;
-      const mapH = (alt: number) => y0 + ih - padB - (alt / 125) * gh;
+      const cardW = leftW - 10;
+      drawSwissCard(ctx, x0, y0, cardW, ih, t, d.outcome === 'burnup' || d.outcome === 'skip' ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
 
-      // Danger zones: Upper-right SKIP zone (too shallow) & Lower-right BURNUP zone (too steep)!
-      ctx.fillStyle = 'rgba(224, 82, 99, 0.16)';
-      ctx.fillRect(mapV(4.5), mapH(42), gw * 0.6, mapH(0) - mapH(42));
-      ctx.fillStyle = 'rgba(76, 168, 224, 0.14)';
-      ctx.fillRect(mapV(7.0), mapH(125), gw * 0.38, mapH(96) - mapH(125));
-      ctx.fillStyle = ACCENTS.lorentz.hex;
-      drawMathText(ctx, 'VERGLÜH-ZONE (>14 g / >2400 °C)', mapV(7.8), mapH(16), MONO_XS, 9, 'center');
-      ctx.fillStyle = ACCENTS.magnetic.hex;
-      drawMathText(ctx, 'ABPRALL-ZONE (SKIP)', mapV(9.1), mapH(108), MONO_XS, 9, 'center');
+      // Realistic atmospheric cross-section: Earth limb at bottom + stratified altitude bands
+      const padL = 56;
+      const padR = 16;
+      const padT = 30;
+      const padB = 34;
+      const gw = cardW - padL - padR;
+      const gh = ih - padT - padB;
+      const mapV = (v: number) => x0 + padL + (Math.max(0, Math.min(11.5, v)) / 11.5) * gw;
+      const mapH = (alt: number) => y0 + padT + (1 - Math.max(0, Math.min(125, alt)) / 125) * gh;
 
-      // Live entry corridor curve h(v)
+      // Atmospheric strata bands (0-40 km Stratosphäre, 40-80 km Mesosphäre, 80-120 km Thermosphäre)
+      const strata: Array<{ a0: number; a1: number; label: string; alpha: number }> = [
+        { a0: 0, a1: 40, label: 'Stratosphäre (0–40 km)', alpha: 0.14 },
+        { a0: 40, a1: 80, label: 'Mesosphäre (40–80 km)', alpha: 0.08 },
+        { a0: 80, a1: 120, label: 'Kármán-Linie (120 km)', alpha: 0.03 },
+      ];
+      for (const st of strata) {
+        const yTop = mapH(st.a1);
+        const yBot = mapH(st.a0);
+        ctx.fillStyle = `rgba(76, 168, 224, ${st.alpha})`;
+        ctx.fillRect(x0 + padL, yTop, gw, yBot - yTop);
+        ctx.strokeStyle = t.gridMajor;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(x0 + padL, yTop);
+        ctx.lineTo(x0 + padL + gw, yTop);
+        ctx.stroke();
+        ctx.fillStyle = t.textMuted;
+        drawMathText(ctx, `${st.a1} km`, x0 + padL - 6, yTop + 4, MONO_XS, 9, 'right');
+      }
+
+      // Earth surface at bottom
+      const yGround = mapH(0);
+      ctx.fillStyle = 'rgba(46, 184, 134, 0.16)';
+      ctx.fillRect(x0 + padL, yGround, gw, y0 + ih - yGround - 6);
+      ctx.strokeStyle = ACCENTS.forceEl.hex;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x0 + padL, yGround);
+      ctx.lineTo(x0 + padL + gw, yGround);
+      ctx.stroke();
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, '0 km', x0 + padL - 6, yGround + 3, MONO_XS, 9, 'right');
+
+      // Entry trajectory curve h(v)
       ctx.strokeStyle = d.blackout ? ACCENTS.lorentz.hex : ACCENTS.motion.hex;
-      ctx.lineWidth = 2.6;
+      ctx.lineWidth = 2.4;
       ctx.beginPath();
       d.corridorPts.forEach(([v, alt], i) => {
         if (i === 0) ctx.moveTo(mapV(v), mapH(alt));
         else ctx.lineTo(mapV(v), mapH(alt));
       });
       ctx.stroke();
-      ctx.fillStyle = ACCENTS.electric.hex;
+
+      // Blunt-body Apollo/Dragon capsule + plasma bow shock at live (vNowKms, altKm)
+      const capX = mapV(d.vNowKms);
+      const capY = mapH(d.altKm);
+      const ang = (d.entryAngleDeg * Math.PI) / 180;
+      const heatFrac = Math.min(1, d.shieldTempC / 2400);
+      ctx.save();
+      ctx.translate(capX, capY);
+      ctx.rotate(ang);
+      if (heatFrac > 0.12) {
+        ctx.strokeStyle = heatFrac > 0.7 ? ACCENTS.lorentz.hex : ACCENTS.electric.hex;
+        ctx.lineWidth = 2 + heatFrac * 3.5;
+        ctx.beginPath();
+        ctx.arc(-6, 0, 14 + heatFrac * 4, Math.PI * 0.62, Math.PI * 1.38);
+        ctx.stroke();
+      }
+      ctx.fillStyle = t.bgElevated;
+      ctx.strokeStyle = t.textPrimary;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
-      ctx.arc(mapV(d.vNowKms), mapH(d.altKm), 6, 0, Math.PI * 2);
+      ctx.moveTo(-10, -8);
+      ctx.lineTo(8, -4);
+      ctx.lineTo(8, 4);
+      ctx.lineTo(-10, 8);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
+      // Ablative heat shield on nose
+      ctx.strokeStyle = ACCENTS.lorentz.hex;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-10, -8);
+      ctx.lineTo(-10, 8);
+      ctx.stroke();
+      ctx.restore();
+
+      const statusTxt =
+        d.outcome === 'burnup'
+          ? 'ZU STEIL: VERGLÜHEN'
+          : d.outcome === 'skip'
+            ? 'ZU FLACH: ABPRALL'
+            : d.blackout
+              ? 'PLASMA-BLACKOUT'
+              : 'SICHERER KORRIDOR';
       ctx.fillStyle = t.textPrimary;
-      drawMathText(ctx, `Entry Corridor h(v) · α = −${d.entryAngleDeg.toFixed(1).replace('.', ',')}°`, x0 + 12, y0 + 20, MONO_SM, 10, 'left');
+      drawMathText(ctx, `Wiedereintritt h(v) · α = −${d.entryAngleDeg.toFixed(1).replace('.', ',')}° · ${statusTxt}`, x0 + 12, y0 + 20, MONO_SM, 10, 'left');
 
       // Right: Re-Entry Cockpit Telemetry Gauges (Instrument 3!)
       drawEnergySankeyPanel(ctx, x0 + leftW, y0, iw - leftW, ih, t, {

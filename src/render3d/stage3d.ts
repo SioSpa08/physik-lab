@@ -187,7 +187,7 @@ export class Stage3D {
     if (!this.isLiteGpu) {
       this.composer = new EffectComposer(this.renderer);
       this.composer.addPass(new RenderPass(this.scene, this.camera));
-      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.18, 0.26, 0.98);
+      this.bloomPass = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.35, 0.72);
       this.composer.addPass(this.bloomPass);
       this.useBloom = true;
     }
@@ -209,7 +209,7 @@ export class Stage3D {
     this.scene.add(this.gridHelper);
 
     if (this.bloomPass) {
-      this.bloomPass.strength = 0.18;
+      this.bloomPass.strength = 0.24;
     }
     void this.setLightingPreset('oppenheimer');
     this.dirty = true;

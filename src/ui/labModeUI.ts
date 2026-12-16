@@ -434,25 +434,6 @@ export function renderLayerDrawer(container: HTMLElement, snap?: ExperimentSnaps
     </div>
 
     <div>
-      <div class="layer-section-title">Studio-Licht (HDRI)</div>
-      <div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;">
-        ${(
-          [
-            ['auto', 'Auto'],
-            ['oppenheimer', 'Studio'],
-            ['daylight', 'Hörsaal'],
-            ['darkroom', 'Dunkelkammer'],
-          ] as const
-        )
-          .map(
-            ([id, label]) =>
-              `<button class="layer-preset-btn ${s.lightingPreset === id ? 'active' : ''}" data-lighting-preset="${id}">${label}</button>`
-          )
-          .join('')}
-      </div>
-    </div>
-
-    <div>
       <div class="layer-section-title">Aktive Ebenen</div>
       <div class="layer-check-list">
         ${visibleToggles
@@ -910,13 +891,13 @@ export function renderLabControls(
         let finalVal = curVal;
         if (commit) {
           const parsed = parseSiNumberInput(edit.value);
-          if (parsed !== null) {
-            const lo = typeof pDef.min === 'number' ? pDef.min : -Infinity;
-            const hi = typeof pDef.max === 'number' ? pDef.max : Infinity;
+          if (parsed !== null && Number.isFinite(parsed)) {
+            const lo = typeof pDef.min === 'number' ? (pDef.min >= 0 ? pDef.min : pDef.min * 5) : -Infinity;
+            const hi = typeof pDef.max === 'number' ? Math.max(pDef.max * 5, pDef.max + 100) : Infinity;
             finalVal = Math.max(lo, Math.min(hi, parsed));
             store.setParam(key, finalVal);
             const slider = container.querySelector<HTMLInputElement>(`[data-param="${key}"]`);
-            if (slider) slider.value = String(finalVal);
+            if (slider) slider.value = String(Math.min(Number(slider.max), Math.max(Number(slider.min), finalVal)));
           }
         }
         valBtn.textContent = finalVal.toFixed(dec).replace('.', ',');

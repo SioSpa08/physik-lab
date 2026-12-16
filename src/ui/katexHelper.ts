@@ -129,6 +129,15 @@ function renderPlainSegmentWithAutoMath(segment: string): string {
     return stash(`10^{${exp}}`);
   });
 
+  // 3b. Caret scientific notation like 10^-3 or 10^4
+  s = s.replace(/10\^(-?\d+)/g, (_m, exp: string) => stash(`10^{${exp}}`));
+
+  // 3c. Unicode subscript variables like v₀, h₀, m₁, R₂
+  s = s.replace(/([A-Za-z])([₀₁₂₃₄₅₆₇₈₉])([xy]?)/g, (_m, base: string, sub: string, tail: string) => {
+    const subMap: Record<string, string> = { '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4', '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9' };
+    return stash(`${base}_{${subMap[sub] ?? sub}${tail}}`);
+  });
+
   // 4. Inline compound SI units -> crisp KaTeX fractions (zero plain "km/h", "m/s²", "kg/m³"!)
   const INLINE_UNIT_TEX: Record<string, string> = {
     'km/h': '\\frac{\\text{km}}{\\text{h}}',

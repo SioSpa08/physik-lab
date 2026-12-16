@@ -17,7 +17,7 @@ import type { ModelFidelity, ScaleMode, UnitSystem } from '../physics/siUnits';
 import type { ParamValues, PlotSeries2D, TelemetryReadout, Trail3D } from '../physics/simulations/types';
 import { generateAbiTask, type AbiTask } from '../physics/trainer/abiGenerator';
 
-export type AppMode = 'home' | 'topics' | 'lab' | 'mindmap' | 'sandbox' | 'formula' | 'teach' | 'abi';
+export type AppMode = 'home' | 'topics' | 'lab' | 'mindmap' | 'sandbox' | 'formula' | 'notes' | 'teach' | 'abi';
 export type TopicSubTab = 'lab' | 'teach' | 'formula' | 'sandbox';
 export type RightTab = 'controls' | 'understand' | 'derivation' | 'formulas' | 'measure';
 export type StageViewMode = '3d' | '2d';
@@ -237,7 +237,7 @@ class AppStore {
 
     this.state = {
       theme: initialTheme,
-      lightingPreset: 'auto',
+      lightingPreset: 'oppenheimer',
       fidelity: initialFidelity,
       scaleMode: 'schematic',
       unitSystem: initialUnitSystem,
