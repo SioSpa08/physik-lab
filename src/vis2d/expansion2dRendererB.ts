@@ -246,7 +246,7 @@ export function renderExpansion2D(
       const d = spec.supersonic;
       if (!d) return;
       drawSwissCard(ctx, x0, y0, iw, ih, t, d.regime === 'supersonic' ? ACCENTS.electric.hex : ACCENTS.magnetic.hex);
-      const cx = x0 + iw * 0.36;
+      const cx = x0 + iw * 0.34;
       const cy = y0 + ih * 0.52;
 
       // Background Schlieren streamlines (Instrument 4!)
@@ -690,7 +690,7 @@ export function renderExpansion2D(
       const d = spec.reynolds;
       if (!d) return;
       drawSwissCard(ctx, x0, y0, iw, ih, t, d.turbulent ? ACCENTS.lorentz.hex : ACCENTS.motion.hex);
-      const cx = x0 + iw * 0.36;
+      const cx = x0 + iw * 0.34;
       const cy = y0 + ih * 0.52;
       const gfRey = getGpuFluidB();
       const gpuRey = gfRey
@@ -1397,6 +1397,24 @@ export function renderExpansion2D(
       const gh = ih - padT - padB;
       const mapV = (v: number) => x0 + padL + (Math.max(0, Math.min(11.5, v)) / 11.5) * gw;
       const mapH = (alt: number) => y0 + padT + (1 - Math.max(0, Math.min(125, alt)) / 125) * gh;
+
+      const gfRe = getGpuFluidB();
+      const gpuRe = gfRe
+        ? gfRe.renderGpuFluid2D({
+            obstacle: { kind: 'cylinder', cxNorm: 0.45, cyNorm: 0.5, radiusNorm: 0.09, shape: 'cylinder' },
+            flowSpeed: 1.85,
+            vorticity: 11,
+            visMode: 'vorticity',
+            lightTheme: false,
+            simKey: 'cap-reentry',
+          })
+        : null;
+      if (gpuRe) {
+        ctx.save();
+        ctx.globalAlpha = 0.52;
+        ctx.drawImage(gpuRe, x0 + padL, y0 + padT, gw, gh);
+        ctx.restore();
+      }
 
       // Atmospheric strata bands (0-40 km Stratosphäre, 40-80 km Mesosphäre, 80-120 km Thermosphäre)
       const strata: Array<{ a0: number; a1: number; label: string; alpha: number }> = [
