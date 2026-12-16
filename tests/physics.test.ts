@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { ACCENTS, syncActiveAccentTheme } from '../src/design/tokens';
+import { HERO_REGISTRY } from '../src/labs/heroRegistry';
 import { CONST, NATURAL_CONSTANTS } from '../src/physics/constants';
 import { createPlanckBuoyancySim } from '../src/physics/simulations/planck2dLab';
 import { rk4Step } from '../src/physics/integrators/rk4';
@@ -1596,5 +1597,19 @@ describe('Numerical Physics Accuracy & Curriculum Completeness', () => {
     syncActiveAccentTheme('obsidian');
     expect(ACCENTS.electric.hex).toBe('#E5A024');
     expect(ACCENTS.magnetic.hex).toBe('#4CA8E0');
+
+    // 4. Phase A: Hero GLTF registry & live cutawaySlice store contract
+    const heroEntries = Object.entries(HERO_REGISTRY);
+    expect(heroEntries.length).toBeGreaterThanOrEqual(7);
+    for (const [expId, spec] of heroEntries) {
+      expect(EXPERIMENTS.some((e) => e.id === expId), `Unknown hero expId ${expId}`).toBe(true);
+      expect(spec.modelFile.endsWith('.glb')).toBe(true);
+      expect(spec.rootNode.length).toBeGreaterThan(2);
+      expect(spec.hideProceduralPrefixes.length).toBeGreaterThan(0);
+    }
+    store.updateLayers({ cutawaySlice: 0.45 });
+    expect(store.get().layers.cutawaySlice).toBeCloseTo(0.45, 3);
+    store.selectExperiment('em-fadenstrahl');
+    expect(store.get().layers.cutawaySlice).toBe(0);
   });
 });

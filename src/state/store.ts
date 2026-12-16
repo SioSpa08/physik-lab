@@ -27,6 +27,8 @@ export type CutawayMode = 'auto' | 'solid' | 'transparent' | 'hidden';
 export interface VisualLayersState {
   detailLevel: DetailLevel;
   cutawayMode: CutawayMode;
+  /** 0 = off, 0.01..1 = live 3D front-to-back clipping plane */
+  cutawaySlice: number;
   showForces: boolean;
   showFields: boolean;
   showKinematics: boolean;
@@ -42,7 +44,7 @@ export interface VisualLayersState {
 
 export const LAYER_PRESETS: Record<
   DetailLevel,
-  Omit<VisualLayersState, 'detailLevel' | 'cutawayMode' | 'hiddenVectorIds'>
+  Omit<VisualLayersState, 'detailLevel' | 'cutawayMode' | 'cutawaySlice' | 'hiddenVectorIds'>
 > = {
   compact: {
     showForces: true,
@@ -253,6 +255,7 @@ class AppStore {
       layers: {
         detailLevel: 'standard',
         cutawayMode: 'auto',
+        cutawaySlice: 0,
         ...LAYER_PRESETS.standard,
         hiddenVectorIds: [],
       },
@@ -546,7 +549,7 @@ class AppStore {
       selectedVectorId: null,
       ghost: null,
       mystery: null,
-      layers: { ...this.state.layers, hiddenVectorIds: [] },
+      layers: { ...this.state.layers, cutawaySlice: 0, hiddenVectorIds: [] },
       ...(firstFormula
         ? {
             selectedFormulaId: firstFormula.id,

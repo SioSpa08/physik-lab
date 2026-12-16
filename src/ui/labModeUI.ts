@@ -426,6 +426,14 @@ export function renderLayerDrawer(container: HTMLElement, snap?: ExperimentSnaps
     }
 
     <div>
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+        <span class="layer-section-title" style="margin:0;">Schnitt-Ebene (3D)</span>
+        <span class="mono" id="cutaway-slice-val" style="font-size:10.5px;color:var(--text-secondary);">${Math.round(ly.cutawaySlice * 100)} %</span>
+      </div>
+      <input id="cutaway-slice-slider" class="param-slider" type="range" min="0" max="100" step="1" value="${Math.round(ly.cutawaySlice * 100)}" aria-label="Schnitt-Ebene (3D)" />
+    </div>
+
+    <div>
       <div class="layer-section-title">Aktive Ebenen</div>
       <div class="layer-check-list">
         ${visibleToggles
@@ -471,6 +479,14 @@ export function renderLayerDrawer(container: HTMLElement, snap?: ExperimentSnaps
     btn.addEventListener('click', () => {
       store.updateLayers({ cutawayMode: btn.dataset.cutaway as CutawayMode });
     });
+  });
+
+  const sliceInp = container.querySelector('#cutaway-slice-slider') as HTMLInputElement | null;
+  const sliceVal = container.querySelector('#cutaway-slice-val');
+  sliceInp?.addEventListener('input', () => {
+    const pct = Number(sliceInp.value);
+    if (sliceVal) sliceVal.textContent = `${pct} %`;
+    store.updateLayers({ cutawaySlice: pct / 100 });
   });
 
   container.querySelectorAll<HTMLInputElement>('[data-layer-key]').forEach((chk) => {

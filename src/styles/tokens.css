@@ -7,26 +7,27 @@
 :root,
 [data-theme='obsidian'] {
   --bg-canvas: #090a0c;
-  --bg-surface: #0f1114;
-  --bg-elevated: #15181d;
-  --bg-recessed: #0c0e11;
-  --bg-hover: #1b1f26;
-  --bg-panel-overlay: rgba(15, 17, 20, 0.94);
+  --bg-surface: #0f1013;
+  --bg-elevated: #16181c;
+  --bg-recessed: #0c0d10;
+  --bg-hover: #1b1e24;
+  --bg-panel-overlay: rgba(15, 16, 19, 0.94);
   --bg-pin: rgba(9, 10, 12, 0.88);
   --bg-success-tint: rgba(46, 184, 134, 0.14);
   --bg-error-tint: rgba(224, 82, 99, 0.14);
   --bg-selection: rgba(255, 255, 255, 0.16);
   --bg-modal-backdrop: rgba(0, 0, 0, 0.65);
-  --border-hairline: #22262e;
-  --border-strong: #353b47;
-  --text-primary: #eceff4;
-  --text-secondary: #a4abb8;
-  --text-muted: #8d96a6;
-  --accent-ui: #e2e6ee;
+  --border-hairline: #23262c;
+  --border-strong: #383d46;
+  --text-primary: #eeeae2;
+  --text-secondary: #a8a49c;
+  --text-muted: #8b8882;
+  --accent-ui: #eeeae2;
   --accent-ui-ink: #090a0c;
-  --accent-rule: #d5dae3;
-  --slider-track: #272c35;
-  --slider-thumb: #eceff4;
+  --accent-rule: #d5d0c6;
+  --accent-brass: #b99652;
+  --slider-track: #272a30;
+  --slider-thumb: #eeeae2;
 
   --radius-xs: 2px;
   --radius-sm: 3px;

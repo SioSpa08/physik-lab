@@ -993,6 +993,7 @@ function bootstrap(): void {
     syncActiveAccentTheme(s.theme);
     if (themeSelectEl.value !== s.theme) themeSelectEl.value = s.theme;
     stage?.setTheme(s.theme);
+    stage?.setCutawaySlice(s.layers.cutawaySlice);
     stage2d?.setTheme(s.theme);
     stage2d?.setColormap(s.colormap);
     graph.setTheme(s.theme);

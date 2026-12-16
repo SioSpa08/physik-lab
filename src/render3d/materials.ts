@@ -19,8 +19,10 @@ export class MaterialRegistry {
   private meshMaterials = new Map<string, THREE.Material>();
   private opacityCache = new Map<string, THREE.Material>();
   private lineMaterials = new Map<string, THREE.LineBasicMaterial>();
+  private beamGlowCache = new Map<string, THREE.MeshBasicMaterial>();
   private spectralCache = new Map<number, THREE.MeshStandardMaterial>();
   private spectralLineCache = new Map<number, THREE.LineBasicMaterial>();
+  private activeClippingPlanes: THREE.Plane[] = [];
   private theme: ThemeId = 'obsidian';
 
   constructor(initialTheme: ThemeId = 'obsidian') {
@@ -57,11 +59,11 @@ export class MaterialRegistry {
     this.meshMaterials.set(
       'darkSteel',
       new THREE.MeshPhysicalMaterial({
-        color: 0x383f4b,
-        metalness: 0.78,
-        roughness: 0.34,
-        clearcoat: 0.22,
-        clearcoatRoughness: 0.28,
+        color: 0x1d2127,
+        metalness: 0.88,
+        roughness: 0.32,
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.26,
       })
     );
 
@@ -88,10 +90,10 @@ export class MaterialRegistry {
     this.meshMaterials.set(
       'bakeliteDark',
       new THREE.MeshPhysicalMaterial({
-        color: 0x1e1a19,
-        metalness: 0.08,
+        color: 0x181311,
+        metalness: 0.04,
         roughness: 0.26,
-        clearcoat: 0.65,
+        clearcoat: 0.25,
         clearcoatRoughness: 0.18,
       })
     );
@@ -117,10 +119,10 @@ export class MaterialRegistry {
     this.meshMaterials.set(
       'brushedCopper',
       new THREE.MeshPhysicalMaterial({
-        color: 0xcf804d,
-        metalness: 0.9,
+        color: 0xb86b3b,
+        metalness: 0.94,
         roughness: 0.22,
-        clearcoat: 0.28,
+        clearcoat: 0.22,
         clearcoatRoughness: 0.18,
       })
     );
@@ -128,10 +130,10 @@ export class MaterialRegistry {
     this.meshMaterials.set(
       'brass',
       new THREE.MeshPhysicalMaterial({
-        color: 0xd6ad56,
-        metalness: 0.88,
-        roughness: 0.22,
-        clearcoat: 0.26,
+        color: 0xb99652,
+        metalness: 0.93,
+        roughness: 0.25,
+        clearcoat: 0.22,
         clearcoatRoughness: 0.18,
       })
     );
@@ -139,10 +141,10 @@ export class MaterialRegistry {
     this.meshMaterials.set(
       'ceramicWhite',
       new THREE.MeshPhysicalMaterial({
-        color: 0xe6e9ef,
-        metalness: 0.04,
-        roughness: 0.22,
-        clearcoat: 0.55,
+        color: 0xe6e1d6,
+        metalness: 0.02,
+        roughness: 0.16,
+        clearcoat: 0.38,
         clearcoatRoughness: 0.15,
       })
     );
@@ -174,9 +176,9 @@ export class MaterialRegistry {
     this.meshMaterials.set(
       'phosphorScreen',
       new THREE.MeshStandardMaterial({
-        color: 0x1e3328,
-        emissive: 0x0f2b1e,
-        emissiveIntensity: 0.28,
+        color: 0x142b1d,
+        emissive: 0x081c10,
+        emissiveIntensity: 0.32,
         metalness: 0.08,
         roughness: 0.44,
         transparent: true,
@@ -506,18 +508,67 @@ export class MaterialRegistry {
       if (tr) tr.color.set(hex);
       const ln = this.lineMaterials.get(token);
       if (ln) ln.color.set(hex);
+      const bg = this.beamGlowCache.get(token);
+      if (bg) bg.color.set(hex);
     }
+  }
+
+  /** Applies live cutaway clipping planes to structural/housing materials while keeping beams & vectors uncut. */
+  public setClippingPlanes(planes: THREE.Plane[]): void {
+    this.activeClippingPlanes = planes;
+    const shouldClip = (key: string) =>
+      !key.startsWith('glow:') &&
+      !key.startsWith('phosphorGlow') &&
+      key !== 'benchSurface' &&
+      key !== '__waveSurface';
+
+    for (const [key, mat] of this.meshMaterials) {
+      if (shouldClip(key)) {
+        mat.clippingPlanes = planes;
+        mat.clipShadows = planes.length > 0;
+        mat.needsUpdate = true;
+      }
+    }
+    for (const [key, mat] of this.opacityCache) {
+      if (shouldClip(key)) {
+        mat.clippingPlanes = planes;
+        mat.clipShadows = planes.length > 0;
+        mat.needsUpdate = true;
+      }
+    }
+  }
+
+  public getActiveClippingPlanes(): THREE.Plane[] {
+    return this.activeClippingPlanes;
+  }
+
+  /** Subtle volumetric additive halo material for luminous electron/laser beam tubes. */
+  public getBeamGlowMaterial(accent: AccentToken): THREE.MeshBasicMaterial {
+    let mat = this.beamGlowCache.get(accent);
+    if (!mat) {
+      mat = new THREE.MeshBasicMaterial({
+        color: getAccentHex(accent, this.theme),
+        transparent: true,
+        opacity: 0.34,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      });
+      this.beamGlowCache.set(accent, mat);
+    }
+    return mat;
   }
 
   public dispose(): void {
     for (const m of this.meshMaterials.values()) m.dispose();
     for (const m of this.opacityCache.values()) m.dispose();
     for (const m of this.lineMaterials.values()) m.dispose();
+    for (const m of this.beamGlowCache.values()) m.dispose();
     for (const m of this.spectralCache.values()) m.dispose();
     for (const m of this.spectralLineCache.values()) m.dispose();
     this.meshMaterials.clear();
     this.opacityCache.clear();
     this.lineMaterials.clear();
+    this.beamGlowCache.clear();
     this.spectralCache.clear();
     this.spectralLineCache.clear();
   }

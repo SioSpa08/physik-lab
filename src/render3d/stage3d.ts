@@ -28,6 +28,8 @@ export class Stage3D {
   private readonly isLiteGpu: boolean;
   private pmremGenerator: THREE.PMREMGenerator;
   private envRT: THREE.WebGLRenderTarget;
+  private readonly cutawayPlane = new THREE.Plane(new THREE.Vector3(0, 0, -1), 100);
+  private cutawaySliceFrac = 0;
   private gridHelper: THREE.GridHelper;
   private floorMesh: THREE.Mesh;
   private container: HTMLElement;
@@ -93,6 +95,7 @@ export class Stage3D {
     this.renderer.shadowMap.type = this.isLiteGpu ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.06;
+    this.renderer.localClippingEnabled = true;
     this.renderer.domElement.addEventListener('webglcontextlost', this.onWebglLost, false);
     this.renderer.domElement.addEventListener('webglcontextrestored', this.onWebglRestored, false);
     container.appendChild(this.renderer.domElement);
@@ -102,12 +105,13 @@ export class Stage3D {
     this.envRT = this.pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
     this.scene.environment = this.envRT.texture;
     this.scene.environmentIntensity = initialTheme === 'obsidian' ? 0.88 : 0.78;
+    void this.tryLoadStudioHdri();
 
-    // Precision 3-point photographic lab studio lighting
-    const hemi = new THREE.HemisphereLight(0xf4f7fc, 0x161a22, 0.56);
+    // Precision 3-point photographic Oppenheimer lab studio lighting
+    const hemi = new THREE.HemisphereLight(0xf4f2ec, 0x16181e, 0.54);
     this.scene.add(hemi);
 
-    const keyLight = new THREE.DirectionalLight(0xfff9f0, 1.32);
+    const keyLight = new THREE.DirectionalLight(0xfff2dc, 1.38);
     keyLight.position.set(7.5, 12.5, 8.5);
     keyLight.castShadow = true;
     const shadowSize = this.isLiteGpu ? 1024 : 1536;
@@ -122,12 +126,12 @@ export class Stage3D {
     keyLight.shadow.bias = -0.00035;
     this.scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0xc2dcf8, 0.62);
-    rimLight.position.set(-8.5, 6.0, -7.5);
+    const rimLight = new THREE.DirectionalLight(0xbdd9f8, 0.68);
+    rimLight.position.set(-8.5, 7.2, -7.5);
     this.scene.add(rimLight);
 
-    const fillLight = new THREE.DirectionalLight(0xe4eaf4, 0.28);
-    fillLight.position.set(-5.0, 3.5, 7.5);
+    const fillLight = new THREE.DirectionalLight(0xf0e4d4, 0.24);
+    fillLight.position.set(-5.0, 3.2, 7.5);
     this.scene.add(fillLight);
 
     // Seamless lab bench floor flush at y = 0
@@ -199,6 +203,62 @@ export class Stage3D {
 
   public markDirty(): void {
     this.dirty = true;
+  }
+
+  /** Sets live front-to-back cutaway slice plane (0 = off, 0.01..1 = slice from +Z to -Z). */
+  public setCutawaySlice(frac: number): void {
+    const clamped = Math.max(0, Math.min(1, frac));
+    if (Math.abs(clamped - this.cutawaySliceFrac) < 0.004) return;
+    this.cutawaySliceFrac = clamped;
+    if (clamped <= 0.01) {
+      this.materials.setClippingPlanes([]);
+    } else {
+      this.cutawayPlane.constant = THREE.MathUtils.lerp(2.2, -1.8, clamped);
+      this.materials.setClippingPlanes([this.cutawayPlane]);
+    }
+    const planes = this.materials.getActiveClippingPlanes();
+    this.contentRoot.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.userData.isHeroAsset) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m && !obj.userData.isEmissiveHero) {
+            m.clippingPlanes = planes;
+            m.clipShadows = planes.length > 0;
+            m.needsUpdate = true;
+          }
+        }
+      }
+    });
+    this.dirty = true;
+  }
+
+  private async tryLoadStudioHdri(): Promise<void> {
+    try {
+      const mRes = await fetch('./models/manifest.json', { cache: 'no-cache' });
+      if (!mRes.ok) return;
+      const entries = (await mRes.json()) as Array<{ file?: string } | string>;
+      const hasHdri =
+        Array.isArray(entries) &&
+        entries.some((e) => (typeof e === 'string' ? e : e?.file) === 'studio_oppenheimer.hdr');
+      if (!hasHdri) return;
+
+      const { RGBELoader } = await import('three/examples/jsm/loaders/RGBELoader.js');
+      const loader = new RGBELoader();
+      const tex = await loader.loadAsync('./models/studio_oppenheimer.hdr');
+      tex.mapping = THREE.EquirectangularReflectionMapping;
+      const nextEnv = this.pmremGenerator.fromEquirectangular(tex);
+      tex.dispose();
+      if (!this.contextLost) {
+        this.envRT.dispose();
+        this.envRT = nextEnv;
+        this.scene.environment = nextEnv.texture;
+        this.dirty = true;
+      } else {
+        nextEnv.dispose();
+      }
+    } catch {
+      // Keep procedural RoomEnvironment silently when HDRI is not yet exported
+    }
   }
 
   public needsRender(isPlaying: boolean): boolean {

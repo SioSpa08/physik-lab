@@ -11,6 +11,8 @@ import type {
   WaveSurface3D,
 } from '../physics/simulations/types';
 import type { VisualLayersState } from '../state/store';
+import { HERO_REGISTRY, type HeroAssetSpec } from '../labs/heroRegistry';
+import { loadHeroModel } from './assetLoader';
 import type { MaterialRegistry } from './materials';
 
 export interface ActiveVectorLabel {
@@ -27,6 +29,7 @@ export interface ActiveVectorLabel {
 const DEFAULT_LAYERS: VisualLayersState = {
   detailLevel: 'standard',
   cutawayMode: 'auto',
+  cutawaySlice: 0,
   showForces: true,
   showFields: true,
   showKinematics: true,
@@ -77,6 +80,9 @@ export class SnapshotRenderer {
   private meshPool = new Map<string, THREE.Mesh>();
   private arrowPool = new Map<string, { group: THREE.Group; shaft: THREE.Mesh; head: THREE.Mesh; progress: number }>();
   private linePool = new Map<string, THREE.Line>();
+  private beamGlowPool = new Map<string, { mesh: THREE.Mesh; sig: string }>();
+  private heroModels = new Map<string, { group: THREE.Group | null; loading: boolean; spec: HeroAssetSpec }>();
+  private activeHeroExpId: string | null = null;
   private lastSyncMs = 0;
   private readonly raycaster = new THREE.Raycaster();
   private readonly rayNdc = new THREE.Vector2();
@@ -332,9 +338,50 @@ export class SnapshotRenderer {
     const dtAnim = this.lastSyncMs > 0 ? Math.min(0.08, Math.max(0.008, (nowMs - this.lastSyncMs) / 1000)) : 0.016;
     this.lastSyncMs = nowMs;
 
+    // 0. Optional Blender-authored Hero Asset Bridge (non-blocking, zero-change fallback if absent)
+    const heroSpec = HERO_REGISTRY[snapshot.experimentId];
+    let activeHeroGroup: THREE.Group | null = null;
+    if (heroSpec) {
+      let entry = this.heroModels.get(snapshot.experimentId);
+      if (!entry) {
+        entry = { group: null, loading: true, spec: heroSpec };
+        this.heroModels.set(snapshot.experimentId, entry);
+        void loadHeroModel(heroSpec.modelFile, heroSpec.glassNodes).then((grp) => {
+          if (grp) {
+            grp.visible = this.activeHeroExpId === snapshot.experimentId;
+            this.root.add(grp);
+          }
+          entry!.group = grp;
+          entry!.loading = false;
+        });
+      }
+      if (this.activeHeroExpId !== snapshot.experimentId) {
+        for (const [id, item] of this.heroModels) {
+          if (item.group) item.group.visible = id === snapshot.experimentId;
+        }
+        this.activeHeroExpId = snapshot.experimentId;
+      }
+      activeHeroGroup = entry.group;
+      if (activeHeroGroup) {
+        activeHeroGroup.visible = true;
+        this.syncHeroAssetNodes(activeHeroGroup, heroSpec, snapshot, layers);
+      }
+    } else if (this.activeHeroExpId) {
+      for (const item of this.heroModels.values()) {
+        if (item.group) item.group.visible = false;
+      }
+      this.activeHeroExpId = null;
+    }
+
     // 1. Bodies
     const activeBodyKeys = new Set<string>();
     for (const body of snapshot.bodies) {
+      if (
+        activeHeroGroup &&
+        heroSpec?.hideProceduralPrefixes.some((pref) => body.id.startsWith(pref))
+      ) {
+        continue;
+      }
       if (!isBodyVisibleByLayer(body, layers)) continue;
       const geoSig = body.geo
         ? `${body.geo.turns ?? ''}_${body.geo.tubeRadius ?? ''}_${body.geo.innerRadius ?? ''}_${body.geo.arc ?? ''}_${body.geo.cutaway ? 'c' : ''}`
@@ -536,6 +583,43 @@ export class SnapshotRenderer {
       }
     }
 
+    // 3b. Subtle Volumetric Beam Halo on luminous electron/laser trajectories
+    const activeGlowKeys = new Set<string>();
+    for (const trail of snapshot.trails) {
+      const isBeam =
+        (trail.id.includes('beam') || trail.id.includes('faden') || trail.id.includes('ray')) &&
+        trail.points.length >= 2 &&
+        layers.showTrajectories;
+      if (!isBeam) continue;
+      activeGlowKeys.add(trail.id);
+      const first = trail.points[0];
+      const last = trail.points[trail.points.length - 1];
+      const sig = `${trail.points.length}:${first[0].toFixed(2)},${first[1].toFixed(2)}:${last[0].toFixed(2)},${last[1].toFixed(2)}`;
+      let entry = this.beamGlowPool.get(trail.id);
+      if (!entry || entry.sig !== sig) {
+        if (entry) {
+          entry.mesh.geometry.dispose();
+          this.root.remove(entry.mesh);
+        }
+        const pts = trail.points.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const segs = Math.min(48, Math.max(8, trail.points.length * 2));
+        const geom = new THREE.TubeGeometry(curve, segs, 0.032, 6, false);
+        const mesh = new THREE.Mesh(geom, this.materials.getBeamGlowMaterial(trail.accent));
+        mesh.renderOrder = 5;
+        this.root.add(mesh);
+        entry = { mesh, sig };
+        this.beamGlowPool.set(trail.id, entry);
+      }
+      entry.mesh.material = this.materials.getBeamGlowMaterial(trail.accent);
+      entry.mesh.visible = true;
+    }
+    for (const [key, entry] of this.beamGlowPool) {
+      if (!activeGlowKeys.has(key)) {
+        entry.mesh.visible = false;
+      }
+    }
+
     // 4. Optional 3D Wave Surface (Wellenwanne / |psi|^2)
     if (snapshot.waveSurface) {
       this.syncWaveSurface(snapshot.waveSurface);
@@ -609,16 +693,70 @@ export class SnapshotRenderer {
     return null;
   }
 
+  private syncHeroAssetNodes(
+    heroGroup: THREE.Group,
+    spec: HeroAssetSpec,
+    snapshot: ExperimentSnapshot,
+    layers: VisualLayersState
+  ): void {
+    const planes = this.materials.getActiveClippingPlanes();
+    for (const gName of spec.glassNodes) {
+      const node = heroGroup.getObjectByName(gName);
+      if (node) {
+        node.visible = layers.cutawayMode !== 'hidden';
+      }
+    }
+    if (spec.filamentNode) {
+      const fil = heroGroup.getObjectByName(spec.filamentNode);
+      if (fil instanceof THREE.Mesh) {
+        const mat = fil.material as THREE.MeshStandardMaterial;
+        const uHeat = typeof snapshot.metrics.heaterV === 'number' ? snapshot.metrics.heaterV : 6.3;
+        const glow = Math.max(0, Math.min(1.8, (uHeat / 6.3) * 1.45));
+        if (mat && 'emissiveIntensity' in mat) {
+          mat.emissive.setHex(0xff8c24);
+          mat.emissiveIntensity = glow;
+        }
+      }
+    }
+    if (spec.movableNodes) {
+      if (spec.movableNodes.plateTop) {
+        const pt = heroGroup.getObjectByName(spec.movableNodes.plateTop);
+        const bodyTop = snapshot.bodies.find((b) => b.id === 'crt-plate-top' || b.id === 'mil-plate-top');
+        if (pt && bodyTop) pt.position.y = bodyTop.position[1];
+      }
+      if (spec.movableNodes.plateBottom) {
+        const pb = heroGroup.getObjectByName(spec.movableNodes.plateBottom);
+        const bodyBot = snapshot.bodies.find((b) => b.id === 'crt-plate-bot' || b.id === 'mil-plate-bot');
+        if (pb && bodyBot) pb.position.y = bodyBot.position[1];
+      }
+    }
+    heroGroup.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && !obj.userData.isEmissiveHero) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m && m.clippingPlanes !== planes) {
+            m.clippingPlanes = planes;
+            m.clipShadows = planes.length > 0;
+            m.needsUpdate = true;
+          }
+        }
+      }
+    });
+  }
+
   public dispose(): void {
     for (const g of Object.values(this.baseGeometries)) g.dispose();
     for (const g of this.proceduralCache.values()) g.dispose();
     for (const e of this.boxCache.values()) e.geom.dispose();
     for (const line of this.linePool.values()) line.geometry.dispose();
+    for (const e of this.beamGlowPool.values()) e.mesh.geometry.dispose();
     if (this.waveMesh) this.waveMesh.geometry.dispose();
     this.proceduralCache.clear();
     this.boxCache.clear();
     this.meshPool.clear();
     this.arrowPool.clear();
     this.linePool.clear();
+    this.beamGlowPool.clear();
+    this.heroModels.clear();
   }
 }
