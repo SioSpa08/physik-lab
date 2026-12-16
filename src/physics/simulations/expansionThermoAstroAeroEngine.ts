@@ -1280,15 +1280,20 @@ export function createTurbofanRuntime(): ExperimentRuntime {
     return { ...evalCycle(bypassRatio, throttlePct, vInMs), engineType };
   };
 
+  let explodeAnim = 0;
+
   return {
-    reset() {
+    reset(params) {
       t = 0;
       fanAngle = 0;
+      explodeAnim = bool(params, 'explodedView', false) ? 1 : 0;
     },
     step(dt, params) {
       const c = calc(params);
       t += dt;
       fanAngle += (2.5 + (c.throttlePct / 100) * 14) * dt;
+      const targetExplode = bool(params, 'explodedView', false) ? 1 : 0;
+      explodeAnim += (targetExplode - explodeAnim) * Math.min(1, dt * 4.5);
     },
     snapshot(params): ExperimentSnapshot {
       const c = calc(params);
@@ -1298,6 +1303,8 @@ export function createTurbofanRuntime(): ExperimentRuntime {
       const standH = Math.max(0.45, cy - outerR + 0.06);
       const fadeSpec = { focusPoint: [0, cy, 0] as Vec3, nearDist: 2.3, farDist: 5.8, minOpacity: 0.12 };
 
+      const fanBlades = Math.max(8, Math.min(24, Math.round(num(params, 'fanBlades', 16))));
+      const ex = (baseX: number, stageIdx: number) => baseX + (stageIdx - 3) * explodeAnim * 0.62;
       const bodies: SceneBody3D[] = [
         // Test-cell steel gantry & side cradle struts (zero fan blade clipping!)
         { id: 'tf-base', kind: 'box', position: [0, 0.08, 0], scale: [4.6, 0.16, 2.8], material: 'matteObsidian', layer: 'apparatus' },
@@ -1337,30 +1344,63 @@ export function createTurbofanRuntime(): ExperimentRuntime {
         },
         { id: 'tf-inlet-lip', kind: 'torus', position: [-1.52, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [outerR * 0.94, outerR * 0.94, 0.55], material: 'brushedAlu', layer: 'housing', autoFade: fadeSpec },
         // Central shaft + nose spinner cone
-        { id: 'tf-shaft', kind: 'cylinder', position: [0.1, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.12, 3.1 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 3.8, 0.12], material: 'enamelSilver', layer: 'apparatus' },
-        { id: 'tf-spinner', kind: 'cone', position: [-1.55 - Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.95, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.24, 0.42, 0.24], material: 'bakeliteDark', layer: 'apparatus' },
+        { id: 'tf-shaft', kind: 'cylinder', position: [0.1, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.12, 3.1 + explodeAnim * 3.8, 0.12], material: 'enamelSilver', layer: 'apparatus' },
+        { id: 'tf-spinner', kind: 'cone', position: [ex(-1.55, 0), cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.24, 0.42, 0.24], material: 'bakeliteDark', layer: 'apparatus' },
         // Cold-air multi-stage compressor (blue-steel)
-        { id: 'tf-comp-1', kind: 'cylinder', position: [-0.62 - Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.3, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.46, 0.38, 0.46], material: 'enamelBlue', layer: 'apparatus' },
-        { id: 'tf-comp-2', kind: 'cylinder', position: [-0.15 - Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 0.65, cy, 0], rotation: [fanAngle * 1.6, 0, Math.PI / 2], scale: [0.38, 0.42, 0.38], material: 'accent:magnetic', layer: 'apparatus' },
+        { id: 'tf-comp-1', kind: 'cylinder', position: [ex(-0.62, 1), cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.46, 0.38, 0.46], material: 'enamelBlue', layer: 'apparatus' },
+        { id: 'tf-comp-2', kind: 'cylinder', position: [ex(-0.15, 2), cy, 0], rotation: [fanAngle * 1.6, 0, Math.PI / 2], scale: [0.38, 0.42, 0.38], material: 'accent:magnetic', layer: 'apparatus' },
         // Annular Combustor on apparatus layer (visible even without micro layer) + glowing plasma flame ring
-        { id: 'tf-combustor', kind: 'hollowCylinder', position: [0.42, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.44, 0.56, 0.44], material: 'tungstenHot', geo: { innerRadius: 0.52, cutaway: true }, layer: 'apparatus' },
-        { id: 'tf-flame-ring', kind: 'torus', position: [0.42, cy, 0], rotation: [0, Math.PI / 2, 0], scale: [0.32, 0.32, 0.42], material: 'glow:electric', layer: 'micro' },
+        { id: 'tf-combustor', kind: 'hollowCylinder', position: [ex(0.42, 3), cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.44, 0.56, 0.44], material: 'tungstenHot', geo: { innerRadius: 0.52, cutaway: true }, layer: 'apparatus' },
+        { id: 'tf-flame-ring', kind: 'torus', position: [ex(0.42, 3), cy, 0], rotation: [0, Math.PI / 2, 0], scale: [0.32, 0.32, 0.42], material: 'glow:electric', layer: 'fieldVectors' },
         // High & Low pressure Turbine stages rotating in SAME direction as connected shaft!
-        { id: 'tf-turb-1', kind: 'cylinder', position: [0.95 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 0.65, cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.42, 0.3, 0.42], material: 'tungstenWarm', layer: 'apparatus' },
-        { id: 'tf-turb-2', kind: 'cylinder', position: [1.32 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.3, cy, 0], rotation: [fanAngle, 0, Math.PI / 2], scale: [0.48, 0.28, 0.48], material: 'brushedCopper', layer: 'apparatus' },
+        { id: 'tf-turb-1', kind: 'cylinder', position: [ex(0.95, 4), cy, 0], rotation: [fanAngle * 1.4, 0, Math.PI / 2], scale: [0.42, 0.3, 0.42], material: 'tungstenWarm', layer: 'apparatus' },
+        { id: 'tf-turb-2', kind: 'cylinder', position: [ex(1.32, 5), cy, 0], rotation: [fanAngle, 0, Math.PI / 2], scale: [0.48, 0.28, 0.48], material: 'brushedCopper', layer: 'apparatus' },
         // Exhaust core nozzle & center plug
-        { id: 'tf-nozzle', kind: 'hollowCylinder', position: [1.75 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.95, cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.42, 0.55, 0.42], material: 'darkSteel', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
-        { id: 'tf-plug', kind: 'cone', position: [2.05 + Math.max(0, Math.min(1, num(params, 'explodePct', 0) / 100)) * 1.95, cy, 0], rotation: [0, 0, -Math.PI / 2], scale: [0.22, 0.58, 0.22], material: 'ironCore', layer: 'apparatus' },
+        { id: 'tf-nozzle', kind: 'hollowCylinder', position: [ex(1.75, 6), cy, 0], rotation: [0, 0, Math.PI / 2], scale: [0.42, 0.55, 0.42], material: 'darkSteel', geo: { innerRadius: 0.78 }, layer: 'apparatus' },
+        { id: 'tf-plug', kind: 'cone', position: [ex(2.05, 6), cy, 0], rotation: [0, 0, -Math.PI / 2], scale: [0.22, 0.58, 0.22], material: 'ironCore', layer: 'apparatus' },
       ];
 
-      // 8 rotating Titanium Fan Blades at inlet (x = -1.25) strictly inside inner radius (0.86 * outerR)
-      for (let b = 0; b < 8; b++) {
-        const a = fanAngle + (b * Math.PI) / 4;
+      // 12 Animated Volumetric 3D Combustor Flame Tongues
+      const flameScale = 0.7 + (c.throttlePct / 100) * 0.85;
+      for (let fl = 0; fl < 12; fl++) {
+        const ang = (fl / 12) * Math.PI * 2 + t * 1.8;
+        const flicker = 0.8 + 0.35 * Math.sin(t * 24 + fl * 2.1);
+        bodies.push({
+          id: `tf-flame-tongue-${fl}`,
+          kind: 'cone',
+          position: [ex(0.42, 3) + 0.1 * flicker, cy + Math.cos(ang) * 0.31, Math.sin(ang) * 0.31],
+          rotation: [0, 0, -Math.PI / 2],
+          scale: [0.06 * flameScale, 0.24 * flameScale * flicker, 0.06 * flameScale],
+          material: fl % 2 === 0 ? 'glow:positive' : 'glow:lorentz',
+          layer: 'fieldVectors',
+        });
+      }
+
+      // 8 Oscillating Heat-Shimmer (Hitzeflimmern) Waves behind combustor & nozzle
+      const shimmerAmp = 0.04 + ((c.tCombK - 1000) / 1000) * 0.08;
+      for (let sh = 0; sh < 8; sh++) {
+        const u = (t * 2.4 + sh / 8) % 1;
+        const xShim = ex(1.85, 6) + u * 3.1;
+        const rShim = 0.32 + u * 0.38 + shimmerAmp * Math.sin(t * 32 + sh * 1.9);
+        bodies.push({
+          id: `tf-shimmer-${sh}`,
+          kind: 'torus',
+          position: [xShim, cy + shimmerAmp * 0.6 * Math.cos(t * 28 + sh), shimmerAmp * 0.6 * Math.sin(t * 25 + sh)],
+          rotation: [0, Math.PI / 2, 0],
+          scale: [rShim, rShim, 0.025],
+          material: 'translucent:lorentz',
+          layer: 'fieldVectors',
+        });
+      }
+
+      // Configurable Titanium Fan Blades at inlet rotating at N1
+      for (let b = 0; b < fanBlades; b++) {
+        const a = fanAngle + (b * Math.PI * 2) / fanBlades;
         const rMid = outerR * 0.48;
         bodies.push({
           id: `tf-blade-${b}`,
           kind: 'box',
-          position: [-1.25, cy + Math.cos(a) * rMid, Math.sin(a) * rMid],
+          position: [ex(-1.25, 0), cy + Math.cos(a) * rMid, Math.sin(a) * rMid],
           rotation: [a, 0.32, 0],
           scale: [0.14, outerR * 0.68, 0.04],
           material: 'darkSteel',
