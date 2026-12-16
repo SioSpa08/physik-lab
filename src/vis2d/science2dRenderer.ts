@@ -1268,60 +1268,137 @@ export function renderScience2D(
     return;
   }
 
-  // 7.4 GREENHOUSE RADIATION BUDGET
+  // 7.4 GREENHOUSE RADIATION BUDGET (Dynamic Photon & CO2 Layer Simulation)
   if (spec.variant === 'greenhouse' && spec.greenhouse) {
     const d = spec.greenhouse;
+    const animT = performance.now() * 0.001;
+    const leftW = w * 0.72;
     const groundY = h * 0.78;
-    const atmTopY = h * 0.38;
-    const atmH = 54;
+    const atmTopY = h * 0.36;
+    const atmH = 56;
 
+    // Ground crust tinted subtly by surface temperature
     ctx.fillStyle = t.bgElevated;
-    ctx.fillRect(28, groundY, w - 56, h - groundY - 42);
+    ctx.fillRect(28, groundY, leftW - 36, h - groundY - 40);
+    const warmAlpha = Math.max(0.04, Math.min(0.28, (d.tSurfC + 18) / 140));
+    ctx.fillStyle = ACCENTS.lorentz.hex;
+    ctx.globalAlpha = warmAlpha;
+    ctx.fillRect(28, groundY, leftW - 36, 10);
+    ctx.globalAlpha = 1;
     ctx.strokeStyle = t.borderStrong;
     ctx.beginPath();
     ctx.moveTo(28, groundY);
-    ctx.lineTo(w - 28, groundY);
+    ctx.lineTo(leftW - 8, groundY);
     ctx.stroke();
 
-    const co2Alpha = Math.min(0.45, 0.12 + ((d.co2Ppm - 180) / 820) * 0.33);
+    // Stratified Atmosphere + CO2 Molecule Nodes
+    const co2Alpha = Math.min(0.42, 0.1 + ((d.co2Ppm - 180) / 820) * 0.32);
     ctx.fillStyle = ACCENTS.magnetic.hex;
     ctx.globalAlpha = co2Alpha;
-    ctx.fillRect(28, atmTopY, w - 56, atmH);
+    ctx.fillRect(28, atmTopY, leftW - 36, atmH);
     ctx.globalAlpha = 1;
     ctx.strokeStyle = ACCENTS.magnetic.hex;
     ctx.setLineDash([4, 3]);
-    ctx.strokeRect(28, atmTopY, w - 56, atmH);
+    ctx.strokeRect(28, atmTopY, leftW - 36, atmH);
     ctx.setLineDash([]);
+
+    const molCount = Math.max(6, Math.min(26, Math.round((d.co2Ppm / 1000) * 26)));
+    for (let m = 0; m < molCount; m++) {
+      const mx = 48 + ((m + 0.5) / molCount) * (leftW - 76);
+      const my = atmTopY + 16 + ((m * 17) % 26);
+      const pulse = 0.45 + 0.45 * Math.sin(animT * 3.2 + m * 1.1);
+      ctx.fillStyle = ACCENTS.magnetic.hex;
+      ctx.globalAlpha = pulse;
+      ctx.beginPath();
+      ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
     ctx.fillStyle = t.textPrimary;
-    drawMathText(ctx, `Atmosphäre · CO₂ = ${d.co2Ppm} ppm (IR-Absorption ${(d.absorbedIrFrac * 100).toFixed(0)} %)`, w * 0.5, atmTopY + 30, monoSm, 10.5, 'center');
+    drawMathText(
+      ctx,
+      `Atmosphäre · CO₂ = ${d.co2Ppm} ppm (IR-Absorption ${(d.absorbedIrFrac * 100).toFixed(0)} %)`,
+      (28 + leftW - 8) * 0.5,
+      atmTopY + atmH - 12,
+      monoSm,
+      10,
+      'center'
+    );
 
-    const sx = w * 0.24;
-    drawArrow(ctx, sx - 35, 92, sx, groundY - 4, ACCENTS.electric.hex, 3.6);
-    drawArrow(ctx, sx, groundY - 4, sx + 55, 96, ACCENTS.electric.hex, Math.max(1.2, d.albedo * 5.5));
+    // Animated Solar Short-Wave & Albedo Rays
+    const sx = leftW * 0.28;
+    drawArrow(ctx, sx - 35, 92, sx, groundY - 4, ACCENTS.electric.hex, 2.4);
+    drawArrow(ctx, sx, groundY - 4, sx + 55, 96, ACCENTS.electric.hex, Math.max(1.2, d.albedo * 4.5));
+    for (let p = 0; p < 3; p++) {
+      const u = (animT * 0.55 + p / 3) % 1;
+      const px = sx - 35 + u * 35;
+      const py = 92 + u * (groundY - 96);
+      ctx.fillStyle = ACCENTS.electric.hex;
+      ctx.beginPath();
+      ctx.arc(px, py, 3, 0, Math.PI * 2);
+      ctx.fill();
+
+      const rx = sx + u * 55;
+      const ry = groundY - 4 - u * (groundY - 100);
+      ctx.globalAlpha = Math.max(0.35, d.albedo * 1.4);
+      ctx.beginPath();
+      ctx.arc(rx, ry, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+    }
     ctx.fillStyle = ACCENTS.electric.hex;
-    drawMathText(ctx, `Sonne (${(d.solarWm2 / 4).toFixed(0)} W/m²)`, sx - 16, 86, monoSm, 10, 'center');
-    drawMathText(ctx, `Albedo ${(d.albedo * 100).toFixed(0)} %`, sx + 58, 92, monoSm, 9.5, 'left');
+    drawMathText(ctx, `Sonne (${(d.solarWm2 / 4).toFixed(0)} W/m²)`, sx - 16, 84, monoSm, 9.5, 'center');
+    drawMathText(ctx, `Albedo ${(d.albedo * 100).toFixed(0)} %`, sx + 58, 92, monoSm, 9, 'left');
 
-    const irX = w * 0.64;
-    drawArrow(ctx, irX, groundY - 4, irX, atmTopY + atmH + 2, ACCENTS.lorentz.hex, 3.8);
-    drawArrow(ctx, irX + 34, atmTopY + atmH + 2, irX + 34, groundY - 4, ACCENTS.lorentz.hex, 2 + d.absorbedIrFrac * 2.5);
-    drawArrow(ctx, irX, atmTopY - 2, irX, 92, ACCENTS.lorentz.hex, 2.2);
+    // Animated Ground IR & Gegenstrahlung
+    const irX = leftW * 0.68;
+    drawArrow(ctx, irX, groundY - 4, irX, atmTopY + atmH + 2, ACCENTS.lorentz.hex, 2.6);
+    drawArrow(ctx, irX + 34, atmTopY + atmH + 2, irX + 34, groundY - 4, ACCENTS.lorentz.hex, 1.6 + d.absorbedIrFrac * 2.2);
+    drawArrow(ctx, irX, atmTopY - 2, irX, 92, ACCENTS.lorentz.hex, 1.8);
+    for (let p = 0; p < 3; p++) {
+      const u = (animT * 0.45 + p / 3) % 1;
+      ctx.fillStyle = ACCENTS.lorentz.hex;
+      ctx.beginPath();
+      ctx.arc(irX, groundY - 4 - u * (groundY - atmTopY - atmH - 6), 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(irX + 34, atmTopY + atmH + 2 + u * (groundY - atmTopY - atmH - 6), 2.6, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = ACCENTS.lorentz.hex;
-    drawMathText(ctx, 'IR ins All', irX, 86, monoSm, 10, 'center');
-    drawMathText(ctx, 'Gegenstrahlung', irX + 46, (atmTopY + atmH + groundY) * 0.5, monoSm, 10, 'left');
+    drawMathText(ctx, 'IR ins All', irX, 84, monoSm, 9.5, 'center');
+    drawMathText(ctx, 'Gegenstrahlung', irX + 42, (atmTopY + atmH + groundY) * 0.5, monoSm, 9.5, 'left');
+
+    // Right Calibrated Radiation Budget Column
+    const bx = leftW + 6;
+    const bw = w - bx - 20;
+    drawCard(ctx, bx, 96, bw, h - 140, t, ACCENTS.electric.hex);
+    ctx.fillStyle = t.textPrimary;
+    drawMathText(ctx, 'Strahlungsbilanz', bx + 10, 114, monoSm, 10, 'left');
+    const items = [
+      { lbl: 'Sonne (1/4 S₀)', val: `${(d.solarWm2 / 4).toFixed(0)} W/m²`, col: ACCENTS.electric.hex },
+      { lbl: 'Albedo-Verlust', val: `-${((d.solarWm2 / 4) * d.albedo).toFixed(0)} W/m²`, col: ACCENTS.magnetic.hex },
+      { lbl: 'IR-Absorption', val: `${(d.absorbedIrFrac * 100).toFixed(0)} %`, col: ACCENTS.lorentz.hex },
+      { lbl: 'Antrieb ΔF', val: `${d.netForcingWm2 >= 0 ? '+' : ''}${d.netForcingWm2.toFixed(2).replace('.', ',')} W/m²`, col: ACCENTS.motion.hex },
+    ];
+    items.forEach((it, idx) => {
+      const iy = 142 + idx * 42;
+      ctx.fillStyle = t.textMuted;
+      drawMathText(ctx, it.lbl, bx + 10, iy, monoSm, 9, 'left');
+      ctx.fillStyle = it.col;
+      drawMathText(ctx, it.val, bx + 10, iy + 15, mono, 10.5, 'left');
+    });
 
     ctx.fillStyle = t.textPrimary;
     drawMathText(
       ctx,
       `Erdboden: T = ${d.tSurfC.toFixed(1).replace('.', ',')} °C (ohne Atmosphäre: ${d.tNoAtmC.toFixed(1).replace('.', ',')} °C)`,
-      w * 0.5,
-      groundY + 24,
+      leftW * 0.5,
+      groundY + 22,
       mono,
-      11.5,
+      11,
       'center'
     );
-    ctx.fillStyle = t.textSecondary;
-    drawMathText(ctx, `Strahlungsantrieb ΔF = ${d.netForcingWm2 >= 0 ? '+' : ''}${d.netForcingWm2.toFixed(2).replace('.', ',')} W/m² (Referenz 280 ppm)`, w / 2, h - 18, monoSm, 10, 'center');
     return;
   }
 
@@ -1439,6 +1516,24 @@ export function renderScience2D(
     const mapX = (nm: number) => padL + ((nm - 150) / 2450) * pw;
     const mapY = (val: number) => padT + (1 - Math.min(115, val) / 115) * ph;
 
+    // Spectroscopic sub-grid + UV / VIS / IR band markers
+    ctx.save();
+    ctx.strokeStyle = t.borderHairline;
+    ctx.globalAlpha = 0.35;
+    ctx.lineWidth = 0.8;
+    for (let i = 1; i < 10; i++) {
+      const gx = padL + (i / 10) * pw;
+      ctx.beginPath();
+      ctx.moveTo(gx, padT);
+      ctx.lineTo(gx, padT + ph);
+      ctx.stroke();
+    }
+    ctx.restore();
+    ctx.fillStyle = t.textMuted;
+    drawMathText(ctx, 'UV', mapX(260), padT - 10, monoSm, 8.5, 'center');
+    drawMathText(ctx, 'VIS (380–740 nm)', mapX(560), padT - 10, monoSm, 8.5, 'center');
+    drawMathText(ctx, 'IR', mapX(1500), padT - 10, monoSm, 8.5, 'center');
+
     // Visible spectrum rainbow backdrop band (380..740 nm)
     const xVis1 = mapX(380);
     const xVis2 = mapX(740);
@@ -1474,7 +1569,21 @@ export function renderScience2D(
       drawMathText(ctx, 'UV-Katastrophe (klassisch)', mapX(1240), padT + 16, monoSm, 9.5, 'left');
     }
 
-    // Quantum Planck curve
+    // Quantum Planck curve + subtle area fill
+    if (d.planckPts.length > 1) {
+      ctx.save();
+      ctx.fillStyle = ACCENTS.electric.hex;
+      ctx.globalAlpha = 0.1;
+      ctx.beginPath();
+      ctx.moveTo(mapX(d.planckPts[0][0]), padT + ph);
+      d.planckPts.forEach(([nm, v]) => {
+        ctx.lineTo(mapX(nm), mapY(v));
+      });
+      ctx.lineTo(mapX(d.planckPts[d.planckPts.length - 1][0]), padT + ph);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+    }
     ctx.strokeStyle = ACCENTS.electric.hex;
     ctx.lineWidth = 2.6;
     ctx.beginPath();

@@ -44,15 +44,20 @@ export function renderExpansion2DC(
       ctx.lineTo(x0 + iw - 14, gndY);
       ctx.stroke();
 
-      // Left: Wind turbine + Solar array
+      // Left: Wind turbine (tapered tower + nacelle + 3 blades) + Tilted PV Array
       const genX = x0 + iw * 0.14;
-      ctx.strokeStyle = '#cbd5e1';
-      ctx.lineWidth = 2.4;
+      ctx.fillStyle = '#cbd5e1';
       ctx.beginPath();
-      ctx.moveTo(genX - 24, gndY);
-      ctx.lineTo(genX - 24, gndY - 58);
-      ctx.stroke();
+      ctx.moveTo(genX - 27, gndY);
+      ctx.lineTo(genX - 21, gndY);
+      ctx.lineTo(genX - 23, gndY - 58);
+      ctx.lineTo(genX - 25, gndY - 58);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillRect(genX - 28, gndY - 61, 9, 5);
       const rot = d.time * (0.6 + d.windMw / 180);
+      ctx.strokeStyle = '#cbd5e1';
+      ctx.lineWidth = 2.2;
       for (let b = 0; b < 3; b++) {
         const a = rot + (b * 2 * Math.PI) / 3;
         ctx.beginPath();
@@ -60,26 +65,47 @@ export function renderExpansion2DC(
         ctx.lineTo(genX - 24 + Math.cos(a) * 24, gndY - 58 + Math.sin(a) * 24);
         ctx.stroke();
       }
-      // Solar panels
+      // Tilted Solar PV array with cell grid
       ctx.fillStyle = d.solarMw > 30 ? 'rgba(76, 168, 224, 0.55)' : 'rgba(76, 168, 224, 0.15)';
       ctx.strokeStyle = ACCENTS.magnetic.hex;
       ctx.fillRect(genX + 2, gndY - 22, 34, 16);
       ctx.strokeRect(genX + 2, gndY - 22, 34, 16);
+      ctx.beginPath();
+      ctx.moveTo(genX + 19, gndY - 22);
+      ctx.lineTo(genX + 19, gndY - 6);
+      ctx.moveTo(genX + 2, gndY - 14);
+      ctx.lineTo(genX + 36, gndY - 14);
+      ctx.stroke();
       ctx.fillStyle = t.textPrimary;
       drawMathText(ctx, `Wind+Solar: ${d.solarMw + d.windMw} MW`, genX + 4, gndY + 14, MONO_XS, 8.8, 'center');
 
-      // Center: High-voltage transmission pylons (110 vs 380 kV!)
+      // Step-up Transformer Substation symbol
+      const txX = x0 + iw * 0.25;
+      ctx.strokeStyle = ACCENTS.electric.hex;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(txX - 5, gndY - 44, 6, 0, Math.PI * 2);
+      ctx.arc(txX + 5, gndY - 44, 6, 0, Math.PI * 2);
+      ctx.stroke();
+
+      // Center: High-voltage Lattice Steel Pylons (cross-braced)
       const p1X = x0 + iw * 0.36;
       const p2X = x0 + iw * 0.58;
       for (const px of [p1X, p2X]) {
         ctx.strokeStyle = '#94a3b8';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
         ctx.moveTo(px - 10, gndY);
         ctx.lineTo(px, gndY - 64);
         ctx.lineTo(px + 10, gndY);
         ctx.moveTo(px - 18, gndY - 48);
         ctx.lineTo(px + 18, gndY - 48);
+        ctx.moveTo(px - 14, gndY - 34);
+        ctx.lineTo(px + 14, gndY - 34);
+        ctx.moveTo(px - 7, gndY - 18);
+        ctx.lineTo(px + 4, gndY - 34);
+        ctx.moveTo(px + 7, gndY - 18);
+        ctx.lineTo(px - 4, gndY - 34);
         ctx.stroke();
       }
       // Sagging catenary power line + flowing current pulses
