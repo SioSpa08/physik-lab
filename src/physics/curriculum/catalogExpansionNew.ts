@@ -807,6 +807,8 @@ export const EXPERIMENTS_EXPANSION_NEW: ExperimentSpec[] = [
       { key: 'curveRadiusM', label: 'Kurvenradius $R$', unit: 'm', kind: 'range', min: 500, max: 4500, step: 100, defaultValue: 1800, visibleWhen: { driveAction: 'curve' } },
       { key: 'cantMm', label: 'Gleisüberhöhung $u$', unit: 'mm', kind: 'range', min: 0, max: 180, step: 10, defaultValue: 130, visibleWhen: { driveAction: 'curve' } },
       { key: 'eddyBrakeOn', label: 'Wirbelstrombremse aktiv', unit: '', kind: 'toggle', defaultValue: true },
+      { key: 'cwFactor', label: 'Strömungsbeiwert $c_{\\text{W}}$', unit: '', kind: 'range', min: 0.18, max: 0.48, step: 0.01, defaultValue: 0.26 },
+      { key: 'showFlow', label: '3D-Windkanal-Strömung', unit: '', kind: 'toggle', defaultValue: true },
     ],
     understand: {
       summary: 'Ein Hochgeschwindigkeitszug wie der ICE 3 vereint extrem geringe Stahl-auf-Stahl-Rollreibung mit enormer Aerodynamik, überhöhter Kurvenmechanik und elektromagnetischem Bremsen.',
