@@ -144,6 +144,7 @@ function bootstrap(): void {
         <button class="mode-btn" data-nav="notes">${ICONS.exam}<span>Lernzettel</span></button>
         <button class="mode-btn" data-nav="mindmap">${ICONS.mindmap}<span>Mindmap</span></button>
         <button class="mode-btn" data-nav="abi">${ICONS.exam}<span>Klausur</span></button>
+        <button class="mode-btn" data-nav="sandbox">${ICONS.layers}<span>Werkbank</span></button>
       </nav>
 
       <div class="topbar-actions">
@@ -209,9 +210,15 @@ function bootstrap(): void {
             </div>
 
             <div class="viewport-tools-right">
+              <div class="tool-segment" id="exec-mode-capsule" role="group" aria-label="Ablauf-Modus">
+                <button class="seg-btn" data-exec-mode="prepare" title="Parameter vor dem Start einstellen (t = 0)">Vorbereitung</button>
+                <button class="seg-btn active" data-exec-mode="live" title="Echtzeit- & Zeitraffer-Ablauf">Live-Ablauf</button>
+                <button class="seg-btn" data-exec-mode="snapshot" title="Statische Sofort-Auswertung bei Parameteränderung">Momentaufnahme</button>
+              </div>
               <div class="tool-segment" role="group" aria-label="Wiedergabe">
                 <button class="seg-btn seg-btn-run hidden" id="btn-stage-run" title="Versuch mit aktuellen Werten starten">Starten</button>
                 <button class="seg-btn" id="btn-stage-play" title="Start / Pause (Leertaste)" aria-pressed="true">${ICONS.pause}<span>Pause</span></button>
+                <button class="seg-btn" id="btn-stage-step" title="Einzelbild (+Δt)">Einzelbild</button>
                 <button class="seg-btn" id="btn-stage-speed" title="Simulationsgeschwindigkeit umschalten (0,1× bis 10×)">1×</button>
                 <button class="seg-btn" id="btn-stage-reset" title="Zurücksetzen (R)">${ICONS.reset}<span>Reset</span></button>
               </div>
@@ -307,9 +314,13 @@ function bootstrap(): void {
           <div class="tab-bar" id="right-tab-bar" role="tablist"></div>
           <div class="right-cockpit-controls hidden" id="right-cockpit-controls">
             <div class="graph-panel" id="graph-panel-host">
-              <div class="graph-mode-switch hidden" id="graph-mode-switch">
-                <button class="focus-mini-btn active" data-gmode="plot">Graph</button>
-                <button class="focus-mini-btn" data-gmode="cascade">Ableitung</button>
+              <div class="graph-panel-head">
+                <span class="graph-panel-title" id="graph-panel-title">Messgraph</span>
+                <div class="graph-mode-switch" id="graph-mode-switch">
+                  <button class="focus-mini-btn active" data-gmode="plot">Graph</button>
+                  <button class="focus-mini-btn" data-gmode="cascade">Ableitung</button>
+                  <button class="focus-mini-btn" id="btn-graph-expand" title="Große Graph-Ansicht umschalten">Groß</button>
+                </div>
               </div>
               <canvas id="graph-canvas"></canvas>
               <canvas id="cascade-canvas" class="hidden"></canvas>
@@ -406,9 +417,11 @@ function bootstrap(): void {
   const stageRunBtn = document.getElementById('btn-stage-run') as HTMLButtonElement;
   const rightCockpitControlsEl = document.getElementById('right-cockpit-controls')!;
   const controlsDockEl = document.getElementById('controls-dock')!;
-  const stagePlayBtn = document.getElementById('btn-stage-play')!;
-  const stageSpeedBtn = document.getElementById('btn-stage-speed')!;
-  const stageResetBtn = document.getElementById('btn-stage-reset')!;
+  const stagePlayBtn = document.getElementById('btn-stage-play') as HTMLButtonElement;
+  const stageStepBtn = document.getElementById('btn-stage-step') as HTMLButtonElement;
+  const stageSpeedBtn = document.getElementById('btn-stage-speed') as HTMLButtonElement;
+  const stageResetBtn = document.getElementById('btn-stage-reset') as HTMLButtonElement;
+  const execModeCapsuleEl = document.getElementById('exec-mode-capsule')!;
   const rightTabBarEl = document.getElementById('right-tab-bar')!;
   const rightBodyEl = document.getElementById('right-body')!;
   const formulaPanelEl = document.getElementById('formula-panel')!;
@@ -1129,9 +1142,13 @@ function bootstrap(): void {
           ? 'mindmap'
           : s.mode === 'abi'
             ? 'abi'
-            : s.mode === 'formula' && s.formulaScope === 'all'
-              ? 'formula'
-              : 'topics';
+            : s.mode === 'notes'
+              ? 'notes'
+              : s.mode === 'sandbox'
+                ? 'sandbox'
+                : s.mode === 'formula' && s.formulaScope === 'all'
+                  ? 'formula'
+                  : 'topics';
     app.querySelectorAll<HTMLButtonElement>('[data-nav]').forEach((btn) => {
       const isAct = btn.dataset.nav === activeTopNav;
       btn.classList.toggle('active', isAct);
@@ -1170,6 +1187,19 @@ function bootstrap(): void {
       stagePlayBtn.setAttribute('aria-pressed', String(s.playing));
       setSafeHtml(stagePlayBtn, s.playing ? `${ICONS.pause}<span>Pause</span>` : `${ICONS.play}<span>Start</span>`);
       stageSpeedBtn.textContent = `${String(s.timeScale).replace('.', ',')}×`;
+      const isSnap = s.executionMode === 'snapshot';
+      const isPrep = s.executionMode === 'prepare';
+      stagePlayBtn.disabled = isSnap;
+      stageStepBtn.disabled = isSnap;
+      stageSpeedBtn.disabled = isSnap;
+      stageRunBtn.classList.toggle('hidden', !isPrep && !(latestSnapshot?.workflowActionLabel));
+      if (isPrep) {
+        stageRunBtn.textContent = 'Starten';
+        stageRunBtn.disabled = false;
+      }
+      execModeCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-exec-mode]').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.execMode === s.executionMode);
+      });
     }
 
     syncSidebar();
@@ -1494,8 +1524,44 @@ function bootstrap(): void {
 
   stageRunBtn.addEventListener('click', () => {
     if (latestSnapshot.validationError) return;
+    if (store.get().executionMode === 'prepare') {
+      store.setExecutionMode('live');
+      return;
+    }
     resetActiveSim();
     store.update({ playing: true });
+  });
+
+  execModeCapsuleEl.querySelectorAll<HTMLButtonElement>('[data-exec-mode]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const next = (btn.dataset.execMode as 'prepare' | 'live' | 'snapshot') ?? 'live';
+      store.setExecutionMode(next);
+      if (next === 'prepare') {
+        resetActiveSim();
+      } else if (next === 'snapshot') {
+        const s = store.get();
+        if (activeRuntime) {
+          const p = s.paramsByExp[s.experimentId] ?? {};
+          activeRuntime.reset(p);
+          activeRuntime.step(0, p);
+        }
+        latestSnapshot = getActiveRuntimeAndSnap();
+        renderPrimaryGraphOrCascade();
+      }
+    });
+  });
+
+  stageStepBtn.addEventListener('click', () => {
+    const s = store.get();
+    if (s.executionMode === 'snapshot') return;
+    if (s.playing) store.update({ playing: false });
+    if (activeRuntime) {
+      const p = s.paramsByExp[s.experimentId] ?? {};
+      activeRuntime.step(0.016 * s.timeScale, p);
+    }
+    latestSnapshot = getActiveRuntimeAndSnap();
+    renderPrimaryGraphOrCascade();
+    syncFocusGraphOverlay();
   });
 
   const STAGE_SPEEDS = [0.1, 0.25, 0.5, 1, 2, 5, 10];
@@ -1517,9 +1583,18 @@ function bootstrap(): void {
   graphModeSwitchEl.querySelectorAll<HTMLButtonElement>('[data-gmode]').forEach((btn) => {
     btn.addEventListener('click', () => {
       graphDisplayMode = btn.dataset.gmode === 'cascade' ? 'cascade' : 'plot';
+      graphModeSwitchEl.querySelectorAll<HTMLButtonElement>('[data-gmode]').forEach((b) => {
+        b.classList.toggle('active', b === btn);
+      });
       renderPrimaryGraphOrCascade();
       syncFocusGraphOverlay();
     });
+  });
+
+  document.getElementById('btn-graph-expand')?.addEventListener('click', () => {
+    focusGraphPanelEl.classList.toggle('hidden');
+    focusGraphPanelEl.classList.toggle('expanded');
+    syncFocusGraphOverlay();
   });
 
   focusCascadeBtn.addEventListener('click', () => {

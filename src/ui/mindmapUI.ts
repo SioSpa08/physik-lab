@@ -298,6 +298,10 @@ export function renderMindmapView(container: HTMLElement): void {
       }
     });
 
+    inspectorEl.querySelector('#mm-open-notes')?.addEventListener('click', () => {
+      store.update({ mode: 'notes' });
+    });
+
     inspectorEl.querySelector('#mm-prereq-btn')?.addEventListener('click', () => {
       store.update({ mindmapPrereqTrace: !store.get().mindmapPrereqTrace });
     });
@@ -558,6 +562,12 @@ export function renderMindmapView(container: HTMLElement): void {
             ${fgEdgeLabels.join('')}
           </g>
         </svg>
+        <div class="mm-minimap" id="mm-minimap" title="Übersicht: Klicken zum Springen">
+          <svg viewBox="0 0 300 124" width="144" height="60" aria-hidden="true">
+            <rect x="0" y="0" width="300" height="124" fill="var(--bg-recessed)" stroke="var(--border-hairline)" />
+            <rect id="mm-minimap-vp" x="2" y="2" width="90" height="44" fill="none" stroke="var(--accent-ui)" stroke-width="1.5" />
+          </svg>
+        </div>
       </div>
     </div>
 

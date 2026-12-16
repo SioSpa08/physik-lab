@@ -21,6 +21,7 @@ export type AppMode = 'home' | 'topics' | 'lab' | 'mindmap' | 'sandbox' | 'formu
 export type TopicSubTab = 'lab' | 'teach' | 'formula' | 'sandbox';
 export type RightTab = 'controls' | 'understand' | 'derivation' | 'formulas' | 'measure';
 export type StageViewMode = '3d' | '2d';
+export type ExecutionMode = 'prepare' | 'live' | 'snapshot';
 export type DetailLevel = 'compact' | 'standard' | 'maximal';
 export type CutawayMode = 'auto' | 'solid' | 'transparent' | 'hidden';
 
@@ -106,6 +107,7 @@ export interface AppState {
   experimentId: string;
   paramsByExp: Record<string, ParamValues>;
   playing: boolean;
+  executionMode: ExecutionMode;
   timeScale: number;
   rightTab: RightTab;
   revealedSteps: number;
@@ -248,6 +250,7 @@ class AppStore {
       experimentId: defaultExpId,
       paramsByExp,
       playing: true,
+      executionMode: 'live',
       timeScale: 1.0,
       rightTab: 'controls',
       revealedSteps: 1,
@@ -516,6 +519,13 @@ class AppStore {
         ...this.state.paramsByExp,
         [expId]: { ...prev, ...params },
       },
+    });
+  }
+
+  public setExecutionMode(executionMode: ExecutionMode): void {
+    this.update({
+      executionMode,
+      playing: executionMode === 'live',
     });
   }
 

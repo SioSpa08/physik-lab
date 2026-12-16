@@ -271,7 +271,7 @@ export function renderTopicsLibrary(container: HTMLElement): void {
               <div class="discipline-anatomy-icon">${renderDomainAnatomySvg(dom.id, 'discipline-anatomy-svg')}</div>
               <div>
                 <h2 class="discipline-section-title">${dom.title}</h2>
-                <div class="discipline-section-sub">${subtopics.map(cleanTopicGroupLabel).join(' · ')}</div>
+                <div class="discipline-section-sub">${subtopics.map(cleanTopicGroupLabel).slice(0, 5).join(' · ')}</div>
               </div>
             </div>
             <div class="discipline-section-right">
