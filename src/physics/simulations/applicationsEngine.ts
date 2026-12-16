@@ -2058,11 +2058,15 @@ export function createIceBrakeRuntime(): ExperimentRuntime {
     snapshot(params): ExperimentSnapshot {
       const v0Kmh = num(params, 'v0Kmh', 280);
       const bTesla = num(params, 'bTesla', 1.2);
+      const brakePct = Math.max(0, Math.min(100, num(params, 'brakePct', 100)));
+      const railMaterial = str(params, 'railMaterial', 'steel');
+      const sigmaMul = railMaterial === 'copper' ? 1.85 : railMaterial === 'alu' ? 1.45 : 1.0;
+      const bEff = bTesla * (brakePct / 100) * Math.sqrt(sigmaMul);
       const airGapMm = num(params, 'airGapMm', 7);
       const mechHandover = bool(params, 'mechHandover', true);
       const massT = num(params, 'massT', 410);
 
-      const f = evalForces(vMs, bTesla, airGapMm, mechHandover, massT);
+      const f = evalForces(vMs, bEff, airGapMm, mechHandover, massT);
       const vNowKmh = vMs * 3.6;
       const stopped = vMs <= 0.05;
       const eKinInitMJ = (0.5 * massT * 1000 * Math.pow(v0Kmh / 3.6, 2)) / 1e6;
@@ -2082,9 +2086,9 @@ export function createIceBrakeRuntime(): ExperimentRuntime {
           material: 'ceramicWhite' as const,
           layer: 'apparatus' as const,
         })),
-        // Twin Vignoles steel rails (glowing warmly behind magnet shoe when railTempC rises!)
-        { id: 'ice-rail-f', kind: 'box', position: [0, 0.34, 0.72], scale: [8.6, 0.18, 0.14], material: glowHot ? 'tungstenWarm' : 'ironCore', layer: 'apparatus' },
-        { id: 'ice-rail-b', kind: 'box', position: [0, 0.34, -0.72], scale: [8.6, 0.18, 0.14], material: glowHot ? 'tungstenWarm' : 'ironCore', layer: 'apparatus' },
+        // Twin Vignoles steel/alu/copper rails (glowing warmly behind magnet shoe when railTempC rises!)
+        { id: 'ice-rail-f', kind: 'box', position: [0, 0.34, 0.72], scale: [8.6, 0.18, 0.14], material: glowHot ? 'tungstenWarm' : railMaterial === 'copper' ? 'brushedCopper' : railMaterial === 'alu' ? 'brushedAlu' : 'ironCore', layer: 'apparatus' },
+        { id: 'ice-rail-b', kind: 'box', position: [0, 0.34, -0.72], scale: [8.6, 0.18, 0.14], material: glowHot ? 'tungstenWarm' : railMaterial === 'copper' ? 'brushedCopper' : railMaterial === 'alu' ? 'brushedAlu' : 'ironCore', layer: 'apparatus' },
         // ICE-3 bogie frame (Drehgestell) & aerodynamic white coach skirt above
         { id: 'ice-bogie', kind: 'box', position: [0, 1.32, 0], scale: [4.2, 0.42, 1.85], material: 'darkSteel', layer: 'apparatus', castShadow: true },
         { id: 'ice-coach', kind: 'box', position: [0, 2.08, 0], scale: [5.2, 0.88, 2.15], material: 'ceramicWhite', layer: 'housing', autoFade: { focusPoint: [0, 0.75, 0.72], nearDist: 2.2, farDist: 5.5, minOpacity: 0.18 } },
