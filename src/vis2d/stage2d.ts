@@ -636,6 +636,10 @@ export class Stage2D {
           hasRefractionStep: Boolean(spec.hasRefractionStep),
           colormap: this.colormap,
           time: performance.now() * 0.001,
+          phaseRad: spec.phaseRad,
+          damping: spec.damping,
+          modeOverride: spec.modeOverride,
+          splash: spec.splash,
         })
       : null;
 

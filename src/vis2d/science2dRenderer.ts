@@ -1913,7 +1913,8 @@ export function renderScience2D(
             windRad,
           },
           flowSpeed: Math.max(0.45, Math.min(1.9, d.vMs / 65)),
-          vorticity: d.stalled ? 18.0 : 5.5,
+          vorticity: d.stalled ? Math.max(14.0, d.turbulence ?? 18.0) : (d.turbulence ?? 5.5),
+          visMode: d.visMode ?? 'dye',
           lightTheme,
           simKey: 'aero-airfoil',
         })

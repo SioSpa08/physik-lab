@@ -260,7 +260,9 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
         options: [
           { value: 'twoSource', label: 'Zweiquellen-Interferenz' },
           { value: 'singleSlit', label: 'Beugung am Spalt (Huygens)' },
+          { value: 'doubleSlit', label: 'Doppelspalt-Beugung' },
           { value: 'refraction', label: 'Brechung an Grenzfläche (Snellius)' },
+          { value: 'parabolic', label: 'Parabolspiegel-Fokussierung' },
         ],
       },
       {
@@ -279,6 +281,8 @@ export const EXPERIMENTS_WAVE_QN: ExperimentSpec[] = [
       { key: 'wavelength', label: 'Wellenlänge $\\lambda$', unit: 'cm', kind: 'range', min: 0.7, max: 2.6, step: 0.1, defaultValue: 1.4 },
       { key: 'slitDist', label: 'Quellenabstand $d$', unit: 'cm', kind: 'range', min: 1.2, max: 5.0, step: 0.2, defaultValue: 2.8 },
       { key: 'freq', label: 'Frequenz $f$', unit: 'Hz', kind: 'range', min: 0.6, max: 3.0, step: 0.2, defaultValue: 1.5 },
+      { key: 'phaseDeg', label: 'Phasenverschiebung $\\Delta\\varphi$', unit: '°', kind: 'range', min: 0, max: 360, step: 15, defaultValue: 0 },
+      { key: 'damping', label: 'Medium-Dämpfung', unit: '', kind: 'range', min: 0, max: 10, step: 0.5, defaultValue: 0 },
     ],
     understand: {
       summary: 'Nach dem Huygensschen Prinzip ist jeder Punkt einer Wellenfront Ausgangspunkt einer Elementarwelle. Überlagern sich zwei kohärente Wellen, entstehen feste Linien konstruktiver (Δs = k·λ) und destruktiver (Δs = (k − ½)·λ) Interferenz.',

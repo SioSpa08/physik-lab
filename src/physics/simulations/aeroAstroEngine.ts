@@ -664,10 +664,27 @@ export function createAirfoilRuntime(): ExperimentRuntime {
       const spanM = Math.max(4, Math.min(65, num(params, 'spanM', appMode === 'glider' ? 20 : appMode === 'airliner' ? 35.8 : appMode === 'jet' ? 11.5 : 18)));
       const altitudeKm = Math.max(0, Math.min(14, num(params, 'altitudeKm', 0)));
 
-      // ISA Standard Atmosphere density ρ(h) & speed of sound a(h)!
+      // ISA Standard Atmosphere density ρ(h) & speed of sound a(h), scaled by fluidMedium!
+      const rawMedium = str(params, 'fluidMedium', 'air');
+      const fluidMedium: 'air' | 'water' | 'helium' | 'oil' | 'co2' =
+        rawMedium === 'water' || rawMedium === 'helium' || rawMedium === 'oil' || rawMedium === 'co2' ? rawMedium : 'air';
+      const rawVis = str(params, 'visMode', 'dye');
+      const visMode: 'dye' | 'vorticity' | 'speed' | 'pressure' =
+        rawVis === 'vorticity' || rawVis === 'speed' || rawVis === 'pressure' ? rawVis : 'dye';
+      const turbulence = Math.max(0.5, Math.min(15, num(params, 'turbulence', 5.5)));
       const tempK = Math.max(216.65, 288.15 - 6.5 * altitudeKm);
-      const rho = 1.225 * Math.exp(-altitudeKm / 8.5);
-      const aSound = Math.sqrt(1.4 * 287.05 * tempK);
+      const baseRho =
+        fluidMedium === 'water'
+          ? 998
+          : fluidMedium === 'oil'
+            ? 880
+            : fluidMedium === 'helium'
+              ? 0.178 * Math.exp(-altitudeKm / 8.5)
+              : fluidMedium === 'co2'
+                ? 1.98 * Math.exp(-altitudeKm / 8.5)
+                : 1.225 * Math.exp(-altitudeKm / 8.5);
+      const rho = baseRho;
+      const aSound = fluidMedium === 'water' ? 1480 : fluidMedium === 'oil' ? 1400 : Math.sqrt(1.4 * 287.05 * tempK);
       const mach = vMs / aSound;
 
       // Exact Effective Angle of Attack: wing pitch MINUS incoming wind angle!
@@ -772,6 +789,8 @@ export function createAirfoilRuntime(): ExperimentRuntime {
             glideRatio,
             stalled,
             camber,
+            visMode,
+            turbulence,
             vUpperMs,
             vLowerMs,
             deltaPPa,

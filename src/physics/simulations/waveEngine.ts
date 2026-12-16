@@ -772,19 +772,29 @@ export function createEMOszillatorRuntime(): ExperimentRuntime {
 /** 2.4 3D-Wellenwanne (Zweiquelleninterferenz, Beugung & Brechung) */
 export function createRippleTankRuntime(): ExperimentRuntime {
   let t = 0;
+  let lastSplash: { x: number; y: number } | null = null;
 
   return {
     reset() {
       t = 0;
+      lastSplash = null;
     },
     step(dt) {
       t += dt;
+    },
+    onPointer2D(ev) {
+      if (ev.type === 'down' || (ev.type === 'move' && ev.dragging)) {
+        lastSplash = { x: ev.normX, y: ev.normY };
+      }
+      return undefined;
     },
     snapshot(params): ExperimentSnapshot {
       const wavelength = num(params, 'wavelength', 1.4);
       const slitDist = num(params, 'slitDist', 2.8);
       const freq = num(params, 'freq', 1.5);
-      const mode = str(params, 'waveMode', 'twoSource'); // 'twoSource' | 'singleSlit' | 'refraction'
+      const phaseDeg = num(params, 'phaseDeg', 0);
+      const damping = num(params, 'damping', 0);
+      const mode = str(params, 'waveMode', 'twoSource'); // 'twoSource' | 'singleSlit' | 'doubleSlit' | 'refraction' | 'parabolic'
       const refMedium = str(params, 'refractiveMedium', 'shallow');
       const nMap: Record<string, { n: number; label: string }> = {
         shallow: { n: 1.72, label: 'Flachwasser (c₂/c₁ = 0,58)' },
@@ -933,6 +943,10 @@ export function createRippleTankRuntime(): ExperimentRuntime {
           modeLabel: mode === 'refraction' ? 'Brechung (Snellius)' : mode === 'twoSource' ? 'Zweiquellen-Interferenz' : 'Spaltbeugung (Huygens)',
           wavelength,
           hasRefractionStep: mode === 'refraction',
+          phaseRad: (phaseDeg * Math.PI) / 180,
+          damping,
+          modeOverride: mode === 'parabolic' ? 'parabolic' : mode === 'doubleSlit' ? 'doubleSlit' : undefined,
+          splash: lastSplash,
         },
         plot: mode === 'refraction'
           ? {

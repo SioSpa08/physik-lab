@@ -13,6 +13,8 @@ export interface GpuFluidParams {
   vorticity: number;
   /** True when active theme is light (Daylight / Okabe-Ito / Beamer) */
   lightTheme: boolean;
+  /** Visualization mode: smoke dye, vorticity curl, flow speed, or Bernoulli pressure */
+  visMode?: 'dye' | 'vorticity' | 'speed' | 'pressure';
   /** Simulation key; resets dye/velocity cleanly when switching experiments */
   simKey: string;
 }
@@ -250,6 +252,7 @@ uniform sampler2D uDye;
 uniform sampler2D uCurl;
 uniform float uLight;
 uniform int uObsType;
+uniform int uVisMode;
 uniform vec4 uP0;
 uniform vec4 uP1;
 ${OBSTACLE_FN}
@@ -279,7 +282,16 @@ void main() {
   vec3 smokeCol = uLight > 0.5
     ? mix(vec3(0.12, 0.38, 0.62), vec3(0.06, 0.14, 0.24), clamp(speed * 0.6, 0.0, 1.0))
     : mix(vec3(0.55, 0.78, 0.96), vec3(0.95, 0.98, 1.0), clamp(speed * 0.6, 0.0, 1.0));
-  col = mix(col, smokeCol, dye * (uLight > 0.5 ? 0.68 : 0.78));
+  if (uVisMode == 1) {
+    col = mix(bg, vortCol, clamp(curl * 0.95, 0.0, 0.92));
+  } else if (uVisMode == 2) {
+    vec3 speedCol = mix(vec3(0.10, 0.36, 0.68), vec3(0.94, 0.64, 0.16), clamp(speed * 0.55, 0.0, 1.0));
+    col = mix(bg, speedCol, clamp(speed * 0.72, 0.08, 0.9));
+  } else if (uVisMode == 3) {
+    col = mix(bg, pCol, clamp(abs(p) * 0.88, 0.05, 0.9));
+  } else {
+    col = mix(col, smokeCol, dye * (uLight > 0.5 ? 0.68 : 0.78));
+  }
 
   // Clean dark-steel/obsidian obstacle fill (subtle, exact contour drawn crisp in Canvas 2D on top)
   if (obs > 0.5) {
@@ -431,6 +443,14 @@ class GpuFluid2DEngine {
     }
 
     const { obsType, p0, p1 } = this.packObstacle(params.obstacle);
+    const visModeIdx =
+      params.visMode === 'vorticity'
+        ? 1
+        : params.visMode === 'speed'
+          ? 2
+          : params.visMode === 'pressure'
+            ? 3
+            : 0;
     this.runPass('disp', null, {
       uVel: this.velPP.read.attachments[0],
       uPressure: this.pressPP.read.attachments[0],
@@ -438,6 +458,7 @@ class GpuFluid2DEngine {
       uCurl: this.curlFbo.attachments[0],
       uLight: params.lightTheme ? 1.0 : 0.0,
       uObsType: obsType,
+      uVisMode: visModeIdx,
       uP0: p0,
       uP1: p1,
     });

@@ -7,6 +7,12 @@ export interface GpuWaveParams {
   hasRefractionStep: boolean;
   colormap: ColormapId;
   time: number;
+  /** Optional relative phase offset (rad) for second coherent source */
+  phaseRad?: number;
+  /** Optional medium damping factor 0..10 */
+  damping?: number;
+  /** Optional explicit mode override */
+  modeOverride?: 'doubleSlit' | 'parabolic';
   /** Optional user click-splash pulse in normalized coordinates [0..1] */
   splash?: { x: number; y: number } | null;
 }
@@ -27,7 +33,9 @@ uniform sampler2D uState; // .r = u(t), .g = u(t-dt)
 uniform vec2 uTexel;
 uniform float uTime;
 uniform float uFreq;
-uniform int uMode; // 0=double-source, 1=single-slit, 2=double-slit, 3=refraction, 4=single-source
+uniform int uMode; // 0=double-source, 1=single-slit, 2=double-slit, 3=refraction, 4=single-source, 5=parabolic
+uniform float uPhase;
+uniform float uDampMul;
 uniform vec3 uSplash; // xy = norm pos, z = strength
 
 bool isBarrier(vec2 uv, int mode) {
@@ -41,6 +49,11 @@ bool isBarrier(vec2 uv, int mode) {
       bool slit2 = abs(uv.y - 0.62) < 0.036;
       if (!slit1 && !slit2) return true;
     }
+  } else if (mode == 5) {
+    // Parabolic reflector on the right focusing incoming plane waves
+    float dy = uv.y - 0.5;
+    float paraX = 0.82 - 1.15 * dy * dy;
+    if (abs(uv.x - paraX) < 0.014 && abs(dy) < 0.38) return true;
   }
   return false;
 }
@@ -68,15 +81,16 @@ void main() {
   float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
   float damp = mix(0.86, 0.996, smoothstep(0.0, 0.08, edge));
 
-  float uNext = (2.0 * uC - uPrev + c2 * lap) * damp;
+  float uNext = (2.0 * uC - uPrev + c2 * lap) * damp * uDampMul;
 
   // Coherent wave exciters
   float drive = sin(uTime * uFreq);
   if (uMode == 0) {
     float d1 = length((vUv - vec2(0.28, 0.36)) * vec2(1.33, 1.0));
     float d2 = length((vUv - vec2(0.28, 0.64)) * vec2(1.33, 1.0));
-    if (d1 < 0.018 || d2 < 0.018) uNext = drive * 0.85;
-  } else if (uMode == 1 || uMode == 2 || uMode == 3) {
+    if (d1 < 0.018) uNext = drive * 0.85;
+    if (d2 < 0.018) uNext = sin(uTime * uFreq + uPhase) * 0.85;
+  } else if (uMode == 1 || uMode == 2 || uMode == 3 || uMode == 5) {
     // Plane-wave bar generator on the left
     if (vUv.x > 0.09 && vUv.x < 0.115 && vUv.y > 0.1 && vUv.y < 0.9) {
       uNext = drive * 0.72;
@@ -226,6 +240,8 @@ class GpuWave2DEngine {
   }
 
   private resolveModeCode(params: GpuWaveParams): number {
+    if (params.modeOverride === 'parabolic') return 5;
+    if (params.modeOverride === 'doubleSlit') return 2;
     if (params.hasRefractionStep) return 3;
     const lbl = params.modeLabel.toLowerCase();
     if (lbl.includes('einzelspalt')) return 1;
@@ -250,6 +266,8 @@ class GpuWave2DEngine {
       return null;
     }
     const modeCode = this.resolveModeCode(params);
+    const dampMul = 1.0 - Math.max(0, Math.min(10, params.damping ?? 0)) * 0.004;
+    const phaseRad = params.phaseRad ?? 0;
     const freq = Math.max(4, Math.min(26, 28 / Math.max(1.2, params.wavelength)));
     const texel = [1 / this.gridW, 1 / this.gridH];
     let steps = 4;
@@ -272,6 +290,8 @@ class GpuWave2DEngine {
         uTime: this.simT,
         uFreq: freq,
         uMode: modeCode,
+        uPhase: phaseRad,
+        uDampMul: dampMul,
         uSplash: i === 0 && params.splash ? [params.splash.x, 1 - params.splash.y, 1.0] : [0, 0, 0],
       });
       twgl.drawBufferInfo(gl, this.quadBuf);

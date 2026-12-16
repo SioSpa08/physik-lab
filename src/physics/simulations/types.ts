@@ -158,6 +158,10 @@ export type View2DSpec =
       modeLabel: string;
       wavelength: number;
       hasRefractionStep?: boolean;
+      phaseRad?: number;
+      damping?: number;
+      modeOverride?: 'doubleSlit' | 'parabolic';
+      splash?: { x: number; y: number } | null;
     }
   | {
       kind: 'fieldCut';
@@ -716,6 +720,8 @@ export type View2DSpec =
         glideRatio: number;
         stalled: boolean;
         camber: number;
+        visMode?: 'dye' | 'vorticity' | 'speed' | 'pressure';
+        turbulence?: number;
         vUpperMs: number;
         vLowerMs: number;
         deltaPPa: number;

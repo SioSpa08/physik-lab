@@ -143,6 +143,8 @@ export function renderHomeView(container: HTMLElement): void {
                 <button class="icon-btn" id="home-open-mindmap">Mindmap</button>
                 <button class="icon-btn" id="home-open-abi">Klausur</button>
                 <button class="icon-btn" id="home-open-sandbox">Werkbank</button>
+                <button class="icon-btn" id="home-open-wind-studio">Windkanal-Studio</button>
+                <button class="icon-btn" id="home-open-wave-studio">Wellen-Studio</button>
               </div>
               <div class="home-hero-metrics" aria-label="Umfang">
                 <span>${DOMAINS.length} Fachbereiche</span>
@@ -296,6 +298,15 @@ export function renderHomeView(container: HTMLElement): void {
     lastHomeEntranceMs = nowMs;
     animateEntrance(container.querySelectorAll('.domain-card-anatomy'), { y: 8, duration: 0.3, stagger: 0.03 });
   }
+
+  container.querySelector('#home-open-wind-studio')?.addEventListener('click', () => {
+    store.selectExperiment('aero-airfoil');
+    store.update({ stageView: '2d' });
+  });
+  container.querySelector('#home-open-wave-studio')?.addEventListener('click', () => {
+    store.selectExperiment('wave-ripple');
+    store.update({ stageView: '2d' });
+  });
 
   const searchInp = container.querySelector('#home-search-input') as HTMLInputElement | null;
   searchInp?.addEventListener('input', () => {
