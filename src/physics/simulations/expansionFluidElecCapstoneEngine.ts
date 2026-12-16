@@ -2096,23 +2096,39 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           { y0: 4.8, z0: -1.35, accent: 'magnetic' },
           { y0: 4.8, z0: 1.35, accent: 'magnetic' },
         ];
+        const smoothTrail = (pts: Vec3[], passes = 2): Vec3[] => {
+          let cur = pts;
+          for (let p = 0; p < passes; p++) {
+            const next: Vec3[] = [cur[0]];
+            for (let i = 1; i < cur.length - 1; i++) {
+              next.push([
+                0.25 * cur[i - 1][0] + 0.5 * cur[i][0] + 0.25 * cur[i + 1][0],
+                0.25 * cur[i - 1][1] + 0.5 * cur[i][1] + 0.25 * cur[i + 1][1],
+                0.25 * cur[i - 1][2] + 0.5 * cur[i][2] + 0.25 * cur[i + 1][2],
+              ]);
+            }
+            next.push(cur[cur.length - 1]);
+            cur = next;
+          }
+          return cur;
+        };
         const activeStreams = cfg.flowStyle === 'dense' ? streamSpecs : streamSpecs.slice(0, 18);
         activeStreams.forEach((sp, idx) => {
           const pts: Vec3[] = [];
-          const steps = 34;
+          const steps = 76;
           for (let s = 0; s <= steps; s++) {
             const x = 12.5 - (s / steps) * 37.5;
             pts.push(sampleTrainFlow(x, sp.y0, sp.z0));
           }
           trails.push({
             id: `wind-stream-${idx}`,
-            points: pts,
+            points: smoothTrail(pts, 2),
             accent: cfg.flowStyle === 'vortices' && idx % 3 === 0 ? 'lorentz' : sp.accent,
             layer: 'fieldVectors',
           });
         });
 
-        // 54 animated 3D volumetric airflow streak ribbons oriented along local 3D flow tangent
+        // 54 animated 3D volumetric airflow streak ribbons oriented along smooth centered-difference 3D flow tangent
         const particleCount = cfg.flowStyle === 'dense' ? 54 : 38;
         const flowSpeedVis = Math.max(8, vRelMs * 0.45);
         for (let p = 0; p < particleCount; p++) {
@@ -2120,10 +2136,11 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           const phaseOffset = (p * 37.5) / particleCount;
           const x = 12.5 - ((t * flowSpeedVis + phaseOffset) % 37.5);
           const p0 = sampleTrainFlow(x, sp.y0, sp.z0);
-          const p1 = sampleTrainFlow(x - 0.55, sp.y0, sp.z0);
-          const dx = p1[0] - p0[0];
-          const dy = p1[1] - p0[1];
-          const dz = p1[2] - p0[2];
+          const pPrev = sampleTrainFlow(x + 0.4, sp.y0, sp.z0);
+          const pNext = sampleTrainFlow(x - 0.4, sp.y0, sp.z0);
+          const dx = pNext[0] - pPrev[0];
+          const dy = pNext[1] - pPrev[1];
+          const dz = pNext[2] - pPrev[2];
           const yaw = Math.atan2(-dz, Math.abs(dx) + 1e-4);
           const pitch = Math.atan2(dy, Math.hypot(dx, dz) + 1e-4);
           const nearNose = x > 3.5 && x < 8.5 && Math.abs(sp.z0) < 1.3;
@@ -2144,14 +2161,14 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           for (let v = 0; v < 2; v++) {
             const pts: Vec3[] = [];
             const sign = v === 0 ? 1 : -1;
-            for (let s = 0; s <= 28; s++) {
-              const u = s / 28;
+            for (let s = 0; s <= 64; s++) {
+              const u = s / 64;
               const x = -12.9 - u * 12.5;
               const r = 0.14 + u * 0.34 * turbScale;
               const phi = u * 16 - t * Math.max(6, vRelMs * 0.35) + v * Math.PI;
               pts.push([x, 4.68 + Math.sin(phi) * r, sign * 0.28 + Math.cos(phi) * r]);
             }
-            trails.push({ id: `wind-panto-vortex-${v}`, points: pts, accent: 'lorentz', layer: 'fieldVectors' });
+            trails.push({ id: `wind-panto-vortex-${v}`, points: smoothTrail(pts, 2), accent: 'lorentz', layer: 'fieldVectors' });
           }
         }
 
@@ -2160,14 +2177,14 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           const pts: Vec3[] = [];
           const zBase = w < 2 ? -1.1 : 1.1;
           const dir = w % 2 === 0 ? 1 : -1;
-          for (let s = 0; s <= 24; s++) {
-            const u = s / 24;
+          for (let s = 0; s <= 56; s++) {
+            const u = s / 56;
             const x = -21.4 - u * 7.0;
             const r = (0.22 + u * 0.65) * shapeWakeBoost * (0.65 + 0.35 * turbScale);
             const phi = dir * (u * 12 - t * Math.max(5, vRelMs * 0.28)) + w * 1.57;
             pts.push([x, 2.15 + Math.sin(phi) * r, zBase + Math.cos(phi) * r]);
           }
-          trails.push({ id: `wind-wake-vortex-${w}`, points: pts, accent: w % 2 === 0 ? 'lorentz' : 'magnetic', layer: 'fieldVectors' });
+          trails.push({ id: `wind-wake-vortex-${w}`, points: smoothTrail(pts, 2), accent: w % 2 === 0 ? 'lorentz' : 'magnetic', layer: 'fieldVectors' });
         }
 
         const qDyn = 0.5 * 1.225 * vRelMs * vRelMs;

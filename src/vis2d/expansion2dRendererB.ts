@@ -1881,6 +1881,25 @@ export function renderExpansion2D(
       const botH = ih - topH - 8;
       drawSwissCard(ctx, x0, y0, iw, topH, t, d.curveOverSpeed ? ACCENTS.lorentz.hex : ACCENTS.electric.hex);
 
+      const gfTrain = getGpuFluidB();
+      const vRelKmh = Math.max(20, d.vKmh + d.headwindKmh);
+      const gpuTrain = gfTrain
+        ? gfTrain.renderGpuFluid2D({
+            obstacle: { kind: 'trainSide', cwFactor: 0.26 },
+            flowSpeed: Math.max(0.45, Math.min(2.1, vRelKmh / 160)),
+            vorticity: Math.min(18, 5 + (vRelKmh / 300) * 10),
+            visMode: 'dye',
+            lightTheme: false,
+            simKey: 'cap-train-2d',
+          })
+        : null;
+      if (gpuTrain) {
+        ctx.save();
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(gpuTrain, x0 + 6, y0 + 22, iw - 12, topH - 26);
+        ctx.restore();
+      }
+
       const trackY = y0 + topH - 28;
       const catY = trackY - 64;
       const scrollPx = (d.distM * 3.8) % 120;

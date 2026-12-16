@@ -388,12 +388,37 @@ export class Lbm3DSolver {
   }
 
   public sampleVelocity(xNorm: number, yNorm: number, zNorm: number): [number, number, number] {
-    const x = Math.max(0, Math.min(this.nx - 1, Math.round(xNorm * (this.nx - 1))));
-    const y = Math.max(0, Math.min(this.ny - 1, Math.round(yNorm * (this.ny - 1))));
-    const z = Math.max(0, Math.min(this.nz - 1, Math.round(zNorm * (this.nz - 1))));
-    const c = (x * this.ny + y) * this.nz + z;
+    const fx = Math.max(0, Math.min(this.nx - 1.001, xNorm * (this.nx - 1)));
+    const fy = Math.max(0, Math.min(this.ny - 1.001, yNorm * (this.ny - 1)));
+    const fz = Math.max(0, Math.min(this.nz - 1.001, zNorm * (this.nz - 1)));
+    const x0 = Math.floor(fx);
+    const y0 = Math.floor(fy);
+    const z0 = Math.floor(fz);
+    const x1 = Math.min(this.nx - 1, x0 + 1);
+    const y1 = Math.min(this.ny - 1, y0 + 1);
+    const z1 = Math.min(this.nz - 1, z0 + 1);
+    const tx = fx - x0;
+    const ty = fy - y0;
+    const tz = fz - z0;
     const invU = 1 / Math.max(1e-4, this.uInlet);
-    return [this.ux[c] * invU, this.uy[c] * invU, this.uz[c] * invU];
+    const interp = (arr: Float64Array) => {
+      const c000 = arr[(x0 * this.ny + y0) * this.nz + z0];
+      const c100 = arr[(x1 * this.ny + y0) * this.nz + z0];
+      const c010 = arr[(x0 * this.ny + y1) * this.nz + z0];
+      const c110 = arr[(x1 * this.ny + y1) * this.nz + z0];
+      const c001 = arr[(x0 * this.ny + y0) * this.nz + z1];
+      const c101 = arr[(x1 * this.ny + y0) * this.nz + z1];
+      const c011 = arr[(x0 * this.ny + y1) * this.nz + z1];
+      const c111 = arr[(x1 * this.ny + y1) * this.nz + z1];
+      const c00 = c000 * (1 - tx) + c100 * tx;
+      const c10 = c010 * (1 - tx) + c110 * tx;
+      const c01 = c001 * (1 - tx) + c101 * tx;
+      const c11 = c011 * (1 - tx) + c111 * tx;
+      const c0 = c00 * (1 - ty) + c10 * ty;
+      const c1 = c01 * (1 - ty) + c11 * ty;
+      return (c0 * (1 - tz) + c1 * tz) * invU;
+    };
+    return [interp(this.ux), interp(this.uy), interp(this.uz)];
   }
 
   public sampleCpProfileX(trainLenM = 50): Array<[number, number]> {
