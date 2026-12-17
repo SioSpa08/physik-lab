@@ -1883,20 +1883,26 @@ export function renderExpansion2D(
 
       const gfTrain = getGpuFluidB();
       const vRelKmh = Math.max(20, d.vKmh + d.headwindKmh);
-      const gpuTrain = gfTrain
-        ? gfTrain.renderGpuFluid2D({
-            obstacle: { kind: 'trainSide', cwFactor: 0.26 },
-            flowSpeed: Math.max(0.45, Math.min(2.1, vRelKmh / 160)),
-            vorticity: Math.min(18, 5 + (vRelKmh / 300) * 10),
-            visMode: 'dye',
-            lightTheme: false,
-            simKey: 'cap-train-2d',
-          })
-        : null;
+      const fluidW = iw - 12;
+      const fluidH = topH - 26;
+      const gpuTrain =
+        d.showFlow && gfTrain
+          ? gfTrain.renderGpuFluid2D({
+              obstacle: { kind: 'trainSide', cwFactor: d.cwFactor },
+              flowSpeed: Math.max(0.55, Math.min(2.2, vRelKmh / 145)),
+              vorticity: Math.max(4, Math.min(22, d.turbulence * 1.15 + (vRelKmh / 300) * 6)),
+              visMode: d.flowStyle === 'vortices' ? 'vorticity' : d.flowStyle === 'dense' ? 'pressure' : 'dye',
+              lightTheme: false,
+              simKey: 'cap-train-2d',
+            })
+          : null;
       if (gpuTrain) {
+        // Flip horizontally: train faces RIGHT (+x), so oncoming airflow enters from RIGHT (-x)
         ctx.save();
-        ctx.globalAlpha = 0.85;
-        ctx.drawImage(gpuTrain, x0 + 6, y0 + 22, iw - 12, topH - 26);
+        ctx.globalAlpha = 0.92;
+        ctx.translate(x0 + iw - 6, y0 + 22);
+        ctx.scale(-1, 1);
+        ctx.drawImage(gpuTrain, 0, 0, fluidW, fluidH);
         ctx.restore();
       }
 
@@ -1940,26 +1946,24 @@ export function renderExpansion2D(
         ctx.stroke();
       }
 
-      // ENTIRE sleek 5-car ICE-3 train centered in viewport!
-      const trainW = Math.min(iw - 84, 580);
-      const trainX0 = x0 + (iw - trainW) * 0.5;
+      // ENTIRE sleek 5-car ICE-3 train aligned to the WebGL2 Navier-Stokes obstacle!
+      const trainW = fluidW * 0.755;
+      const trainX0 = x0 + 6 + fluidW * 0.115;
       const carCount = 5;
       const gap = 4;
       const carW = (trainW - (carCount - 1) * gap) / carCount;
       const carH = 34;
       const carTop = trackY - carH - 7;
 
-      // Aerodynamic airflow streamlines over the nose
-      if (d.vKmh > 20) {
-        for (let s = 0; s < 4; s++) {
-          const sy = carTop - 6 - s * 8;
-          ctx.strokeStyle = 'rgba(76, 168, 224, 0.35)';
-          ctx.lineWidth = 1.2;
-          ctx.beginPath();
-          ctx.moveTo(trainX0 + trainW + 30, sy + 12);
-          ctx.quadraticCurveTo(trainX0 + trainW - 10, sy - 6, trainX0 - 22, sy);
-          ctx.stroke();
-        }
+      if (d.tunnelOn) {
+        ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 5]);
+        ctx.beginPath();
+        ctx.moveTo(x0 + 14, catY - 10);
+        ctx.lineTo(x0 + iw - 14, catY - 10);
+        ctx.stroke();
+        ctx.setLineDash([]);
       }
 
       for (let i = 0; i < carCount; i++) {
@@ -2021,41 +2025,95 @@ export function renderExpansion2D(
         }
       }
 
-      // Roof Pantograph on car 2 touching catenary wire!
-      const panX = trainX0 + carW * 1.5 + gap;
-      ctx.strokeStyle = ACCENTS.electric.hex;
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(panX - 10, carTop);
-      ctx.lineTo(panX + 8, carTop - 14);
-      ctx.lineTo(panX - 4, catY);
-      ctx.moveTo(panX - 14, catY);
-      ctx.lineTo(panX + 6, catY);
-      ctx.stroke();
+      // Roof Pantograph on car 2 touching catenary wire (when enabled)!
+      if (d.pantographOn) {
+        const panX = trainX0 + carW * 1.5 + gap;
+        ctx.strokeStyle = ACCENTS.electric.hex;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(panX - 10, carTop);
+        ctx.lineTo(panX + 8, carTop - 14);
+        ctx.lineTo(panX - 4, catY);
+        ctx.moveTo(panX - 14, catY);
+        ctx.lineTo(panX + 6, catY);
+        ctx.stroke();
+      }
 
-      // Labeled Force vectors directly on the train nose!
+      // ALL physical force vectors directly on the train!
       const noseX = trainX0 + trainW;
       const midY = carTop + carH * 0.5;
-      if (d.fTractionKn > 2) {
-        const lenT = Math.min(68, 18 + d.fTractionKn * 0.22);
-        drawVecArrow(ctx, noseX + 2, midY, noseX + 2 + lenT, midY, ACCENTS.motion.hex, 2.4);
-        ctx.fillStyle = ACCENTS.motion.hex;
-        drawMathText(ctx, `F_Zug`, noseX + 6 + lenT * 0.5, midY - 8, MONO_XS, 8.8, 'center');
-      }
-      if (d.fAeroKn > 1) {
-        const lenA = Math.min(72, 16 + d.fAeroKn * 0.9);
-        drawVecArrow(ctx, noseX, midY - 14, noseX - lenA, midY - 14, ACCENTS.lorentz.hex, 2.2);
-        ctx.fillStyle = ACCENTS.lorentz.hex;
-        drawMathText(ctx, `F_Luft`, noseX - lenA - 4, midY - 11, MONO_XS, 8.8, 'right');
-      }
-      if (d.fEddyKn > 5) {
-        const lenE = Math.min(76, 18 + d.fEddyKn * 0.35);
-        drawVecArrow(ctx, trainX0, midY + 4, trainX0 - lenE, midY + 4, ACCENTS.electric.hex, 2.4);
-        ctx.fillStyle = ACCENTS.electric.hex;
-        drawMathText(ctx, `F_Wirbel`, trainX0 - lenE * 0.5, midY - 7, MONO_XS, 8.5, 'center');
+      const cgX = trainX0 + trainW * 0.5;
+      const cgY = midY;
+
+      // Vertical forces at center of gravity: F_G (down) & F_N (up)
+      drawVecArrow(ctx, cgX, cgY + 2, cgX, cgY + 34, '#94a3b8', 1.8);
+      ctx.fillStyle = '#94a3b8';
+      drawMathText(ctx, `F_G = ${d.fGravityKn.toFixed(0)} kN`, cgX + 5, cgY + 32, MONO_XS, 8, 'left');
+
+      drawVecArrow(ctx, cgX, cgY - 2, cgX, cgY - 34, '#38bdf8', 1.8);
+      ctx.fillStyle = '#38bdf8';
+      drawMathText(ctx, `F_N = ${d.fNormalKn.toFixed(0)} kN`, cgX + 5, cgY - 27, MONO_XS, 8, 'left');
+
+      // Net resultant force F_res above roof
+      if (Math.abs(d.fNetKn) > 1) {
+        const dirNet = d.fNetKn >= 0 ? 1 : -1;
+        const lenNet = Math.min(72, 20 + Math.abs(d.fNetKn) * 0.22);
+        drawVecArrow(ctx, cgX, carTop - 16, cgX + dirNet * lenNet, carTop - 16, '#fbbf24', 2.4);
+        ctx.fillStyle = '#fbbf24';
+        drawMathText(
+          ctx,
+          `F_res = ${d.fNetKn >= 0 ? '+' : ''}${d.fNetKn.toFixed(0)} kN (a = ${d.aMs2 >= 0 ? '+' : ''}${d.aMs2.toFixed(2).replace('.', ',')} m/s²)`,
+          cgX + dirNet * (lenNet * 0.5),
+          carTop - 23,
+          MONO_XS,
+          8.2,
+          'center'
+        );
       }
 
-      // Banked curve cross-section inset when in curve mode!
+      // Horizontal forces: F_Zug, F_Luft, F_Roll, F_Hang, F_Wirbel, F_Reib
+      if (Math.abs(d.fTractionKn) > 1) {
+        const dirT = d.fTractionKn >= 0 ? 1 : -1;
+        const lenT = Math.min(68, 18 + Math.abs(d.fTractionKn) * 0.22);
+        const colT = d.fTractionKn >= 0 ? ACCENTS.motion.hex : '#2dd4bf';
+        drawVecArrow(ctx, noseX + 2, midY + 4, noseX + 2 + dirT * lenT, midY + 4, colT, 2.3);
+        ctx.fillStyle = colT;
+        drawMathText(ctx, `${d.fTractionKn >= 0 ? 'F_Zug' : 'F_Rekup'} ${Math.abs(d.fTractionKn).toFixed(0)} kN`, noseX + 4 + dirT * lenT, midY + 14, MONO_XS, 8, dirT > 0 ? 'right' : 'left');
+      }
+      if (d.fAeroKn > 0.5) {
+        const lenA = Math.min(72, 16 + d.fAeroKn * 0.8);
+        drawVecArrow(ctx, noseX, midY - 12, noseX - lenA, midY - 12, ACCENTS.lorentz.hex, 2.2);
+        ctx.fillStyle = ACCENTS.lorentz.hex;
+        drawMathText(ctx, `F_Luft ${d.fAeroKn.toFixed(1).replace('.', ',')} kN`, noseX - lenA - 4, midY - 9, MONO_XS, 8.2, 'right');
+      }
+      if (d.fRollKn > 0.5) {
+        const lenR = Math.min(48, 14 + d.fRollKn * 0.45);
+        drawVecArrow(ctx, trainX0 + carW * 0.6, trackY - 3, trainX0 + carW * 0.6 - lenR, trackY - 3, '#60a5fa', 1.8);
+        ctx.fillStyle = '#60a5fa';
+        drawMathText(ctx, `F_Roll ${d.fRollKn.toFixed(1).replace('.', ',')} kN`, trainX0 + carW * 0.6 - lenR - 4, trackY - 1, MONO_XS, 7.8, 'right');
+      }
+      if (Math.abs(d.fGradeKn) > 0.5) {
+        // fGradeKn > 0 = uphill (resists +x motion, points -x)
+        const dirG = d.fGradeKn > 0 ? -1 : 1;
+        const lenG = Math.min(58, 16 + Math.abs(d.fGradeKn) * 0.25);
+        drawVecArrow(ctx, trainX0 + carW * 2.2, midY + 8, trainX0 + carW * 2.2 + dirG * lenG, midY + 8, '#f59e0b', 2.0);
+        ctx.fillStyle = '#f59e0b';
+        drawMathText(ctx, `F_Hang ${Math.abs(d.fGradeKn).toFixed(0)} kN`, trainX0 + carW * 2.2 + dirG * lenG, midY + 19, MONO_XS, 7.8, 'center');
+      }
+      if (d.fEddyKn > 1) {
+        const lenE = Math.min(72, 18 + d.fEddyKn * 0.35);
+        drawVecArrow(ctx, trainX0, midY + 4, trainX0 - lenE, midY + 4, ACCENTS.electric.hex, 2.3);
+        ctx.fillStyle = ACCENTS.electric.hex;
+        drawMathText(ctx, `F_Wirbel ${d.fEddyKn.toFixed(0)} kN`, trainX0 - lenE * 0.5, midY - 7, MONO_XS, 8, 'center');
+      }
+      if (d.fMechBrakeKn > 1) {
+        const lenB = Math.min(64, 16 + d.fMechBrakeKn * 0.28);
+        drawVecArrow(ctx, trainX0, midY + 16, trainX0 - lenB, midY + 16, '#fb923c', 2.0);
+        ctx.fillStyle = '#fb923c';
+        drawMathText(ctx, `F_Reib ${d.fMechBrakeKn.toFixed(0)} kN`, trainX0 - lenB - 4, midY + 19, MONO_XS, 7.8, 'right');
+      }
+
+      // Banked curve cross-section inset when in curve mode, otherwise Aerodynamic HUD Box!
       if (d.phase === 'curve') {
         const bx = x0 + iw - 126;
         const by = y0 + 26;
@@ -2078,12 +2136,31 @@ export function renderExpansion2D(
         ctx.restore();
         ctx.fillStyle = t.textSecondary;
         drawMathText(ctx, `u = ${d.cantMm} mm · R = ${d.curveRadiusM} m`, bx + 56, by + 13, MONO_XS, 8, 'center');
+      } else {
+        const hudW = 196;
+        const hudH = 68;
+        const hx = x0 + iw - hudW - 14;
+        const hy = y0 + 24;
+        ctx.fillStyle = 'rgba(11, 18, 32, 0.86)';
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 1.2;
+        ctx.fillRect(hx, hy, hudW, hudH);
+        ctx.strokeRect(hx, hy, hudW, hudH);
+        ctx.fillStyle = '#7dd3fc';
+        drawMathText(ctx, `v_rel = ${vRelKmh.toFixed(0)} km/h · M = ${d.mach.toFixed(2).replace('.', ',')}`, hx + 8, hy + 15, MONO_XS, 8.2, 'left');
+        ctx.fillStyle = '#fbbf24';
+        drawMathText(ctx, `q = ${d.qDynKpa.toFixed(2).replace('.', ',')} kPa · ρ = ${d.rhoKgM3.toFixed(2).replace('.', ',')} kg/m³`, hx + 8, hy + 30, MONO_XS, 8.2, 'left');
+        ctx.fillStyle = '#e2e8f0';
+        drawMathText(ctx, `P_Aero = ${d.pAeroMw.toFixed(2).replace('.', ',')} MW · Sr = ${d.strouhalHz.toFixed(0)} Hz`, hx + 8, hy + 45, MONO_XS, 8.2, 'left');
+        ctx.fillStyle = d.fNetKn >= 0 ? '#4ade80' : '#f87171';
+        drawMathText(ctx, `F_res = ${d.fNetKn >= 0 ? '+' : ''}${d.fNetKn.toFixed(0)} kN · F_Z = ${d.fCentripetalKn.toFixed(0)} kN`, hx + 8, hy + 60, MONO_XS, 8.2, 'left');
       }
 
+      const massT = Math.round(d.massKg / 1000);
       ctx.fillStyle = t.textPrimary;
       drawMathText(
         ctx,
-        `ICE 3 (450 t · 8 MW) · ${d.vKmh.toFixed(0)} km/h · Strecke ${(d.distM / 1000).toFixed(2).replace('.', ',')} km · Schiene ${d.railTempC.toFixed(0)} °C`,
+        `ICE 3 (${massT} t) · ${d.vKmh.toFixed(0)} km/h · Strecke ${(d.distM / 1000).toFixed(2).replace('.', ',')} km · Schiene ${d.railTempC.toFixed(0)} °C`,
         x0 + 14,
         y0 + 19,
         MONO_SM,
@@ -2091,15 +2168,15 @@ export function renderExpansion2D(
         'left'
       );
 
-      // BOTTOM: Live force & power balance bars
+      // BOTTOM: Complete longitudinal & normal force balance bars
       drawEnergySankeyPanel(ctx, x0, botY, iw, botH, t, {
-        title: `Längskräfte am Gesamtzug (Gegenwind ${d.headwindKmh >= 0 ? '+' : ''}${d.headwindKmh} km/h · Steigung ${d.gradePct} %)`,
-        totalLabel: `${d.pElectricMw >= 0 ? '+' : ''}${d.pElectricMw.toFixed(1).replace('.', ',')} MW`,
+        title: `Alle Kräfte am Gesamtzug (${massT} t · Gegenwind ${d.headwindKmh >= 0 ? '+' : ''}${d.headwindKmh} km/h · Steigung ${d.gradePct} %)`,
+        totalLabel: `F_res ${d.fNetKn >= 0 ? '+' : ''}${d.fNetKn.toFixed(0)} kN · ${d.pElectricMw >= 0 ? '+' : ''}${d.pElectricMw.toFixed(1).replace('.', ',')} MW`,
         items: [
           { label: d.fTractionKn >= 0 ? 'Antriebskraft F_Zug' : 'Rekuperations-Bremskraft', value: Math.abs(d.fTractionKn), max: 300, unit: 'kN', accent: 'motion' },
-          { label: 'Luftwiderstand F_Luft ∝ (v+v_W)²', value: d.fAeroKn, max: 120, unit: 'kN', accent: 'lorentz' },
-          { label: 'Wirbelstrombremse (schienenerwärmend)', value: d.fEddyKn, max: 180, unit: 'kN', accent: 'electric' },
-          { label: 'Rollwiderstand & Druckluftbremse', value: d.fRollKn + d.fMechBrakeKn, max: 220, unit: 'kN', accent: 'magnetic' },
+          { label: 'Luftwiderstand F_Luft ∝ (v+v_W)²', value: d.fAeroKn, max: 140, unit: 'kN', accent: 'lorentz' },
+          { label: 'Wirbelstrombremse F_Wirbel', value: d.fEddyKn, max: 180, unit: 'kN', accent: 'electric' },
+          { label: `Roll-, Hang- & Reibkraft (F_Roll+F_Hang+F_Reib)`, value: d.fRollKn + Math.abs(d.fGradeKn) + d.fMechBrakeKn, max: 260, unit: 'kN', accent: 'magnetic' },
         ],
       });
       return;

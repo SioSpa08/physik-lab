@@ -527,6 +527,7 @@ export type Expansion2DSpec = {
     vKmh: number;
     vTargetKmh: number;
     distM: number;
+    massKg: number;
     gradePct: number;
     curveRadiusM: number;
     cantMm: number;
@@ -536,10 +537,28 @@ export type Expansion2DSpec = {
     fTractionKn: number;
     fAeroKn: number;
     fRollKn: number;
+    fGradeKn: number;
     fEddyKn: number;
     fMechBrakeKn: number;
+    fNetKn: number;
+    fGravityKn: number;
+    fNormalKn: number;
+    fCentripetalKn: number;
+    aMs2: number;
+    qDynKpa: number;
+    mach: number;
+    pAeroMw: number;
     pElectricMw: number;
     railTempC: number;
+    cwFactor: number;
+    rhoKgM3: number;
+    strouhalHz: number;
+    pantographOn: boolean;
+    tunnelOn: boolean;
+    showFlow: boolean;
+    flowStyle: 'streamlines' | 'vortices' | 'dense';
+    turbulence: number;
+    trainShape: 'ice3' | 'shinkansen' | 'boxfront';
     time: number;
   };
   capCarHighway?: {

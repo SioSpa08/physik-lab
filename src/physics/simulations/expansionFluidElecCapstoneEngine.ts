@@ -2336,6 +2336,16 @@ export function createCapTrainRuntime(): ExperimentRuntime {
 
       const strouhalHz = cfg.pantographOn ? (0.2 * vRelMs) / 0.12 : 0;
 
+      const alphaRad = Math.atan(cfg.gradePct / 100);
+      const fGravityKn = (cfg.massKg * CONST.g) / 1000;
+      const fNormalKn = fGravityKn * Math.cos(alphaRad);
+      const fCentripetalKn = (cfg.massKg * vMs * vMs) / cfg.curveRadiusM / 1000;
+      const rhoKgM3 = 1.225 * cfg.rhoRatio;
+      const qDynKpa = (0.5 * rhoKgM3 * vRelMs * vRelMs) / 1000;
+      const mach = vRelMs / 340.3;
+      const pAeroMw = (f.fAeroN * vMs) / 1e6;
+      const massT = Math.round(cfg.massKg / 1000);
+
       return {
         experimentId: 'cap-highspeed-train',
         time: t,
@@ -2362,6 +2372,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
             vKmh,
             vTargetKmh: cfg.vTargetKmh,
             distM,
+            massKg: cfg.massKg,
             gradePct: cfg.gradePct,
             curveRadiusM: cfg.curveRadiusM,
             cantMm: cfg.cantMm,
@@ -2371,10 +2382,28 @@ export function createCapTrainRuntime(): ExperimentRuntime {
             fTractionKn: f.fTractionN / 1000,
             fAeroKn: f.fAeroN / 1000,
             fRollKn: f.fRollN / 1000,
+            fGradeKn: f.fGradeN / 1000,
             fEddyKn: f.fEddyN / 1000,
             fMechBrakeKn: f.fMechBrakeN / 1000,
+            fNetKn: (f.aMs2 * cfg.massKg) / 1000,
+            fGravityKn,
+            fNormalKn,
+            fCentripetalKn,
+            aMs2: f.aMs2,
+            qDynKpa,
+            mach,
+            pAeroMw,
             pElectricMw: f.pElectricMw,
             railTempC,
+            cwFactor: cfg.cwFactor,
+            rhoKgM3,
+            strouhalHz,
+            pantographOn: cfg.pantographOn,
+            tunnelOn: cfg.tunnelOn,
+            showFlow: cfg.showFlow,
+            flowStyle: cfg.flowStyle,
+            turbulence: cfg.turbulence,
+            trainShape: cfg.trainShape,
             time: t,
           },
         },
@@ -2393,7 +2422,7 @@ export function createCapTrainRuntime(): ExperimentRuntime {
           { label: 'Beiwert c_W', value: lbmForces.cw.toFixed(2).replace('.', ','), unit: cfg.pantographOn ? `Sr=${strouhalHz.toFixed(0)}Hz` : '', accent: 'magnetic' },
         ],
         causalStepIndex: phase === 'brake' ? 2 : 1,
-        statusText: `ICE-3 (450 t): ${vKmh.toFixed(0)} km/h · F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN · F_Wirbel = ${(f.fEddyN / 1000).toFixed(0)} kN · Schiene ${railTempC.toFixed(0)} °C`,
+        statusText: `ICE-3 (${massT} t): ${vKmh.toFixed(0)} km/h · F_Luft = ${(f.fAeroN / 1000).toFixed(1).replace('.', ',')} kN · F_Wirbel = ${(f.fEddyN / 1000).toFixed(0)} kN · Schiene ${railTempC.toFixed(0)} °C`,
         metrics: {
           vKmh,
           distM,
