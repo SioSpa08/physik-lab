@@ -4,7 +4,17 @@ export type GpuFluidObstacle =
   | { kind: 'airfoil'; cxNorm: number; cyNorm: number; chordNorm: number; alphaRad: number; camber: number; windRad: number }
   | { kind: 'cylinder'; cxNorm: number; cyNorm: number; radiusNorm: number; shape: 'cylinder' | 'plate' | 'airfoil' }
   | { kind: 'venturi'; r1Norm: number; r2Norm: number }
-  | { kind: 'trainSide'; cwFactor: number }
+  | {
+      kind: 'trainSide';
+      cwFactor: number;
+      vBot?: number;
+      vTop?: number;
+      vTrack?: number;
+      uNose?: number;
+      uTail?: number;
+      uPan?: number;
+      vPanTop?: number;
+    }
   | { kind: 'trainTop'; cwFactor: number };
 
 export interface GpuFluidParams {
@@ -64,6 +74,25 @@ float obstacleMask(vec2 uv, int obsType, vec4 p0, vec4 p1) {
     return smoothstep(0.008, -0.004, length(rel) - p0.z);
   }
   if (obsType == 3) {
+    if (p0.y > 0.01) {
+      float vBot = p0.y;
+      float vTopBase = p0.z;
+      float vTrack = p0.w;
+      float uPan = p1.x;
+      float vPanTop = p1.y;
+      float uNose = p1.z;
+      float uTail = p1.w;
+      if (uv.y < max(0.02, vTrack * 0.6)) return 1.0;
+      if (uv.x < uNose || uv.x > uTail) return 0.0;
+      float noseEnv = pow(clamp((uv.x - uNose) / 0.085, 0.0, 1.0), 0.55);
+      float tailEnv = pow(clamp((uTail - uv.x) / 0.085, 0.0, 1.0), 0.55);
+      float env = min(noseEnv, tailEnv);
+      float vTop = vBot + (vTopBase - vBot) * env;
+      if (vPanTop > vTopBase && abs(uv.x - uPan) < 0.012) {
+        vTop = max(vTop, vPanTop);
+      }
+      return smoothstep(0.006, -0.004, max(vBot - uv.y, uv.y - vTop));
+    }
     // 1:1 ICE 3 longitudinal side cross-section (x in [-26, +12.5], y in [0.16, 7.2])
     if (uv.y < 0.03) return 1.0;
     if (uv.x < 0.127 || uv.x > 0.888) return 0.0;
@@ -501,7 +530,11 @@ class GpuFluid2DEngine {
       };
     }
     if (obs.kind === 'trainSide') {
-      return { obsType: 3, p0: [obs.cwFactor, 0, 0, 0], p1: [0, 0, 0, 0] };
+      return {
+        obsType: 3,
+        p0: [obs.cwFactor, obs.vBot ?? 0, obs.vTop ?? 0, obs.vTrack ?? 0],
+        p1: [obs.uPan ?? 0, obs.vPanTop ?? 0, obs.uNose ?? 0.127, obs.uTail ?? 0.888],
+      };
     }
     if (obs.kind === 'trainTop') {
       return { obsType: 4, p0: [obs.cwFactor, 0, 0, 0], p1: [0, 0, 0, 0] };

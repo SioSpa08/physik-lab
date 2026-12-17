@@ -1883,12 +1883,45 @@ export function renderExpansion2D(
 
       const gfTrain = getGpuFluidB();
       const vRelKmh = Math.max(20, d.vKmh + d.headwindKmh);
+      const fluidX0 = x0 + 6;
+      const fluidY0 = y0 + 22;
       const fluidW = iw - 12;
       const fluidH = topH - 26;
+
+      const trackY = y0 + topH - 28;
+      const catY = trackY - 64;
+      const trainW = fluidW * 0.755;
+      const trainX0 = fluidX0 + fluidW * 0.115;
+      const carCount = 5;
+      const gap = 4;
+      const carW = (trainW - (carCount - 1) * gap) / carCount;
+      const carH = 34;
+      const carTop = trackY - carH - 7;
+
+      // Exact WebGL UV coordinates (horizontally flipped: train faces +x, wind enters from right)
+      const uNose = (fluidX0 + fluidW - (trainX0 + trainW)) / fluidW;
+      const uTail = (fluidX0 + fluidW - trainX0) / fluidW;
+      const panX = trainX0 + carW * 1.5 + gap;
+      const uPan = (fluidX0 + fluidW - panX) / fluidW;
+      const vTrack = (fluidY0 + fluidH - trackY) / fluidH;
+      const vBot = (fluidY0 + fluidH - (carTop + carH)) / fluidH;
+      const vTop = (fluidY0 + fluidH - carTop) / fluidH;
+      const vPanTop = d.pantographOn ? (fluidY0 + fluidH - catY) / fluidH : 0;
+
       const gpuTrain =
         d.showFlow && gfTrain
           ? gfTrain.renderGpuFluid2D({
-              obstacle: { kind: 'trainSide', cwFactor: d.cwFactor },
+              obstacle: {
+                kind: 'trainSide',
+                cwFactor: d.cwFactor,
+                vBot,
+                vTop,
+                vTrack,
+                uNose,
+                uTail,
+                uPan,
+                vPanTop,
+              },
               flowSpeed: Math.max(0.55, Math.min(2.2, vRelKmh / 145)),
               vorticity: Math.max(4, Math.min(22, d.turbulence * 1.15 + (vRelKmh / 300) * 6)),
               visMode: d.flowStyle === 'vortices' ? 'vorticity' : d.flowStyle === 'dense' ? 'pressure' : 'dye',
@@ -1906,8 +1939,6 @@ export function renderExpansion2D(
         ctx.restore();
       }
 
-      const trackY = y0 + topH - 28;
-      const catY = trackY - 64;
       const scrollPx = (d.distM * 3.8) % 120;
 
       // Overhead catenary wire & passing steel masts
@@ -1946,14 +1977,7 @@ export function renderExpansion2D(
         ctx.stroke();
       }
 
-      // ENTIRE sleek 5-car ICE-3 train aligned to the WebGL2 Navier-Stokes obstacle!
-      const trainW = fluidW * 0.755;
-      const trainX0 = x0 + 6 + fluidW * 0.115;
-      const carCount = 5;
-      const gap = 4;
-      const carW = (trainW - (carCount - 1) * gap) / carCount;
-      const carH = 34;
-      const carTop = trackY - carH - 7;
+      // 5-car ICE-3 train aligned 1:1 to the WebGL2 Navier-Stokes obstacle!
 
       if (d.tunnelOn) {
         ctx.strokeStyle = 'rgba(148, 163, 184, 0.55)';
@@ -2045,26 +2069,26 @@ export function renderExpansion2D(
       const cgX = trainX0 + trainW * 0.5;
       const cgY = midY;
 
-      // Vertical forces at center of gravity: F_G (down) & F_N (up)
+      // Vertical forces at center of gravity: F_G (down) & F_N (up, offset left to avoid F_res)
       drawVecArrow(ctx, cgX, cgY + 2, cgX, cgY + 34, '#94a3b8', 1.8);
       ctx.fillStyle = '#94a3b8';
-      drawMathText(ctx, `F_G = ${d.fGravityKn.toFixed(0)} kN`, cgX + 5, cgY + 32, MONO_XS, 8, 'left');
+      drawMathText(ctx, `F_G = ${d.fGravityKn.toFixed(0)} kN`, cgX + 6, cgY + 34, MONO_XS, 8, 'left');
 
-      drawVecArrow(ctx, cgX, cgY - 2, cgX, cgY - 34, '#38bdf8', 1.8);
+      drawVecArrow(ctx, cgX - 24, cgY - 2, cgX - 24, cgY - 34, '#38bdf8', 1.8);
       ctx.fillStyle = '#38bdf8';
-      drawMathText(ctx, `F_N = ${d.fNormalKn.toFixed(0)} kN`, cgX + 5, cgY - 27, MONO_XS, 8, 'left');
+      drawMathText(ctx, `F_N = ${d.fNormalKn.toFixed(0)} kN`, cgX - 30, cgY - 28, MONO_XS, 8, 'right');
 
       // Net resultant force F_res above roof
       if (Math.abs(d.fNetKn) > 1) {
         const dirNet = d.fNetKn >= 0 ? 1 : -1;
         const lenNet = Math.min(72, 20 + Math.abs(d.fNetKn) * 0.22);
-        drawVecArrow(ctx, cgX, carTop - 16, cgX + dirNet * lenNet, carTop - 16, '#fbbf24', 2.4);
+        drawVecArrow(ctx, cgX + 12, carTop - 18, cgX + 12 + dirNet * lenNet, carTop - 18, '#fbbf24', 2.4);
         ctx.fillStyle = '#fbbf24';
         drawMathText(
           ctx,
           `F_res = ${d.fNetKn >= 0 ? '+' : ''}${d.fNetKn.toFixed(0)} kN (a = ${d.aMs2 >= 0 ? '+' : ''}${d.aMs2.toFixed(2).replace('.', ',')} m/s²)`,
-          cgX + dirNet * (lenNet * 0.5),
-          carTop - 23,
+          cgX + 12 + dirNet * (lenNet * 0.5),
+          carTop - 25,
           MONO_XS,
           8.2,
           'center'
@@ -2082,15 +2106,15 @@ export function renderExpansion2D(
       }
       if (d.fAeroKn > 0.5) {
         const lenA = Math.min(72, 16 + d.fAeroKn * 0.8);
-        drawVecArrow(ctx, noseX, midY - 12, noseX - lenA, midY - 12, ACCENTS.lorentz.hex, 2.2);
+        drawVecArrow(ctx, noseX - 6, carTop - 4, noseX - 6 - lenA, carTop - 4, ACCENTS.lorentz.hex, 2.2);
         ctx.fillStyle = ACCENTS.lorentz.hex;
-        drawMathText(ctx, `F_Luft ${d.fAeroKn.toFixed(1).replace('.', ',')} kN`, noseX - lenA - 4, midY - 9, MONO_XS, 8.2, 'right');
+        drawMathText(ctx, `F_Luft ${d.fAeroKn.toFixed(1).replace('.', ',')} kN`, noseX - 10 - lenA, carTop - 1, MONO_XS, 8.2, 'right');
       }
       if (d.fRollKn > 0.5) {
         const lenR = Math.min(48, 14 + d.fRollKn * 0.45);
         drawVecArrow(ctx, trainX0 + carW * 0.6, trackY - 3, trainX0 + carW * 0.6 - lenR, trackY - 3, '#60a5fa', 1.8);
         ctx.fillStyle = '#60a5fa';
-        drawMathText(ctx, `F_Roll ${d.fRollKn.toFixed(1).replace('.', ',')} kN`, trainX0 + carW * 0.6 - lenR - 4, trackY - 1, MONO_XS, 7.8, 'right');
+        drawMathText(ctx, `F_Roll ${d.fRollKn.toFixed(1).replace('.', ',')} kN`, trainX0 + carW * 0.6 - lenR - 4, trackY + 14, MONO_XS, 7.8, 'right');
       }
       if (Math.abs(d.fGradeKn) > 0.5) {
         // fGradeKn > 0 = uphill (resists +x motion, points -x)
